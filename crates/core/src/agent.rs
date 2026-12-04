@@ -1093,6 +1093,27 @@ pub fn local_image(url: &str) -> Option<PathBuf> {
 /// Images past this size are left where they are rather than copied.
 const MAX_KEPT_IMAGE: u64 = 32 * 1024 * 1024;
 
+/// A copy in the images folder of an image dropped from the temporary folder,
+/// which macOS clears: a screenshot dragged from its floating preview is one.
+/// The copy is still there when the agent reads it, and goes to the agent as
+/// the image itself. Images anywhere else keep their own path.
+pub fn keep_dropped_image(path: &Path) -> Option<PathBuf> {
+    keep_temp_image_in(path, &std::env::temp_dir(), &images_dir())
+}
+
+fn keep_temp_image_in(path: &Path, temp: &Path, dir: &Path) -> Option<PathBuf> {
+    // `/var` is a link to `/private/var`, so compare where both really are.
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    if !is_image(&path.to_string_lossy()) || !real(path).starts_with(real(temp)) {
+        return None;
+    }
+    if !std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() <= MAX_KEPT_IMAGE) {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    store_image_in(dir, &bytes, &path.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase())
+}
+
 /// `text` with the local images it shows copied into the images folder and
 /// pointed at there, so a screenshot an agent left in `/tmp` still shows
 /// after a restart clears it. `None` when nothing needed copying.
@@ -1329,6 +1350,31 @@ mod tests {
                     @/Users/a/Library/Application Support/Chat/images/ab12.png, then \
                     @/Users/a/Library/Application Support/Chat/images/cd34.jpg. Not @/elsewhere/x.png";
         assert_eq!(super::mentioned_images(text, dir), vec![dir.join("ab12.png"), dir.join("cd34.jpg")]);
+    }
+
+    #[test]
+    fn dropped_screenshots_are_kept_in_the_images_folder() {
+        let root = std::env::temp_dir().join(format!("chat-drop-keep-{}", std::process::id()));
+        let (temp, kept, project) = (root.join("T"), root.join("images"), root.join("project"));
+        let shot = temp.join("TemporaryItems/NSIRD_screencaptureui_x/Screenshot 2026-12-04 at 11.03.47 AM.png");
+        std::fs::create_dir_all(shot.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::write(&shot, b"\x89PNGshot").unwrap();
+        std::fs::write(temp.join("notes.txt"), b"text").unwrap();
+        std::fs::write(project.join("hero.png"), b"\x89PNGhero").unwrap();
+
+        let copy = keep_temp_image_in(&shot, &temp, &kept).expect("a screenshot in the temp folder is kept");
+        assert_eq!(copy.parent(), Some(kept.as_path()));
+        std::fs::remove_file(&shot).unwrap();
+        assert_eq!(std::fs::read(&copy).unwrap(), b"\x89PNGshot", "the copy outlives the temp file");
+        // Sent as a mention of the copy, it goes to the agent as the image itself.
+        let text = format!("look @{} please", copy.display());
+        assert_eq!(mentioned_images(&text, &kept), vec![copy.clone()]);
+        assert!(matches!(image_block(&copy), Some(ContentBlock::Image(_))));
+
+        assert_eq!(keep_temp_image_in(&project.join("hero.png"), &temp, &kept), None, "a project image keeps its path");
+        assert_eq!(keep_temp_image_in(&temp.join("notes.txt"), &temp, &kept), None, "only images are copied");
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
