@@ -282,14 +282,15 @@ pub(super) fn subagent_scope(thread: usize, id: &str) -> usize {
 }
 
 /// Chips for dropped or pasted paths, a space after each. A path `keep` copies
-/// (see `agent::keep_dropped_image`) is a chip for the copy under its own name.
+/// (see `agent::keep_dropped_image`) is a chip for the copy under its own name,
+/// sent whole as pasted images are, since only that attaches it as an image.
 fn dropped_paths(paths: &[PathBuf], root: Option<&Path>, keep: impl Fn(&Path) -> Option<PathBuf>) -> super::composer::Draft {
     let mut draft = super::composer::Draft::default();
     for path in paths {
         draft.push_chip(match keep(path) {
             Some(copy) => FileMention {
                 label: path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned(),
-                ..super::mentions::path_mention(&copy, root)
+                ..super::mentions::path_mention(&copy, None)
             },
             None => super::mentions::path_mention(path, root),
         });
@@ -2006,6 +2007,10 @@ mod tests {
         // The screenshot's chip keeps its name and shows the copy; other images keep their own path.
         assert_eq!(chips, "[Screenshot 1.png /config/images/00ab.png] [hero.png /project/public/hero.png] ");
         assert_eq!(replace_file_mentions(&draft, Mentions::Paths), "@/config/images/00ab.png @public/hero.png ");
+        // A project holding the images folder (the home folder, say) still sends
+        // the copy's whole path, which is what attaches it as an image.
+        let draft = super::dropped_paths(&[shot.to_path_buf()], Some(Path::new("/config")), keep);
+        assert_eq!(replace_file_mentions(&draft, Mentions::Paths), "@/config/images/00ab.png ");
     }
 
     #[test]
