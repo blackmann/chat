@@ -801,16 +801,46 @@ pub fn render(
     on_link: Option<OnLink>,
 ) -> AnyElement {
     let cx = Ctx { id, next: Cell::new(0), colors, mono, mono_size, breaks, select, segment: Cell::new(0), on_link };
-    let text = &*fence_markup(text);
-    match markdown::to_mdast(text, &markdown::ParseOptions::gfm()) {
-        Ok(Node::Root(root)) => col()
+    match parsed(text) {
+        Some(root) => col()
             .w_full()
             .gap(px(10.))
             .text_size(px(crate::theme::ui_size()))
             .children(blocks(&root.children, &cx))
             .into_any_element(),
-        _ => div().text_size(px(crate::theme::ui_size())).child(text.to_string()).into_any_element(),
+        None => div().text_size(px(crate::theme::ui_size())).child(fence_markup(text).into_owned()).into_any_element(),
     }
+}
+
+/// How many parsed texts each generation of [`parsed`]'s cache holds.
+const PARSED_KEEP: usize = 4096;
+
+thread_local! {
+    /// Texts already parsed, in two generations: when the newer one fills, the
+    /// older is dropped and the newer takes its place, so what's still being
+    /// drawn stays and what scrolled away for good goes.
+    static PARSED: std::cell::RefCell<[std::collections::HashMap<String, Option<std::rc::Rc<markdown::mdast::Root>>>; 2]> = Default::default();
+}
+
+/// `text` as Markdown (pasted markup fenced first), or `None` if it doesn't
+/// parse. A thread is drawn again on every frame anything in the window
+/// animates (an agent's pulse in the sidebar, a spinner), and parsing every
+/// message each time made long threads slow; each text is parsed once.
+fn parsed(text: &str) -> Option<std::rc::Rc<markdown::mdast::Root>> {
+    PARSED.with_borrow_mut(|[new, old]| {
+        if let Some(hit) = new.get(text) {
+            return hit.clone();
+        }
+        let root = old.remove(text).unwrap_or_else(|| match markdown::to_mdast(&fence_markup(text), &markdown::ParseOptions::gfm()) {
+            Ok(Node::Root(root)) => Some(std::rc::Rc::new(root)),
+            _ => None,
+        });
+        if new.len() >= PARSED_KEEP {
+            *old = std::mem::take(new);
+        }
+        new.insert(text.to_string(), root.clone());
+        root
+    })
 }
 
 /// HTML that agents write for layout (`<details>`, `<kbd>`, `<br>`…), whose
@@ -996,7 +1026,27 @@ pub fn read_message(src: &str) -> (String, usize, Vec<crate::mention::Comment>) 
 #[cfg(test)]
 mod tests {
     // Not `super::*`: gpui's own `test` attribute would shadow the built-in one.
-    use super::{Breaks, Inline, Node, Style, fence_markup, mentioned_paths, path_spans, strip_tags};
+    use super::{Breaks, Inline, Node, PARSED_KEEP, Style, fence_markup, mentioned_paths, parsed, path_spans, strip_tags};
+    #[test]
+    fn a_message_is_parsed_once_however_often_it_is_drawn() {
+        let first = parsed("**hi** there").expect("parses");
+        let again = parsed("**hi** there").expect("parses");
+        assert!(std::rc::Rc::ptr_eq(&first, &again), "drawn again, not parsed again");
+        assert!(!std::rc::Rc::ptr_eq(&first, &parsed("**hi** here").unwrap()), "other words are their own");
+        // Pasted markup is still fenced before it's parsed.
+        let svg = parsed("<svg viewBox=\"0 0 1 1\">\n</svg>").unwrap();
+        assert!(matches!(svg.children[0], Node::Code(_)), "{:?}", svg.children);
+        // A long session: a message still on screen stays parsed while
+        // thousands of others come and go.
+        let kept = parsed("still on screen").unwrap();
+        for n in 0..PARSED_KEEP * 3 {
+            parsed(&format!("message {n}"));
+            if n % 100 == 0 {
+                assert!(std::rc::Rc::ptr_eq(&kept, &parsed("still on screen").unwrap()));
+            }
+        }
+        assert!(std::rc::Rc::ptr_eq(&kept, &parsed("still on screen").unwrap()));
+    }
     #[test]
     fn pasted_markup_shows_as_code() {
         let svg = "switch to\n<svg viewBox=\"0 0 18 18\">\n  <line x1=\"1\"></line>\n</svg> thanks\n\n```\n<svg></svg>\n```";
