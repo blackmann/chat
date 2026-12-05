@@ -275,8 +275,19 @@ Rules, as in T3:
 - **Child card** in the parent's transcript, where the `delegate_task` call
   is: status dot, title, time running. New work, in the style of the native
   subagent mark. Where clicking it opens the child: see "Opening a child".
-- The child, opened, is a full thread: transcript and composer, so the
-  person can steer it.
+### Opening a child (decided: side panel, as in T3)
+
+- Clicking a child's card opens the child **in a panel beside the parent**,
+  as a new kind of tab in the right-hand panel area: the child's transcript
+  and its own composer, so the person can read and steer it while the
+  parent stays in the main view. ⌘-click opens the child in the main view
+  instead.
+- This is a second live thread view: the transcript rendering, the composer
+  and its submit path must work for a thread that isn't the current one.
+  The builder works out how much of `chat_view` and the composer can be
+  shared versus parameterised by thread.
+- The panel tab shows the child's title and status, and closes like other
+  tabs.
 - The parent's sidebar row shows "N running" while it has running children.
 - Launched threads are ordinary sidebar threads; their first message shows
   "from ‹caller›".
