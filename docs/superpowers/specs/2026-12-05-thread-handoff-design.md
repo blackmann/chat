@@ -82,8 +82,22 @@ than the thread that asked.
   by the agent: Claude Code's adapter offers modes like default, accept
   edits, plan and bypass permissions; Codex's offers read only, auto and full
   access. Chat has no mode of its own above them.
-- Chat already shows a provider's native subagents as cards inside a tool
-  call (`ToolCall.subagent`), with their own transcript.
+- Chat shows Claude's native subagents as a one-line mark inside a tool
+  call (`ToolCall.subagent`), opening a read-only `TabKind::Subagent` tab.
+  It's filled only from Claude's sub-events, so a `delegate_task` card is new
+  work, not reuse.
+- Chat's guidance reaches an agent only through `SESSION_PROMPT`, appended
+  to the system prompt on Claude's adapter alone (`session_meta`). Codex gets
+  none, and the `chat` server's `initialize` reply has no `instructions`.
+- The right panel shows Context, Changes and Files; nothing there can show a
+  thread. The main view shows one thread and its composer.
+- Threads can't be archived or deleted one by one; only a whole project can
+  be removed. A save deletes every row missing from `project.threads`, so
+  hidden children must still live in that list, flagged hidden.
+- `LIVE_SESSIONS = 4` caps idle sessions only; running threads are never
+  stopped.
+- For Codex, `saves_picks()` is true: a setting picked in a session is
+  written to Codex's config and becomes the next session's default.
 
 ## Approaches considered
 
@@ -125,6 +139,16 @@ ships:
 (The builder confirms the exact mode ids each adapter reports and fills the
 table from them. Plan is also T3's narrower "interaction mode": a plan-mode
 caller can't make a default-mode thread.)
+
+**A thread's current mode** is its live mode setting; when its session is
+stopped, the last mode it reported, which is saved on every change and when
+a session opens. A thread that has never run is ranked by its agent's
+default mode from the table; if that can't be ranked, it's treated as
+unrankable (below).
+
+**Picks made for tool-created threads are never written to an agent's own
+config** (Codex's `saves_picks`), so a child at full access can't make full
+access the default for the person's next Codex thread.
 
 Rules, as in T3:
 - A thread an agent **creates** (launch, create, hand-off) inherits the
@@ -237,21 +261,20 @@ Rules, as in T3:
   bar with an "Open" button.
 - The parent's agent can't approve anything for a child.
 
-### Stopping, archiving, deleting
+### Stopping and removing
 
 - Stopping a parent's turn stops its children's turns and holds their
   queued messages; the next message to the parent reopens them.
-- A thread with running children can't be deleted or archived: "has running
-  delegated tasks. Wait for them or cancel them first."
-- Deleting a finished parent deletes its children with it (they aren't in
-  the sidebar to find otherwise).
+- Chat has no archive or single-thread delete today, so T3's "can't archive
+  with running children" rule has nothing to guard yet. Removing a project
+  removes its children with it. If thread delete or archive is added later,
+  it must follow T3's rule.
 
 ### UI
 
 - **Child card** in the parent's transcript, where the `delegate_task` call
-  is: status dot, title, time running; click opens the child in the side
-  panel (⌘-click opens it in the main view). Built on the existing native
-  subagent card.
+  is: status dot, title, time running. New work, in the style of the native
+  subagent mark. Where clicking it opens the child: see "Opening a child".
 - The child, opened, is a full thread: transcript and composer, so the
   person can steer it.
 - The parent's sidebar row shows "N running" while it has running children.
@@ -260,7 +283,10 @@ Rules, as in T3:
 
 ### Instructions to agents
 
-Added to what Chat tells agents about its tools, adapted from T3's
+Today only Claude's adapter hears Chat's guidance. So the rules go in three
+places, to reach every agent: the `chat` server's MCP `initialize` reply
+(`instructions`), each tool's description (which every agent sees), and
+`SESSION_PROMPT` for Claude. Adapted from T3's
 `orchestrationInstructions.ts`:
 - `thread_launch` and `create_threads` make new top-level threads, only when
   the user asks for a new thread. "Subagent", "delegate" and "parallel"
@@ -313,7 +339,12 @@ Migrations add:
 - The permission ranking reads each agent's own mode through a table for
   Claude Code and Codex, since Chat has no mode of its own.
 - Children aren't listed in the sidebar (as in T3); launched threads are.
-- Deleting a finished parent deletes its hidden children.
+- The rules for agents go in the MCP `instructions` and tool descriptions
+  as well as `SESSION_PROMPT`, so Codex gets them too.
+- A stopped thread's mode is its last reported one (saved); a never-run
+  thread's is its agent's default.
+- Picks for tool-created threads are never saved to Codex's config.
+- No archive/delete rules, since Chat has neither.
 - A child's question doesn't wake the parent (T3 does); it shows the bar
   above the parent's composer instead.
 - Left out: worktrees per child, other machines, structured replies.
