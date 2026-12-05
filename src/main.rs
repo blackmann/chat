@@ -139,11 +139,17 @@ fn main() {
         cx.spawn(async move |cx| {
             use futures::StreamExt;
             while let Some(urls) = to_open.next().await {
-                let paths: Vec<_> = urls.iter().filter_map(|u| file_path(u)).filter(|p| p.is_file()).collect();
+                let paths: Vec<_> = urls.iter().filter_map(|u| file_path(u)).collect();
                 let _ = cx.update(|cx| {
                     for path in paths {
-                        let _ = workspace.update(cx, |s, cx| s.open_detached(path, cx));
+                        if path.is_dir() {
+                            // `chat .` from a terminal: open the folder as a project.
+                            let _ = workspace.update(cx, |s, cx| s.open_folder(path, cx));
+                        } else if path.is_file() {
+                            let _ = workspace.update(cx, |s, cx| s.open_detached(path, cx));
+                        }
                     }
+                    cx.activate(true);
                 });
             }
         })
