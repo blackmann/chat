@@ -2225,6 +2225,43 @@ fn adding_an_existing_projects_folder_leaves_it_be(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }
 
+/// `chat <folder>` from a terminal: a folder becomes a project and is selected,
+/// the same folder (spelled another way) selects it again instead of adding a
+/// second one, and something that isn't a folder is ignored.
+#[gpui::test]
+fn opening_a_folder_from_the_terminal_adds_or_selects_its_project(cx: &mut TestAppContext) {
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let before = d.read(|s| s.projects.len());
+    let fresh = project.parent().unwrap().join("fresh");
+    std::fs::create_dir_all(&fresh).unwrap();
+    let ws = d.ws.clone();
+    let open = |d: &mut Driver, path: PathBuf| {
+        d.cx.update(|_, cx| ws.update(cx, |s, cx| s.open_folder(path, cx)));
+        d.settle();
+    };
+    open(&mut d, fresh.clone());
+    assert_eq!(d.read(|s| s.projects.len()), before + 1, "a new folder becomes a project");
+    let added = d.read(|s| s.project);
+    assert_eq!(added, before, "and it is the one shown");
+    assert_eq!(d.read(|s| s.projects[added].name.clone()), "fresh", "named after its folder");
+    // Another way of writing the same folder, as `chat .` and `chat ../fresh` would.
+    open(&mut d, fresh.join("."));
+    assert_eq!(d.read(|s| s.projects.len()), before + 1, "the same folder is not added twice");
+    d.act(|s, _| s.project = 0);
+    open(&mut d, fresh.clone());
+    assert_eq!(d.read(|s| s.project), added, "it is selected again");
+    // Not a folder: a file, and a path that is not there.
+    let file = fresh.join("note.txt");
+    std::fs::write(&file, "hi").unwrap();
+    open(&mut d, file);
+    open(&mut d, fresh.join("missing"));
+    assert_eq!(d.read(|s| s.projects.len()), before + 1, "files and missing paths add nothing");
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
 /// A phone pairs, is let in only once accepted, sees projects, threads and a
 /// transcript, starts a thread, answers the permission it asks, and is turned
 /// away once removed. Messages are fed in as the transport would deliver them.
