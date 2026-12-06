@@ -1649,6 +1649,60 @@ fn answers_the_agents_questions(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }
 
+/// A long thread lays out only its latest page. "Show earlier" brings in the
+/// page before without moving what you were reading, and find, which looks
+/// through what's laid out, gets the whole thread.
+#[gpui::test]
+fn a_long_thread_shows_its_latest_page_first(cx: &mut TestAppContext) {
+    use crate::model::Block;
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let ws = d.ws.clone();
+    d.cx.update(|window, cx| {
+        ws.update(cx, |s, cx| {
+            s.composer.update(cx, |c, cx| c.set_value("hello", window, cx));
+            s.submit(&super::Submit, window, cx);
+        })
+    });
+    // The stand-in agent stops to ask before its edit; nothing more comes until then.
+    d.wait("the agent to ask", 30, |d| {
+        d.read(|s| s.current_thread().is_some_and(|t| t.blocks.iter().any(|b| matches!(b, Block::Permission(_)))))
+    });
+    d.act(|s, _| {
+        let t = s.current_thread_mut().unwrap();
+        for n in 0..400 {
+            t.blocks.push(Block::Text(format!("Paragraph number {n} of a long thread.")));
+        }
+    });
+    let (id, len) = d.read(|s| s.current_thread().map(|t| (t.id, t.blocks.len())).unwrap());
+    let from = |d: &mut Driver| d.read(|s| s.shown_from.borrow().get(&id).copied());
+    assert_eq!(from(&mut d), Some(len - super::transcript::PAGE), "opens on its latest page");
+    // Scrolled up to the top of the page, where the button is; the earlier
+    // page then comes in above what's being read.
+    d.act(|s, _| {
+        s.follow = false;
+        s.transcript.set_offset(point(px(0.), px(0.)));
+    });
+    let button = d.cx.debug_bounds("show-earlier").expect("a way to the earlier blocks");
+    let range = d.read(|s| s.transcript.max_offset().height);
+    let at = d.read(|s| s.transcript.offset().y);
+    d.cx.simulate_click(button.center(), Modifiers::none());
+    d.settle();
+    d.settle();
+    assert_eq!(from(&mut d), Some(len - 2 * super::transcript::PAGE), "a page further back");
+    let grew = d.read(|s| s.transcript.max_offset().height) - range;
+    assert!(grew > px(0.), "the earlier blocks are laid out");
+    let moved = d.read(|s| s.transcript.offset().y) - (at - grew);
+    assert!(moved.abs() < px(2.), "the view stays on what was being read (off by {moved:?})");
+    // Find gets everything.
+    d.cx.update(|window, cx| ws.update(cx, |s, cx| s.open_thread_find(window, cx)));
+    d.settle();
+    assert_eq!(from(&mut d), Some(0), "the whole thread, so nothing is left to show");
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
 /// The question card answers from the keyboard: it takes the keys when it
 /// shows, arrows and Space choose, Tab moves into the "Other" box (where Space
 /// types), and ⌘ Enter sends it all and hands the keys back to the composer.

@@ -317,6 +317,12 @@ pub struct Workspace {
     /// Empty the composer on the next render, outside the action that sent it.
     clear_composer: bool,
     transcript: ScrollHandle,
+    /// Per thread, the first block laid out: a long thread shows its latest
+    /// page until "Show earlier" brings in more (see `transcript::page_start`).
+    shown_from: std::cell::RefCell<HashMap<usize, usize>>,
+    /// After "Show earlier": the scroll range before it, and frames left to
+    /// wait for the new blocks to be laid out, to keep the view in place.
+    keep_place: std::cell::Cell<Option<(Pixels, u8)>>,
     subagent_scroll: ScrollHandle,
     /// Keep the transcript pinned to its end as output streams in. Scrolling up
     /// lets go; scrolling back to the end, sending, or switching threads takes hold again.
@@ -649,6 +655,8 @@ impl Workspace {
             commands_dismissed: false,
             clear_composer: false,
             transcript: ScrollHandle::new(),
+            shown_from: Default::default(),
+            keep_place: Default::default(),
             subagent_scroll: ScrollHandle::new(),
             follow: true,
             holding_transcript: None,

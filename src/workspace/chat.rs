@@ -65,6 +65,8 @@ impl Workspace {
         };
         // Built before the segments are forgotten: it counts matches in them.
         let find_bar = self.thread_find_open.then(|| self.thread_find_bar(colors, cx));
+        let from = self.page_from(thread);
+        self.keep_place_after_earlier(window);
         // A picked search result is found among them too.
         self.resolve_reveal(window, colors);
         self.selection.borrow_mut().forget_layout();
@@ -72,7 +74,10 @@ impl Workspace {
         let mut list = col().px_5().pt_3().pb_5().gap(px(6.)).map(|s| {
             if available > px(0.) { s.w(available.min(px(COLUMN))) } else { s.w_full().max_w(px(COLUMN)) }
         });
-        list = list.children(self.block_rows(window, colors, thread.id, &thread.blocks, thread.is_active(), true, cx));
+        if from > 0 {
+            list = list.child(self.show_earlier(colors, thread.id, from, cx));
+        }
+        list = list.children(self.block_rows(window, colors, thread.id, &thread.blocks, from, thread.is_active(), true, cx));
         for (n, queued) in thread.queued.iter().enumerate() {
             list = list.child(self.queued_block(colors, n, &queued.shown));
         }
