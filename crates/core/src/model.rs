@@ -707,6 +707,12 @@ impl Thread {
     pub fn submit(&mut self, shown: impl Into<SharedString>, prompt: String, steer: bool) {
         self.submit_from(Sender::Person, shown, prompt, steer);
     }
+    /// Send what's queued, now that nothing runs (as when Chat reopens).
+    pub fn send_queued(&mut self) {
+        if !self.state.busy() {
+            self.advance_follow_ups();
+        }
+    }
     /// Send a message on behalf of `from`, queued behind a running turn (or
     /// steered into it when asked and the agent can).
     pub fn submit_from(&mut self, from: Sender, shown: impl Into<SharedString>, prompt: String, steer: bool) {

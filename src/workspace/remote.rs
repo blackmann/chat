@@ -569,7 +569,7 @@ impl Workspace {
                 if let Some((p, i)) = self.locate(thread) {
                     self.projects[p].threads[i].send(Command::Cancel);
                     if let Some(row) = self.projects[p].threads[i].stored {
-                        self.stop_children(row);
+                        self.pause_children(row);
                     }
                 }
             }
@@ -683,6 +683,9 @@ impl Workspace {
             t.title = text.lines().next().unwrap_or_default().chars().take(80).collect::<String>().into();
         }
         t.submit(text.clone(), text, steer);
+        if let Some(row) = t.stored {
+            self.resume_children(row, cx);
+        }
         self.save_soon(cx);
     }
 

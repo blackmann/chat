@@ -843,11 +843,46 @@ async fn run(
                     (session.session_id, session.config_options, session.modes, history)
                 }
             };
+            let mut offered = settings(options.unwrap_or_default(), modes);
+            // The thread's mode is set before it's sent anything, so its first
+            // turn can't run in the agent's own default. A mode filed under
+            // MODE_PICK is one Chat chose for a thread an agent started: if
+            // the agent doesn't take it, the thread doesn't run.
+            let mode_at = offered.iter().position(|s| s.role == Role::Mode);
+            let wanted = picks
+                .iter()
+                .find(|(id, _)| id == MODE_PICK)
+                .map(|(_, v)| (v.clone(), true))
+                .or_else(|| picks.iter().find(|(id, _)| Some(id) == mode_at.map(|at| &offered[at].id)).map(|(_, v)| (v.clone(), false)));
+            if let Some((want, required)) = wanted {
+                let refused = || agent_client_protocol::Error::new(ErrorCode::INVALID_PARAMS, format!("{} doesn't offer mode {want}, so Chat didn't start this thread.", spec.name));
+                match mode_at.filter(|&at| offered[at].choices.iter().any(|c| c.id == want)) {
+                    None if required => return Err(refused()),
+                    None => {}
+                    Some(at) if offered[at].current != want => {
+                        let id = offered[at].id.clone();
+                        let set = if id == LEGACY_MODE {
+                            connection.send_request(SetSessionModeRequest::new(session_id.clone(), want.clone())).block_task().await.map(|_| offered[at].current = want.clone())
+                        } else {
+                            connection.send_request(SetSessionConfigOptionRequest::new(session_id.clone(), id, want.as_str())).block_task().await.map(|r| {
+                                let legacy: Vec<Setting> = offered.iter().filter(|s| s.id == LEGACY_MODE).cloned().collect();
+                                offered = settings(r.config_options, None);
+                                offered.extend(legacy);
+                            })
+                        };
+                        let took = offered.iter().any(|s| s.role == Role::Mode && s.current == want);
+                        if required && (set.is_err() || !took) {
+                            return Err(refused());
+                        }
+                    }
+                    Some(_) => {}
+                }
+            }
             let _ = events.unbounded_send(Event::Ready {
                 agent: ready.agent_info.map(|i| i.title.unwrap_or(i.name)).unwrap_or_else(|| spec.name.clone()),
                 session: session_id.to_string(),
                 history,
-                settings: settings(options.unwrap_or_default(), modes),
+                settings: offered,
                 supports_steering: ready.meta.as_ref()
                     .and_then(|meta| meta.get("steering"))
                     .and_then(|steering| steering["supported"].as_bool())
@@ -1635,6 +1670,49 @@ mod tests {
                 r#"Answer: {"action": "accept", "content": {"question_0": "Redis", "question_0_custom": "for caching"}}"#
             };
             assert_eq!(said.trim(), expected);
+        }
+    }
+
+    /// A session started with a mode to run in, sent its prompt at once.
+    fn mock_with_mode(mode: &str) -> Option<impl FnMut() -> Event> {
+        let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../../scripts/mock-agent.py");
+        std::process::Command::new("python3").arg("--version").output().ok()?;
+        let spec = AgentSpec::new("Mock", "python3", &[script]);
+        let picks = vec![(MODE_PICK.to_owned(), mode.to_owned())];
+        let (commands, mut events, run) = connect(spec, std::env::temp_dir(), Vec::new(), None, picks, None, None);
+        commands.unbounded_send(Command::Prompt("edit the file".into())).unwrap();
+        std::thread::spawn(move || block_on(run));
+        // Keep the sender alive with the receiver.
+        Some(move || {
+            let _ = &commands;
+            block_on(events.next()).expect("connection closed early")
+        })
+    }
+
+    #[test]
+    fn the_mode_a_thread_must_run_in_is_set_before_its_first_prompt() {
+        let Some(mut next) = mock_with_mode("auto") else { return };
+        loop {
+            match next() {
+                Event::Ready { settings, .. } => assert_eq!(settings.iter().find(|s| s.role == Role::Mode).unwrap().current, "auto"),
+                // Mock asks first only in its default mode, "ask".
+                Event::Permission { .. } => panic!("the first turn ran in the agent's own default mode"),
+                Event::TurnEnded(result) => break assert_eq!(result, Ok(Stop::Finished)),
+                Event::Closed(why) => panic!("closed: {why:?}"),
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    fn a_mode_the_agent_lacks_stops_the_session_before_it_runs() {
+        let Some(mut next) = mock_with_mode("yolo") else { return };
+        loop {
+            match next() {
+                Event::Ready { .. } | Event::Text(_) | Event::Permission { .. } => panic!("the session ran without its mode"),
+                Event::Closed(why) => break assert!(matches!(&why, Some(Failure::Other(m)) if m.contains("doesn't offer mode yolo")), "{why:?}"),
+                _ => {}
+            }
         }
     }
 

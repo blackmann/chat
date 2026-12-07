@@ -243,7 +243,7 @@ pub fn describe() -> Vec<Value> {
     let thread_id = json!({"type": "integer", "description": "The thread's id, from thread_list or a tool's reply."});
     let new_thread_props = json!({
         "title": {"type": "string"},
-        "message": {"type": "string", "description": "Its first message. Leave out for an idle thread."},
+        "message": {"type": "string", "description": "Its first message."},
         "agent": {"type": "string", "description": "Another configured agent's name. Defaults to yours."},
         "model": {"type": "string"},
         "mode": {"type": "string", "description": "A permission mode no broader than yours. Defaults to yours."},
@@ -272,9 +272,9 @@ pub fn describe() -> Vec<Value> {
         tool("thread_interrupt", "Stop a thread's running turn. stop: true also holds its queued messages and stops its children, like the Stop button.", json!({
             "threadId": thread_id, "stop": {"type": "boolean"}
         }), &["threadId"]),
-        tool("thread_launch", "Start a new thread in the sidebar, only when the user asks for one. Follow it with thread_wait or thread_read.", new_thread_props.clone(), &[]),
+        tool("thread_launch", "Start a new thread in the sidebar, only when the user asks for one. Follow it with thread_wait or thread_read.", new_thread_props.clone(), &["message"]),
         tool("create_threads", "Start several new threads at once (1 to 20), only when the user asks for them.", json!({
-            "threads": {"type": "array", "items": {"type": "object", "properties": new_thread_props}}
+            "threads": {"type": "array", "items": {"type": "object", "properties": new_thread_props, "required": ["message"]}}
         }), &["threads"]),
         tool("delegate_task", "Hand a task to a child agent in its own thread. It gets only `task`, no history unless context is \"brief\". No secrets in `task`. Its result wakes this thread: follow `next`.", json!({
             "task": {"type": "string"}, "title": {"type": "string"},

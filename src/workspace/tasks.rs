@@ -141,11 +141,38 @@ impl Workspace {
         self.deliver_with(p, i, Sender::Chat, message.clone(), message, busy, cx);
     }
 
-    /// The person stopped the thread saved as row `parent`: its hand-offs stop too.
-    pub(super) fn stop_children(&mut self, parent: i64) {
-        let running: Vec<usize> = (0..self.tasks.len()).filter(|&k| self.tasks[k].parent == parent && !self.tasks[k].status.ended()).collect();
-        for k in running {
-            self.cancel_task(k);
+    /// The thread saved as row `parent` was stopped: its hand-offs' turns
+    /// stop and their queued messages go, and the tasks wait, still owing
+    /// their results, until the parent hears from the person again.
+    pub(super) fn pause_children(&mut self, parent: i64) {
+        let going: Vec<usize> = (0..self.tasks.len()).filter(|&k| self.tasks[k].parent == parent && self.tasks[k].is_going()).collect();
+        for k in going {
+            let child = self.tasks[k].child;
+            self.tasks[k].status = TaskStatus::Paused;
+            if let Some((p, i)) = self.thread_by_row_anywhere(child) {
+                let t = &mut self.projects[p].threads[i];
+                t.queued.clear();
+                if t.state.busy() {
+                    t.send(crate::agent::Command::Cancel);
+                }
+            }
+            self.pause_children(child);
+        }
+    }
+
+    /// The person wrote to the thread saved as row `parent`: hand-offs its
+    /// stop paused carry on, told so by the parent.
+    pub(super) fn resume_children(&mut self, parent: i64, cx: &mut Context<Self>) {
+        let paused: Vec<usize> = (0..self.tasks.len()).filter(|&k| self.tasks[k].parent == parent && self.tasks[k].status == TaskStatus::Paused).collect();
+        let Some(title) = self.thread_by_row_anywhere(parent).map(|(p, i)| self.projects[p].threads[i].title.to_string()) else { return };
+        for k in paused {
+            let child = self.tasks[k].child;
+            self.tasks[k].status = TaskStatus::Running;
+            let Some((p, i)) = self.thread_by_row_anywhere(child) else { continue };
+            let from = Sender::Thread { id: parent, title: title.clone() };
+            let message = "Carry on with your task where you left off.".to_owned();
+            self.deliver_with(p, i, from, message.clone(), message, false, cx);
+            self.resume_children(child, cx);
         }
     }
 
@@ -153,7 +180,7 @@ impl Workspace {
     /// what the child had said, and every result still owed is sent.
     pub(super) fn recover_tasks(&mut self, cx: &mut Context<Self>) {
         for k in 0..self.tasks.len() {
-            if self.tasks[k].status.ended() {
+            if !self.tasks[k].is_going() {
                 continue;
             }
             let said = self.thread_by_row_anywhere(self.tasks[k].child).and_then(|(p, i)| {
@@ -174,13 +201,32 @@ impl Workspace {
         for parent in parents {
             self.deliver_owed(parent, cx);
         }
+        // A wake left queued when Chat quit goes now; a queue the person
+        // started waits for them.
+        let woken: Vec<(usize, usize)> = (0..self.projects.len())
+            .flat_map(|p| (0..self.projects[p].threads.len()).map(move |i| (p, i)))
+            .filter(|&(p, i)| {
+                let t = &self.projects[p].threads[i];
+                !t.state.busy() && t.queued.front().is_some_and(|q| q.from == Sender::Chat)
+            })
+            .collect();
+        for (p, i) in woken {
+            if let Some(store) = &self.store {
+                store.load_blocks(&mut self.projects[p].threads[i]);
+            }
+            if self.projects[p].threads[i].session.is_none() {
+                self.connect(p, i, cx);
+            }
+            self.projects[p].threads[i].send_queued();
+        }
+        self.save_soon(cx);
     }
 
     /// A child's turn ended with no more queued: its task ends with what it said last.
     pub(super) fn end_task(&mut self, at: (usize, usize)) {
         let t = &self.projects[at.0].threads[at.1];
         let Some(row) = t.stored else { return };
-        let Some(task) = self.tasks.iter_mut().find(|k| k.child == row && !k.status.ended()) else { return };
+        let Some(task) = self.tasks.iter_mut().find(|k| k.child == row && k.is_going()) else { return };
         let said = t.blocks.iter().rev().find_map(|b| if let Block::Text(s) = b { Some(s.trim().to_owned()) } else { None });
         let (status, why) = match &t.last_outcome {
             Some(TurnOutcome::Finished) => (TaskStatus::Completed, None),
@@ -243,7 +289,7 @@ impl Workspace {
     /// How many of a thread's hand-offs are still going.
     pub(super) fn children_running(&self, t: &Thread) -> Option<usize> {
         let row = t.stored?;
-        Some(self.tasks.iter().filter(|k| k.parent == row && !k.status.ended()).count())
+        Some(self.tasks.iter().filter(|k| k.parent == row && k.is_going()).count())
     }
 
     /// Where the thread saved as row `row` is, in any project.

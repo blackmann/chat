@@ -1671,22 +1671,25 @@ impl Workspace {
         self.settings.project_picks.entry(key).or_default().insert(name, picks);
         let _ = self.settings.save();
     }
-    fn answer(&mut self, id: u64, answer: Option<(String, String)>, cx: &mut Context<Self>) {
-        let (project, thread) = (self.project, self.thread);
-        self.answer_at(project, thread, id, answer, cx);
+    /// Answer permission request `id` of the thread with in-memory id `thread`.
+    fn answer(&mut self, thread: usize, id: u64, answer: Option<(String, String)>, cx: &mut Context<Self>) {
+        let Some((project, at)) = self.thread_at(thread) else { return };
+        self.answer_at(project, at, id, answer, cx);
     }
-    /// Answer permission request `id` of the thread at `project`, `thread`.
+    /// Answer permission request `id` of the thread at `project`, `thread`,
+    /// if it's still waiting: ids count again in every session, so an old
+    /// one may share it.
     fn answer_at(&mut self, project: usize, thread: usize, id: u64, answer: Option<(String, String)>, cx: &mut Context<Self>) {
         let Some(thread) = self.projects.get_mut(project).and_then(|p| p.threads.get_mut(thread)) else {
             return;
         };
-        for block in &mut thread.blocks {
-            if let Block::Permission(p) = block
-                && p.id == id
-            {
-                p.chosen = Some(answer.as_ref().map_or("Dismissed".into(), |(_, name)| name.clone()));
-            }
-        }
+        let Some(waiting) = thread.blocks.iter_mut().find_map(|b| match b {
+            Block::Permission(p) if p.id == id && p.chosen.is_none() => Some(p),
+            _ => None,
+        }) else {
+            return;
+        };
+        waiting.chosen = Some(answer.as_ref().map_or("Dismissed".into(), |(_, name)| name.clone()));
         thread.send(Command::Answer { id, answer: answer.map(|(id, _)| id) });
         if !thread.awaiting_user() && thread.state == ThreadState::Waiting {
             thread.state = ThreadState::Running;
@@ -1698,7 +1701,7 @@ impl Workspace {
             thread.send(Command::Cancel);
         }
         if let Some(row) = self.current_thread().and_then(|t| t.stored) {
-            self.stop_children(row);
+            self.pause_children(row);
         }
         cx.notify();
     }
@@ -1735,8 +1738,11 @@ impl Workspace {
         if thread.blocks.is_empty() {
             thread.title = title.lines().next().unwrap_or_default().to_string().into();
         }
-        let id = thread.id;
+        let (id, row) = (thread.id, thread.stored);
         thread.submit(shown, text, mode == FollowUpMode::Steer);
+        if let Some(row) = row {
+            self.resume_children(row, cx);
+        }
         self.quote_marks.retain(|m| m.thread != id);
         self.clear_composer = true;
         self.clear_browser_notes(cx);

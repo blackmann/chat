@@ -854,7 +854,7 @@ impl Workspace {
     }
 
     /// The agent asking before it acts: the question and one button per answer.
-    fn permission_block(&self, colors: Palette, permission: &Permission, cx: &mut Context<Self>) -> Div {
+    fn permission_block(&self, colors: Palette, scope: usize, permission: &Permission, cx: &mut Context<Self>) -> Div {
         let id = permission.id;
         let mut actions = row().gap_2();
         for (i, Answer { id: answer, name, allow }) in permission.answers.iter().enumerate() {
@@ -862,6 +862,7 @@ impl Workspace {
             actions = actions.child(
                 row()
                     .id(SharedString::from(format!("answer-{id}-{i}")))
+                    .when(allow && i == 0, |s| s.debug_selector(move || format!("permission-allow-{scope}")))
                     .h(px(26.))
                     .px(px(10.))
                     .rounded(px(5.))
@@ -879,7 +880,7 @@ impl Workspace {
                         }
                     })
                     .child(name.clone())
-                    .on_click(cx.listener(move |s, _, _, cx| s.answer(id, Some((answer.clone(), name.clone())), cx))),
+                    .on_click(cx.listener(move |s, _, _, cx| s.answer(scope, id, Some((answer.clone(), name.clone())), cx))),
             );
         }
         let waiting = permission.chosen.is_none();
@@ -1002,7 +1003,7 @@ impl Workspace {
                                 .on_click(cx.listener(move |s, _, window, cx| {
                                     s.ask_cursor = Some((thread, id, qi, n));
                                     s.ask_focus.focus(window);
-                                    s.pick(id, field.clone(), value.clone(), cx)
+                                    s.pick(thread, id, field.clone(), value.clone(), cx)
                                 })),
                         );
                     }
@@ -1031,7 +1032,7 @@ impl Workspace {
                                 .on_click(cx.listener(move |s, _, window, cx| {
                                     s.ask_cursor = Some((thread, id, qi, n));
                                     s.ask_focus.focus(window);
-                                    s.pick(id, field.clone(), value.into(), cx)
+                                    s.pick(thread, id, field.clone(), value.into(), cx)
                                 })),
                         );
                     }
@@ -1077,8 +1078,8 @@ impl Workspace {
             row()
                 .pl(px(22.))
                 .gap_2()
-                .child(button("Submit", true).on_click(cx.listener(move |s, _, _, cx| s.reply(id, false, cx))))
-                .child(button("Skip", false).on_click(cx.listener(move |s, _, _, cx| s.reply(id, true, cx))))
+                .child(button("Submit", true).on_click(cx.listener(move |s, _, _, cx| s.reply(thread, id, false, cx))))
+                .child(button("Skip", false).on_click(cx.listener(move |s, _, _, cx| s.reply(thread, id, true, cx))))
                 .when(keyed, |s| {
                     s.child(div().flex_1()).child(label(colors, "↑↓ choose · Space pick · Tab next · ⌘↩ send · Esc skip").text_color(rgb(colors.quiet)))
                 }),
@@ -1167,7 +1168,7 @@ impl Workspace {
                 )),
                 Block::Thought(text) => self.thought_block(colors, scope, i, text, cx),
                 Block::Tool(tool) => self.tool_block(window, colors, scope, i, tool, cx),
-                Block::Permission(permission) => self.permission_block(colors, permission, cx),
+                Block::Permission(permission) => self.permission_block(colors, scope, permission, cx),
                 Block::Ask(ask) => self.ask_block(window, colors, scope, ask, cx),
                 Block::Notice(text) => row()
                     .items_start()

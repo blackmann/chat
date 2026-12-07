@@ -20,18 +20,6 @@ pub(super) struct ThreadWait {
     pub(super) task: Option<i64>,
 }
 
-/// What an agent's permission mode is taken to be when nothing says: the
-/// agent's own starting mode, for the agents Chat ships.
-fn default_mode(agent: &crate::agent::AgentSpec) -> &'static str {
-    if crate::rank::rank(agent, "default").is_some() {
-        "default"
-    } else if crate::rank::rank(agent, "auto").is_some() {
-        "auto"
-    } else {
-        ""
-    }
-}
-
 /// A thread's state, in the words the tools use.
 pub(super) fn status(state: ThreadState) -> &'static str {
     match state {
@@ -138,9 +126,10 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The mode a thread runs in, or would start in.
+    /// The mode a thread runs in, or would reopen in; empty when nothing
+    /// says, which ranks as nothing and so is reachable only at full access.
     pub(super) fn effective_mode(&self, t: &Thread) -> String {
-        self.thread_mode(t).unwrap_or_else(|| self.settings.agents.get(t.agent).map_or("", default_mode).to_owned())
+        self.thread_mode(t).unwrap_or_default()
     }
 
     /// The thread an agent writes to: in its own project, not itself, no
@@ -210,6 +199,11 @@ impl Workspace {
 
     /// `thread_launch`: a new thread in the sidebar, as `spec` asks.
     fn launch(&mut self, caller: (usize, usize), spec: &NewThread, cx: &mut Context<Self>) -> Result<Value, String> {
+        // A thread with nothing in it isn't kept, and the person's next new
+        // thread would take it over.
+        if spec.message.as_deref().is_none_or(|m| m.trim().is_empty()) {
+            return Err("A launched thread needs a `message`: its first message.".to_owned());
+        }
         let (at, row) = self.new_thread_for(caller, spec, false, None, cx)?;
         let t = &self.projects[caller.0].threads[at];
         Ok(json!({
@@ -271,12 +265,12 @@ impl Workspace {
             picks.retain(|(i, _)| *i != id);
             picks.push((id, model.to_owned()));
         }
-        // The mode under its setting's own id when known, else under the
-        // marker the thread matches to its mode setting once connected.
-        let mode_id = live_mode.map_or_else(|| crate::agent::MODE_PICK.to_owned(), |s| s.id);
-        picks.retain(|(i, _)| *i != mode_id && i != crate::agent::MODE_PICK);
+        // Under the marker that makes the session set the mode before the
+        // first prompt, and refuse to run when the agent won't take it.
+        let mode_id = live_mode.map(|s| s.id);
+        picks.retain(|(i, _)| Some(i) != mode_id.as_ref() && i != crate::agent::MODE_PICK);
         if !mode.is_empty() {
-            picks.push((mode_id, mode.clone()));
+            picks.push((crate::agent::MODE_PICK.to_owned(), mode.clone()));
         }
         let title = spec
             .title
@@ -315,6 +309,9 @@ impl Workspace {
 
     fn interrupt(&mut self, caller: (usize, usize), row: i64, stop: bool) -> Result<Value, String> {
         let at = self.reachable(caller, row)?;
+        if stop {
+            self.pause_children(row);
+        }
         let t = &mut self.projects[caller.0].threads[at];
         if stop {
             t.queued.clear();
@@ -467,9 +464,18 @@ impl Workspace {
         let at = self.thread_at(id)?;
         self.row_id(at)
     }
-    /// A thread's permission mode: the live one, or the last it reported.
+    /// A thread's permission mode: the live one; with no session, the
+    /// broadest of the last it reported and the one its picks put back when
+    /// it reopens (picks are kept by setting id, so any value that ranks as
+    /// one of the agent's modes counts).
     pub(super) fn thread_mode(&self, t: &Thread) -> Option<String> {
-        t.settings.iter().find(|s| s.role == SettingRole::Mode).map(|s| s.current.clone()).or_else(|| t.last_mode.clone())
+        if let Some(live) = t.settings.iter().find(|s| s.role == SettingRole::Mode) {
+            return Some(live.current.clone());
+        }
+        let agent = self.settings.agents.get(t.agent);
+        let saved = t.last_mode.iter().chain(t.picks.iter().map(|(_, v)| v));
+        let ranked = saved.clone().filter_map(|m| Some((crate::rank::rank(agent?, m)?, m))).max_by_key(|(r, _)| *r).map(|(_, m)| m.clone());
+        ranked.or_else(|| t.last_mode.clone()).or_else(|| t.picks.iter().find(|(id, _)| id == crate::agent::MODE_PICK).map(|(_, v)| v.clone()))
     }
     /// A thread as `thread_list` shows it.
     fn thread_json(&mut self, at: (usize, usize)) -> Value {

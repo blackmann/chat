@@ -33,10 +33,10 @@ impl Workspace {
                     }
                 };
                 let child_row = task.child;
-                let mark = if task.status.ended() {
-                    icon(Glyph::Subagent).size(px(13.)).text_color(rgb(colors.blue)).into_any_element()
-                } else {
+                let mark = if task.is_going() {
                     spinner(colors).into_any_element()
+                } else {
+                    icon(Glyph::Subagent).size(px(13.)).text_color(rgb(colors.blue)).into_any_element()
                 };
                 Some(
                     card(colors)
@@ -77,13 +77,13 @@ impl Workspace {
         let parent = thread.stored?;
         let mut bar = col().flex_shrink_0().w_full().px_3().gap_1();
         let mut any = false;
-        for task in self.tasks.iter().filter(|t| t.parent == parent && !t.status.ended()) {
+        for task in self.tasks.iter().filter(|t| t.parent == parent && t.is_going()) {
             let Some((p, i)) = self.thread_by_row_anywhere(task.child) else { continue };
             let child = &self.projects[p].threads[i];
             if child.state != ThreadState::Waiting {
                 continue;
             }
-            let child_row = task.child;
+            let (child_row, child_id) = (task.child, child.id);
             let line = row()
                 .id(SharedString::from(format!("child-request-{child_row}")))
                 .min_h(px(34.))
@@ -116,7 +116,7 @@ impl Workspace {
                                 .cursor_pointer()
                                 .hover(|s| s.bg(rgb(colors.hover)))
                                 .child(name.clone())
-                                .on_click(cx.listener(move |s, _, _, cx| s.answer_at(p, i, id, Some((pick.clone(), name.clone())), cx))),
+                                .on_click(cx.listener(move |s, _, _, cx| s.answer(child_id, id, Some((pick.clone(), name.clone())), cx))),
                         );
                     }
                     line.debug_selector(|| "child-approval".into())
@@ -176,6 +176,7 @@ impl Workspace {
             self.connect(p, i, cx);
         }
         self.projects[p].threads[i].submit(text.clone(), text, steer);
+        self.resume_children(row, cx);
         input.update(cx, |i, cx| i.set_value("", window, cx));
         self.save_soon(cx);
         cx.notify();

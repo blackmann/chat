@@ -14,6 +14,9 @@ pub enum TaskStatus {
     Cancelled,
     /// Cut off: stopped by the person, or by quitting.
     Stopped,
+    /// Held when its parent was stopped; the parent's next message from the
+    /// person sets it going again.
+    Paused,
 }
 impl TaskStatus {
     pub fn as_str(self) -> &'static str {
@@ -24,13 +27,14 @@ impl TaskStatus {
             TaskStatus::Failed => "failed",
             TaskStatus::Cancelled => "cancelled",
             TaskStatus::Stopped => "stopped",
+            TaskStatus::Paused => "paused",
         }
     }
     pub fn parse(s: &str) -> Option<Self> {
-        [Self::Running, Self::Waiting, Self::Completed, Self::Failed, Self::Cancelled, Self::Stopped].into_iter().find(|t| t.as_str() == s)
+        [Self::Running, Self::Waiting, Self::Completed, Self::Failed, Self::Cancelled, Self::Stopped, Self::Paused].into_iter().find(|t| t.as_str() == s)
     }
     pub fn ended(self) -> bool {
-        !matches!(self, TaskStatus::Running | TaskStatus::Waiting)
+        !matches!(self, TaskStatus::Running | TaskStatus::Waiting | TaskStatus::Paused)
     }
 }
 
@@ -69,6 +73,13 @@ pub struct Task {
     pub delivery: Delivery,
     pub created_at: i64,
     pub ended_at: Option<i64>,
+}
+
+impl Task {
+    /// Running or waiting on the person: neither ended nor paused.
+    pub fn is_going(&self) -> bool {
+        matches!(self.status, TaskStatus::Running | TaskStatus::Waiting)
+    }
 }
 
 pub fn role_from(s: &str) -> Role {
