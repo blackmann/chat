@@ -123,6 +123,12 @@ impl Workspace {
         if busy && !(t.ready && t.supports_steering) {
             return;
         }
+        // A thread just stopped, or paused with its parent, isn't set going
+        // by a result: it waits for the next message.
+        let paused = self.tasks.iter().any(|k| k.child == parent && k.status == TaskStatus::Paused);
+        if !busy && (paused || matches!(t.last_outcome, Some(TurnOutcome::Stopped))) {
+            return;
+        }
         let mut used = 0;
         let mut parts = Vec::new();
         for &k in &owed {
@@ -145,9 +151,15 @@ impl Workspace {
     /// stop and their queued messages go, and the tasks wait, still owing
     /// their results, until the parent hears from the person again.
     pub(super) fn pause_children(&mut self, parent: i64) {
-        let going: Vec<usize> = (0..self.tasks.len()).filter(|&k| self.tasks[k].parent == parent && self.tasks[k].is_going()).collect();
-        for k in going {
+        // Down through every child, going or not: one that ended its turn
+        // may still have hand-offs of its own at work.
+        let below: Vec<usize> = (0..self.tasks.len()).filter(|&k| self.tasks[k].parent == parent).collect();
+        for k in below {
             let child = self.tasks[k].child;
+            if !self.tasks[k].is_going() {
+                self.pause_children(child);
+                continue;
+            }
             self.tasks[k].status = TaskStatus::Paused;
             if let Some((p, i)) = self.thread_by_row_anywhere(child) {
                 let t = &mut self.projects[p].threads[i];

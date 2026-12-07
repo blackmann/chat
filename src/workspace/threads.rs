@@ -194,6 +194,7 @@ impl Workspace {
         };
         let from = self.sender(caller);
         let delivery = self.deliver(caller.0, at, from, message, steer, cx);
+        self.resume_children(row, cx);
         Ok(json!({"threadId": row, "delivery": delivery, "status": status(self.projects[caller.0].threads[at].state)}))
     }
 

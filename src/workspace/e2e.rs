@@ -4095,3 +4095,69 @@ fn a_queued_wake_is_sent_after_a_restart(cx: &mut TestAppContext) {
     assert_eq!(by_row(&mut d, alpha_row, |t| t.queued.len()), 0);
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }
+
+/// Stop reaches a grandchild even when the child between has ended its turn.
+#[gpui::test]
+fn stop_pauses_grandchildren_below_a_child_that_ended_its_turn(cx: &mut TestAppContext) {
+    use crate::task::TaskStatus;
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let (alpha, alpha_row) = caller(&mut d, "Alpha", Vec::new());
+    let (_, c_row) = ended_task(&mut d, alpha_row, "Middle", TaskStatus::Completed, "handed it on");
+    let (g_task, _) = ended_task(&mut d, c_row, "Grandchild", TaskStatus::Running, "");
+    d.act(|s, cx| {
+        let at = s.projects[s.project].threads.iter().position(|t| t.id == alpha).unwrap();
+        s.select_thread(at, cx);
+        s.stop(cx);
+    });
+    assert_eq!(task_of(&mut d, g_task).status, TaskStatus::Paused);
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
+/// A result already owed waits while its thread is stopped or paused.
+#[gpui::test]
+fn a_stopped_or_paused_thread_is_not_woken_by_an_owed_result(cx: &mut TestAppContext) {
+    use crate::task::{Delivery, TaskStatus};
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let (alpha, alpha_row) = caller(&mut d, "Alpha", Vec::new());
+    let (done, _) = ended_task(&mut d, alpha_row, "Docs", TaskStatus::Completed, "wrote the docs");
+    d.act(|s, cx| {
+        let t = s.projects[s.project].threads.iter_mut().find(|t| t.id == alpha).unwrap();
+        (t.state, t.last_outcome) = (crate::model::ThreadState::Done, Some(crate::model::TurnOutcome::Stopped));
+        s.deliver_owed(alpha_row, cx);
+    });
+    assert!(from_chat(&mut d, alpha_row).is_empty(), "the person just stopped it");
+    assert_eq!(task_of(&mut d, done).delivery, Delivery::Owed);
+    // A paused child holds its own children's results the same way.
+    let (beta, beta_row) = caller(&mut d, "Beta", Vec::new());
+    let (_, c_row) = ended_task(&mut d, beta_row, "Middle", TaskStatus::Paused, "");
+    ended_task(&mut d, c_row, "Grandchild", TaskStatus::Completed, "found it");
+    let _ = beta;
+    d.act(|s, cx| s.deliver_owed(c_row, cx));
+    assert!(from_chat(&mut d, c_row).is_empty(), "a paused child isn't set going by a result");
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
+/// Any message to a thread reopens the hand-offs its stop paused, not only the person's.
+#[gpui::test]
+fn a_message_from_another_thread_resumes_paused_hand_offs(cx: &mut TestAppContext) {
+    use crate::task::TaskStatus;
+    use crate::thread_tool::{SendMode, ThreadCall};
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let (alpha, alpha_row) = caller(&mut d, "Alpha", Vec::new());
+    idle(&mut d, alpha);
+    let (paused, _) = ended_task(&mut d, alpha_row, "Docs", TaskStatus::Paused, "");
+    let (beta, _) = caller(&mut d, "Beta", Vec::new());
+    let (ok, out) = call_threads(&mut d, beta, ThreadCall::Send { thread: alpha_row, message: "go on".into(), mode: SendMode::Auto }, 5);
+    assert!(ok, "{out}");
+    assert_eq!(task_of(&mut d, paused).status, TaskStatus::Running);
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
