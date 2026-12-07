@@ -3,9 +3,10 @@
 //! but none of them is told when it exits: most lead their own process group,
 //! and anything an agent detached has been handed to launchd. So on the way out
 //! the app stops everything it can trace back to itself.
+#[cfg(unix)]
+use std::process::{Command, Stdio};
 use std::{
     collections::{HashMap, HashSet},
-    process::{Command, Stdio},
     sync::Mutex,
     time::{Duration, Instant},
 };
@@ -28,8 +29,15 @@ pub fn all() {
     sweep(std::process::id(), &spared);
 }
 
+/// Windows has no SIGHUP or SIGTERM to catch: closing the app runs [`all`]
+/// through its quit handler, so there's nothing to set up.
+#[cfg(not(unix))]
+pub fn on_signals() {
+}
+
 /// Stop the same on a signal that would end the app, which otherwise dies
 /// without a word to them, then let the signal do what it does.
+#[cfg(unix)]
 pub fn on_signals() {
     use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
     let Ok(mut signals) = signal_hook::iterator::Signals::new([SIGHUP, SIGINT, SIGTERM]) else { return };
@@ -43,6 +51,7 @@ pub fn on_signals() {
 
 /// Stop what `root` started, though not `root` itself: asked first, killed if
 /// still there after [`GRACE`].
+#[cfg(unix)]
 fn sweep(root: u32, spared: &[u32]) {
     let Ok(out) = Command::new("ps").args(["-A", "-E", "-ww", "-o", "pid=,ppid=,command="]).stdin(Stdio::null()).stderr(Stdio::null()).output() else { return };
     let mut pids = started_by(&String::from_utf8_lossy(&out.stdout), root, spared);
@@ -66,6 +75,7 @@ fn sweep(root: u32, spared: &[u32]) {
     }
 }
 
+#[cfg(unix)]
 fn signal(pid: u32, signal: libc::c_int) {
     // SAFETY: kill only takes numbers. Each pid was just read from the process
     // table, and is above 1, so this can't address a group or everything.
@@ -74,6 +84,7 @@ fn signal(pid: u32, signal: libc::c_int) {
     }
 }
 
+#[cfg(unix)]
 fn running(pid: u32) -> bool {
     let mut status = 0;
     // SAFETY: both calls only take numbers and a pointer to a local.
@@ -84,6 +95,62 @@ fn running(pid: u32) -> bool {
             0 => true,
             reaped if reaped > 0 => false,
             _ => libc::kill(pid as libc::pid_t, 0) == 0,
+        }
+    }
+}
+
+/// Windows: everything descended from `root`, by the parent each process
+/// names, ended at once. Windows has no polite stop to send a console
+/// process, and an agent's environment can't be read from outside, so
+/// what it detached from its own tree is out of reach here.
+#[cfg(windows)]
+fn sweep(root: u32, spared: &[u32]) {
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, INVALID_HANDLE_VALUE},
+        System::{
+            Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS},
+            Threading::{OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject},
+        },
+    };
+    let mut table = String::new();
+    // SAFETY: the snapshot is closed below; each entry is a local with its size set.
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == INVALID_HANDLE_VALUE {
+            return;
+        }
+        let mut entry = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut more = Process32FirstW(snapshot, &mut entry) != 0;
+        while more {
+            table.push_str(&format!("{} {}\n", entry.th32ProcessID, entry.th32ParentProcessID));
+            more = Process32NextW(snapshot, &mut entry) != 0;
+        }
+        CloseHandle(snapshot);
+    }
+    let mut pids = started_by(&table, root, spared);
+    pids.retain(|p| *p != std::process::id());
+    let mut ended = Vec::new();
+    for pid in pids {
+        // SAFETY: a handle is only used when OpenProcess returned one, and closed after.
+        unsafe {
+            let process = OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, 0, pid);
+            if process.is_null() {
+                continue;
+            }
+            if TerminateProcess(process, 1) != 0 {
+                ended.push(process);
+            } else {
+                CloseHandle(process);
+            }
+        }
+    }
+    let deadline = Instant::now() + GRACE;
+    for process in ended {
+        let left = deadline.saturating_duration_since(Instant::now()).as_millis() as u32;
+        // SAFETY: each handle was opened above and is closed once here.
+        unsafe {
+            WaitForSingleObject(process, left);
+            CloseHandle(process);
         }
     }
 }

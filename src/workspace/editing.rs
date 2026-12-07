@@ -660,7 +660,7 @@ impl Workspace {
             };
             let (m, point, clicks) = (mouse.modifiers, mouse.position, mouse.click_count);
             let (taken, kind) = match mouse.kind {
-                TextMouseKind::Down(MouseButton::Left) if m.platform && !(m.alt || m.control) => (true, mouse.kind),
+                TextMouseKind::Down(MouseButton::Left) if m.secondary() && !(m.alt || (if cfg!(target_os = "macos") { m.control } else { m.platform })) => (true, mouse.kind),
                 TextMouseKind::Down(MouseButton::Right) => (true, mouse.kind),
                 TextMouseKind::Down(MouseButton::Left) => (false, mouse.kind),
                 TextMouseKind::Move => (false, mouse.kind),
@@ -669,8 +669,8 @@ impl Workspace {
             let path = path.clone();
             window.defer(cx, move |window, cx| {
                 ws.update(cx, |s, cx| match kind {
-                    TextMouseKind::Down(MouseButton::Left) if m.platform && m.shift => s.find_references_at(source, row, &line, Some(at), point, window, cx),
-                    TextMouseKind::Down(MouseButton::Left) if m.platform => s.go_to_definition_at(source, row, &line, Some(at), point, window, cx),
+                    TextMouseKind::Down(MouseButton::Left) if m.secondary() && m.shift => s.find_references_at(source, row, &line, Some(at), point, window, cx),
+                    TextMouseKind::Down(MouseButton::Left) if m.secondary() => s.go_to_definition_at(source, row, &line, Some(at), point, window, cx),
                     TextMouseKind::Down(MouseButton::Left) => {
                         s.line_selection = None;
                         s.place_cursor(&source, row, cx);
@@ -689,7 +689,7 @@ impl Workspace {
                             s.code_hover = Some((path.clone(), row));
                             cx.notify();
                         }
-                        s.hover_code(&source, row, &line, Some(at), m.platform, point, cx);
+                        s.hover_code(&source, row, &line, Some(at), m.secondary(), point, cx);
                     }
                 });
             });

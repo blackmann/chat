@@ -163,7 +163,10 @@ impl Driver<'_> {
     }
 
     fn keys(&mut self, keys: &str) {
-        self.cx.simulate_keystrokes(keys);
+        // The app's shortcuts are bound as `secondary-…`: ⌘ on the Mac, Ctrl
+        // elsewhere. Tests write them as ⌘ and get the platform's key.
+        let keys = if cfg!(target_os = "macos") { keys.to_string() } else { keys.replace("cmd-", "secondary-") };
+        self.cx.simulate_keystrokes(&keys);
         self.settle();
     }
 
@@ -748,7 +751,8 @@ fn finds_in_the_terminal(cx: &mut TestAppContext) {
     });
     d.cx.update(|_, cx| term.update(cx, |t, cx| t.type_text("printf 'needle\\nhay\\nneedle\\n'\n", cx)));
     d.settle();
-    d.keys("cmd-f");
+    // Off the Mac Ctrl F belongs to the shell; the terminal finds on Ctrl Shift F.
+    d.keys(if cfg!(target_os = "macos") { "cmd-f" } else { "ctrl-shift-f" });
     d.settle();
     assert!(!d.read(|s| s.thread_find_open), "⌘ F in the terminal opened the thread's find");
     assert!(d.cx.update(|_, cx| term.read(cx).find_state().is_some()), "the terminal's find didn't open");
@@ -1358,7 +1362,7 @@ fn composer_chips_edit_as_one_piece(cx: &mut TestAppContext) {
     assert_eq!(state(&mut d), ("see # now".to_string(), 1));
 
     // Word moves treat the chip as a word.
-    d.keys("cmd-right alt-left alt-left alt-shift-right");
+    d.keys(if cfg!(target_os = "macos") { "cmd-right alt-left alt-left alt-shift-right" } else { "end ctrl-left ctrl-left ctrl-shift-right" });
     let selected = d.cx.update(|_, cx| composer.read(cx).selected());
     assert_eq!((selected.text.as_str(), selected.chips.len()), (super::composer::doc::OBJ_STR, 1), "the chip alone is selected");
 
@@ -2807,7 +2811,8 @@ fn launches_from_command_k(cx: &mut TestAppContext) {
     assert!(d.read(|s| !s.launcher.open));
     assert!(matches!(d.active(), TabKind::Terminal(_)), "{:?}", d.active());
 
-    d.keys("cmd-k");
+    // From a terminal: off the Mac, Ctrl K is the shell's and Ctrl Shift K opens it.
+    d.keys(if cfg!(target_os = "macos") { "cmd-k" } else { "ctrl-shift-k" });
     assert!(d.read(|s| s.launcher.open));
     d.keys("escape");
     assert!(d.read(|s| !s.launcher.open));

@@ -159,7 +159,7 @@ fn media_path(written: &str, folders: &[PathBuf]) -> Option<PathBuf> {
     if written.contains("://") && !written.starts_with("file://") {
         return None;
     }
-    let written = written.strip_prefix("file://").map(|w| w.replace("%20", " ")).unwrap_or_else(|| written.to_string());
+    let written = written.strip_prefix("file://").map(|w| chat_core::paths::from_url_path(&w.replace("%20", " ")).to_string_lossy().into_owned()).unwrap_or_else(|| written.to_string());
     let path = PathBuf::from(&written);
     super::media::kind(&path)?;
     if let Some(rest) = written.strip_prefix("~/") {

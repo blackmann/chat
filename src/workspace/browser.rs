@@ -325,8 +325,8 @@ pub(super) fn normalize(input: &str, root: Option<&Path>) -> String {
         return format!("http://localhost:{port}");
     }
     let path = if let Some(rest) = text.strip_prefix("~/") {
-        std::env::var("HOME").ok().map(|home| PathBuf::from(home).join(rest))
-    } else if text.starts_with('/') {
+        chat_core::paths::home().map(|home| home.join(rest))
+    } else if text.starts_with('/') || Path::new(text).is_absolute() {
         Some(PathBuf::from(text))
     } else {
         root.map(|r| r.join(text)).filter(|p| p.exists())
@@ -1056,6 +1056,14 @@ pub(super) fn reclaim_keys(window: &Window) {
 #[cfg(not(target_os = "macos"))]
 pub(super) fn reclaim_keys(_: &Window) {}
 
+/// Elsewhere WebKit's snapshot isn't there to ask: no picture.
+// TODO(windows): WebView2's CapturePreview could stand in for it.
+#[cfg(not(target_os = "macos"))]
+fn snapshot(_: &wry::WebView, _: Option<Rect>, _: Option<f64>, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
+    done(None)
+}
+
+#[cfg(target_os = "macos")]
 fn snapshot(webview: &wry::WebView, rect: Option<Rect>, width: Option<f64>, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
     use objc2_app_kit::NSImage;
     use objc2_core_foundation::{CGPoint, CGRect, CGSize};

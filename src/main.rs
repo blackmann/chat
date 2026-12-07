@@ -13,22 +13,22 @@ use workspace::*;
 /// The app's keys, shared with the tests that drive it.
 pub fn key_bindings() -> Vec<KeyBinding> {
     vec![
-        KeyBinding::new("cmd-b", ToggleThreads, None),
-        KeyBinding::new("cmd-alt-b", ToggleSide, None),
-        KeyBinding::new("cmd-n", NewThread, None),
-        KeyBinding::new("cmd-o", AddProject, None),
-        KeyBinding::new("cmd-w", CloseTab, None),
-        KeyBinding::new("cmd-s", Save, None),
-        KeyBinding::new("cmd-shift-]", NextTab, None),
-        KeyBinding::new("cmd-shift-[", PreviousTab, None),
+        KeyBinding::new("secondary-b", ToggleThreads, None),
+        KeyBinding::new("secondary-alt-b", ToggleSide, None),
+        KeyBinding::new("secondary-n", NewThread, None),
+        KeyBinding::new("secondary-o", AddProject, None),
+        KeyBinding::new("secondary-w", CloseTab, None),
+        KeyBinding::new("secondary-s", Save, None),
+        KeyBinding::new("secondary-shift-]", NextTab, None),
+        KeyBinding::new("secondary-shift-[", PreviousTab, None),
         KeyBinding::new("ctrl-tab", NextTab, None),
         KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
-        KeyBinding::new("cmd-1", ShowContext, None),
-        KeyBinding::new("cmd-2", ShowChanges, None),
-        KeyBinding::new("cmd-3", ShowFiles, None),
+        KeyBinding::new("secondary-1", ShowContext, None),
+        KeyBinding::new("secondary-2", ShowChanges, None),
+        KeyBinding::new("secondary-3", ShowFiles, None),
         KeyBinding::new("ctrl-`", OpenTerminal, None),
-        KeyBinding::new("cmd-shift-t", OpenTerminal, None),
-        KeyBinding::new("cmd-shift-b", OpenBrowser, None),
+        KeyBinding::new("secondary-shift-t", OpenTerminal, None),
+        KeyBinding::new("secondary-shift-b", OpenBrowser, None),
         KeyBinding::new("enter", Submit, Some("Composer > Input")),
         KeyBinding::new(
             "shift-enter",
@@ -42,33 +42,36 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("enter", AskPick, Some("Ask")),
         KeyBinding::new("tab", AskNext, Some("Ask")),
         KeyBinding::new("shift-tab", AskPrevious, Some("Ask")),
-        KeyBinding::new("cmd-enter", AskSubmit, Some("Ask")),
+        KeyBinding::new("secondary-enter", AskSubmit, Some("Ask")),
         KeyBinding::new("escape", AskSkip, Some("Ask")),
-        KeyBinding::new("cmd-,", OpenPreferences, None),
-        KeyBinding::new("cmd-l", AddToChat, None),
+        KeyBinding::new("secondary-,", OpenPreferences, None),
+        KeyBinding::new("secondary-l", AddToChat, None),
         KeyBinding::new("f12", GoToDefinition, None),
         KeyBinding::new("shift-f12", FindReferences, None),
         KeyBinding::new("ctrl--", GoBack, None),
         KeyBinding::new("ctrl-shift--", GoForward, None),
-        KeyBinding::new("cmd-q", Quit, None),
+        KeyBinding::new("secondary-q", Quit, None),
         // Find in the thread, or in the file showing: over the composer too,
         // where the input would take ⌘ F.
-        KeyBinding::new("cmd-f", Find, None),
-        KeyBinding::new("cmd-f", Find, Some("Composer > Input")),
-        KeyBinding::new("cmd-f", Find, Some("ThreadFind > Input")),
+        KeyBinding::new("secondary-f", Find, None),
+        KeyBinding::new("secondary-f", Find, Some("Composer > Input")),
+        KeyBinding::new("secondary-f", Find, Some("ThreadFind > Input")),
         KeyBinding::new("enter", FindNext, Some("ThreadFind > Input")),
         KeyBinding::new("shift-enter", FindPrevious, Some("ThreadFind > Input")),
-        KeyBinding::new("cmd-g", FindNext, None),
-        KeyBinding::new("cmd-shift-g", FindPrevious, None),
+        KeyBinding::new("secondary-g", FindNext, None),
+        KeyBinding::new("secondary-shift-g", FindPrevious, None),
         KeyBinding::new("escape", CloseFind, Some("ThreadFind > Input")),
         // Find a file by name, on the Files page.
-        KeyBinding::new("cmd-shift-o", FindInFiles, None),
+        KeyBinding::new("secondary-shift-o", FindInFiles, None),
         KeyBinding::new("enter", OpenFound, Some("FileFind > Input")),
         KeyBinding::new("up", FoundUp, Some("FileFind > Input")),
         KeyBinding::new("down", FoundDown, Some("FileFind > Input")),
         KeyBinding::new("escape", CloseFileFind, Some("FileFind > Input")),
         // The ⌘ K panel: tabs, threads, projects and commands in one list.
-        KeyBinding::new("cmd-k", OpenLauncher, None),
+        KeyBinding::new("secondary-k", OpenLauncher, None),
+        // Off the Mac a terminal sends Ctrl K to the shell; Ctrl Shift K still opens it.
+        #[cfg(not(target_os = "macos"))]
+        KeyBinding::new("ctrl-shift-k", OpenLauncher, Some("Terminal")),
         KeyBinding::new("enter", LauncherPick, Some("Launcher > Input")),
         KeyBinding::new("up", LauncherUp, Some("Launcher > Input")),
         KeyBinding::new("down", LauncherDown, Some("Launcher > Input")),
@@ -212,8 +215,15 @@ fn file_path(url: &str) -> Option<std::path::PathBuf> {
             i += 1;
         }
     }
-    use std::os::unix::ffi::OsStringExt;
-    Some(std::ffi::OsString::from_vec(out).into())
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        Some(std::ffi::OsString::from_vec(out).into())
+    }
+    #[cfg(not(unix))]
+    {
+        Some(chat_core::paths::from_url_path(&String::from_utf8_lossy(&out)))
+    }
 }
 
 #[cfg(test)]

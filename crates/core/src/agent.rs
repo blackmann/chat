@@ -1093,7 +1093,7 @@ fn store_image_in(dir: &Path, bytes: &[u8], ext: &str) -> Option<PathBuf> {
 pub fn local_image(url: &str) -> Option<PathBuf> {
     let url = url.strip_prefix('<').and_then(|u| u.strip_suffix('>')).unwrap_or(url);
     let path = if let Some(rest) = url.strip_prefix("file://") {
-        PathBuf::from(rest.replace("%20", " "))
+        crate::paths::from_url_path(&rest.replace("%20", " "))
     } else if let Some(rest) = url.strip_prefix("~/") {
         std::env::home_dir()?.join(rest)
     } else {

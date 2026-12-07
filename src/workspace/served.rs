@@ -12,7 +12,12 @@ use std::{
 use wry::http::{Request, Response, StatusCode, header::CONTENT_TYPE};
 
 pub(super) const SCHEME: &str = "chat";
+/// WebView2 serves a custom scheme as `http://<scheme>.<host>` (see wry's
+/// `with_custom_protocol`); WebKit as the scheme itself.
+#[cfg(not(windows))]
 const PREFIX: &str = "chat://files";
+#[cfg(windows)]
+const PREFIX: &str = "http://chat.files";
 
 /// Folders a page may read from, and the files it has read since it started
 /// loading, shared with its protocol handler.
@@ -88,9 +93,10 @@ impl Allowed {
 /// An absolute path as the URL the browser tab opens it at.
 pub(super) fn local_url(path: &Path) -> String {
     let mut url = String::from(PREFIX);
-    for b in path.to_string_lossy().bytes() {
+    for (i, b) in chat_core::paths::to_url_path(path).bytes().enumerate() {
         match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => url.push(b as char),
+            b':' if cfg!(windows) && i == 2 => url.push(':'),
             _ => url.push_str(&format!("%{b:02X}")),
         }
     }
@@ -122,7 +128,7 @@ fn unescape(text: &str) -> String {
 pub(super) fn local_path(url: &str) -> Option<PathBuf> {
     let rest = url.strip_prefix(PREFIX).or_else(|| url.strip_prefix("file://"))?;
     let rest = rest.split(['?', '#']).next().unwrap_or_default();
-    let path = PathBuf::from(unescape(rest));
+    let path = chat_core::paths::from_url_path(&unescape(rest));
     (path.is_absolute() && !path.components().any(|c| c == Component::ParentDir)).then_some(path)
 }
 

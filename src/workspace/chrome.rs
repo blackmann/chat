@@ -1563,7 +1563,7 @@ fn link_entries(weak: &WeakEntity<Workspace>, path: &Path, lines: Option<(usize,
 
 fn reveal_item(editors: &crate::editors::Editors, path: &Path) -> crate::menu::Entry {
     let target = path.to_path_buf();
-    let item = crate::menu::Item::new("Reveal in Finder").on_click(move |_, cx| cx.reveal_path(&target));
+    let item = crate::menu::Item::new(if cfg!(windows) { "Show in Explorer" } else { "Reveal in Finder" }).on_click(move |_, cx| cx.reveal_path(&target));
     crate::menu::Entry::Item(match &editors.finder {
         Some(png) => item.image(png.clone()),
         None => item.icon(IconName::FolderOpen),

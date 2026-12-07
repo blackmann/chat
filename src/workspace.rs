@@ -1842,7 +1842,7 @@ impl Workspace {
     fn open_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let roots = self.current_project().roots();
         if roots.len() < 2 {
-            let cwd = roots.into_iter().next().unwrap_or_else(|| PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/".into())));
+            let cwd = roots.into_iter().next().unwrap_or_else(|| chat_core::paths::home().unwrap_or_else(|| PathBuf::from("/")));
             return self.open(TabKind::Terminal(cwd), cx);
         }
         let weak = cx.weak_entity();
@@ -2153,7 +2153,7 @@ impl Workspace {
 /// Instruction files agents conventionally read: the project's own, then the
 /// ones in your home folder that Claude Code and Codex read for every project.
 fn instruction_files(root: Option<&Path>) -> Vec<(PathBuf, &'static str)> {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = chat_core::paths::home();
     let project = root.into_iter().flat_map(|r| {
         ["AGENTS.md", "CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md"].map(|name| (r.join(name), "project"))
     });
@@ -2437,14 +2437,14 @@ impl Render for Workspace {
             .on_action(cx.listener(|s, _: &LauncherPick, window, cx| s.launcher_pick(None, window, cx)))
             .on_mouse_move(cx.listener(|s, _: &MouseMoveEvent, window, _| s.pointer_window = Some(window.window_handle())))
             // Letting go of ⌘ takes the link away from the word under the pointer.
-            .on_modifiers_changed(cx.listener(|s, e: &ModifiersChangedEvent, _, cx| s.lsp_modifiers(e.modifiers.platform, cx)))
+            .on_modifiers_changed(cx.listener(|s, e: &ModifiersChangedEvent, _, cx| s.lsp_modifiers(e.modifiers.secondary(), cx)))
             // A click is the natural way to get the keys back, so it always does.
             .capture_any_mouse_down(|_, window, _| browser::reclaim_keys(window))
             // Escape interrupts the agent, as the transcript says it will.
             .on_key_down(cx.listener(|s, e: &KeyDownEvent, window, cx| {
                 let key = e.keystroke.key.as_str();
                 // ⌘ C copies the transcript's selection once a click there took focus from the composer.
-                if key == "c" && e.keystroke.modifiers.platform && s.focus.is_focused(window) {
+                if key == "c" && e.keystroke.modifiers.secondary() && s.focus.is_focused(window) {
                     // What's selected in a hover card comes first: it was selected last.
                     let card = s.servers.card_selection.borrow().text().filter(|_| s.servers.hover.is_some());
                     if let Some(text) = card.or_else(|| s.code_text_selected()).or_else(|| s.selection.borrow().text()) {
@@ -2454,8 +2454,12 @@ impl Render for Workspace {
                 }
                 // Typing or pasting with nothing else taking keys starts the message in the composer.
                 let m = e.keystroke.modifiers;
-                // ⌘ ⌫ on the Files page sends the row last clicked to the Trash.
-                if key == "backspace" && m.platform && !(m.control || m.alt || m.shift) && s.files_focus.is_focused(window) {
+                // ⌘ alone, or Ctrl alone off the Mac.
+                let only_secondary = m.secondary() && !(m.alt || m.shift || m.function) && !(if cfg!(target_os = "macos") { m.control } else { m.platform });
+                // ⌘ ⌫ on the Files page sends the row last clicked to the Trash
+                // (Ctrl ⌫, or Delete, on Windows).
+                let trash_key = (key == "backspace" && only_secondary) || (cfg!(windows) && key == "delete" && !m.modified());
+                if trash_key && s.files_focus.is_focused(window) {
                     if let Some(path) = s.file_selected.clone() {
                         cx.stop_propagation();
                         s.confirm_trash(path, window, cx);
@@ -2463,7 +2467,7 @@ impl Render for Workspace {
                     return;
                 }
                 let typing_here = (s.focus.is_focused(window) || s.files_focus.is_focused(window)) && matches!(s.tabs[s.active].kind, TabKind::Chat);
-                if typing_here && key == "v" && m.platform && !(m.control || m.alt || m.function || m.shift) {
+                if typing_here && key == "v" && only_secondary {
                     cx.stop_propagation();
                     s.composer.update(cx, |c, cx| c.focus(window, cx));
                     // The composer's own paste, so it behaves as if it had been focused.

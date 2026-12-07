@@ -281,11 +281,11 @@ impl Render for DetachedEditor {
             })
             .on_modifiers_changed({
                 let ws = self.workspace.clone();
-                move |e: &ModifiersChangedEvent, _, cx| ws.update(cx, |s, cx| s.lsp_modifiers(e.modifiers.platform, cx))
+                move |e: &ModifiersChangedEvent, _, cx| ws.update(cx, |s, cx| s.lsp_modifiers(e.modifiers.secondary(), cx))
             })
             .on_key_down(move |e: &KeyDownEvent, window, cx| {
                 let key = e.keystroke.key.as_str();
-                if key == "c" && e.keystroke.modifiers.platform {
+                if key == "c" && e.keystroke.modifiers.secondary() {
                     let text = copy.read(cx).code_text_selected();
                     if let Some(text) = text {
                         cx.write_to_clipboard(ClipboardItem::new_string(text));
