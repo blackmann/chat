@@ -77,6 +77,8 @@ struct Block: Decodable, Identifiable, Hashable {
     let index: Int
     let text: String?
     let at: Int64?
+    /// Who sent a message the person didn't: another thread, or Chat.
+    let from: String?
     // Tools
     let title: String?
     let tool: String?

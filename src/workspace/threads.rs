@@ -437,6 +437,14 @@ impl Workspace {
         }
     }
 
+    /// Show the thread saved as row `row`, in whichever project it's in.
+    pub(super) fn open_thread_row(&mut self, row: i64, cx: &mut Context<Self>) {
+        let Some((p, i)) = self.thread_by_row_anywhere(row) else { return };
+        self.select_project(p, cx);
+        self.select_thread(i, cx);
+        cx.notify();
+    }
+
     /// Where the thread with in-memory id `id` is: project and position.
     pub(super) fn thread_at(&self, id: usize) -> Option<(usize, usize)> {
         self.projects.iter().enumerate().find_map(|(p, project)| project.threads.iter().position(|t| t.id == id).map(|i| (p, i)))

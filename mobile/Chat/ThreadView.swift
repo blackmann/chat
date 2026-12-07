@@ -257,6 +257,9 @@ struct BlockView: View {
         switch block.kind {
         case "user":
             VStack(alignment: .trailing, spacing: 3) {
+                if let from = block.from {
+                    Text(from).font(.caption).foregroundStyle(Theme.quiet)
+                }
                 Text(block.text ?? "")
                     .lineSpacing(3)
                     .padding(.horizontal, 12)

@@ -3734,3 +3734,30 @@ fn stopping_the_parent_stops_its_children(cx: &mut TestAppContext) {
     wait_row(&mut d, child, 30, |t| !t.state.busy());
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }
+
+// ── What the person sees ────────────────────────────────────────────────────
+
+#[gpui::test]
+fn a_message_from_another_thread_shows_who_sent_it_and_opens_it(cx: &mut TestAppContext) {
+    use crate::model::{Block, Message, Sender};
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let alpha = add_thread(&mut d, "Alpha", vec![Block::User(Message::now("plan it"))]);
+    let alpha_row = row_of(&mut d, alpha);
+    let beta = add_thread(&mut d, "Beta", vec![Block::User(Message::from_now(Sender::Thread { id: alpha_row, title: "Alpha".into() }, "write the docs"))]);
+    d.act(|s, cx| {
+        let at = s.projects[s.project].threads.iter().position(|t| t.id == beta).unwrap();
+        s.select_thread(at, cx);
+    });
+    d.settle();
+    assert!(d.cx.debug_bounds("from-thread").is_some(), "a row says who sent it");
+    let sender = d.read(|s| s.current_thread().map(|t| t.blocks.len()));
+    assert_eq!(sender, Some(1));
+    let open = d.cx.debug_bounds("open-sender").expect("an Open thread button");
+    d.cx.simulate_click(open.center(), Modifiers::none());
+    d.settle();
+    assert_eq!(d.read(|s| s.current_thread().map(|t| t.id)), Some(alpha), "it opens the thread that sent it");
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
