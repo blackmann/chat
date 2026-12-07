@@ -42,6 +42,7 @@ mod history;
 use chat_widgets::syntax;
 use chat_widgets::terminal;
 mod toast;
+mod threads;
 mod transcript;
 mod usage;
 mod working;
@@ -1308,6 +1309,10 @@ impl Workspace {
                     crate::worktree_tool::Message::Title { thread, title } => s.on_title(thread, title, cx),
                     crate::worktree_tool::Message::Browser { thread, call } => match answer {
                         Some(answer) => s.on_browser_call(thread, call, answer, cx),
+                        None => {}
+                    },
+                    crate::worktree_tool::Message::Threads { thread, call } => match answer {
+                        Some(answer) => s.on_thread_call(thread, call, answer, cx),
                         None => {}
                     },
                 });
