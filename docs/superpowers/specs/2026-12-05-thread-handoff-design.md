@@ -99,6 +99,18 @@ than the thread that asked.
 - For Codex, `saves_picks()` is true: a setting picked in a session is
   written to Codex's config and becomes the next session's default.
 
+- **Agent handoff already exists** (maintainer's `6f995a2 feat: agent
+  handoff`). `Workspace::set_agent` moves a started thread to another agent:
+  `Thread::hand_off` pushes a `Block::Handoff { from, to, at, brief }`, drops
+  the old session, and takes the new agent's starting model and effort from
+  `Workspace::starting_picks(project, agent)`. `model::brief(blocks, plan,
+  from, to)` writes the digest: messages and replies (each cut to 4,000
+  characters), up to 12 tool calls per run, questions and answers, the plan
+  and files changed, within 60,000 characters, dropping the oldest entries
+  but keeping the first message. `Thread::prompt` puts the pending brief in
+  front of the next message. The transcript draws the handoff as a row, and
+  the phone view as "Handed off from X to Y."
+
 ## Approaches considered
 
 1. **Port T3 Code's model as-is (chosen).** Three kinds of work: new
@@ -189,10 +201,11 @@ Rules, as in T3:
 - `thread_search { query (≥2 chars), limit? (≤50) }`: titles and message text;
   thread id, title, where it matched, a snippet up to 240 characters.
   Children skipped.
-- `thread_read { thread, view? (messages | activity), before?, after?, limit? (10, max 100), maxCharsPerItem? (500, max 20000), item?, textOffset? }`:
+- `thread_read { thread, view? (messages | activity | brief), before?, after?, limit? (10, max 100), maxCharsPerItem? (500, max 20000), item?, textOffset? }`:
   newest first, paged; each item has its sender, text, and whether it was
   cut. The whole result is capped at 30,000 bytes. Reading a child's final
-  result marks it delivered.
+  result marks it delivered. `view: "brief"` returns the handoff digest
+  instead (see "Reusing agent handoff"), cut to the same 30,000 bytes.
 - `thread_send { thread, message, mode? (auto | queue | steer) }`: `auto`
   starts a turn if the thread is idle, steers if it's running and the agent
   supports steering, otherwise queues; `queue` always waits for the turn to
@@ -241,6 +254,30 @@ Rules, as in T3:
   queued until the turn ends.
 - Owed results are saved; on reopening, Chat delivers what's owed and marks
   children cut off by quitting as stopped.
+
+### Reusing agent handoff
+
+This feature builds on the maintainer's handoff instead of beside it:
+
+- **The digest.** `model::brief` is split into the digest itself (the
+  conversation, plan and files, with its budgets) and the `<handoff>`
+  preamble around it, so the digest can be used without the
+  "handed to you" wording. It's then used in two places:
+  - `thread_read { view: "brief" }` returns the thread's digest: the quickest
+    way for an agent to catch up on a thread, already budgeted and readable,
+    instead of paging through raw items.
+  - `delegate_task`, `thread_launch` and `create_threads` take
+    `context? ("none" | "brief", default "none")`. With `"brief"`, the
+    caller's digest goes in front of the task, wrapped as context from the
+    calling thread. The default stays T3's: a child gets only its task.
+- **Starting another agent.** When `agent` names a different agent than the
+  caller's, its model and effort come from `starting_picks(project, agent)`,
+  the same as a person switching agents; the mode then follows the
+  permission rules above.
+- **A child or launched thread can be handed off** by the person like any
+  thread. Its links (parent, owed result) stay; after the switch, the
+  permission rules apply to its new mode the next time an agent sends to
+  or cancels it.
 
 ### Messages from another thread
 
@@ -345,6 +382,12 @@ Migrations add:
   `CHAT_CONFIG_DIR`.
 
 ## Calls made in writing this up (check these)
+
+- The handoff digest is reused for `thread_read`'s brief view and an opt-in
+  `context: "brief"` when starting threads; by default a child still gets
+  only its task, as in T3.
+- A different agent's starting model and effort come from the same place a
+  person's agent switch takes them (`starting_picks`).
 
 - Tool names drop T3's `t3_` prefix (`thread_send`, not `t3_thread_send`).
 - The permission ranking reads each agent's own mode through a table for
