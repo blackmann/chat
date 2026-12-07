@@ -98,7 +98,7 @@ impl AgentSpec {
         }
     }
 
-    fn uses_claude_adapter(&self) -> bool {
+    pub(crate) fn uses_claude_adapter(&self) -> bool {
         Path::new(&self.command).file_name() == Some(OsStr::new("claude-agent-acp"))
             || self.args.iter().any(|arg| {
                 arg == CLAUDE_ACP_PACKAGE
@@ -112,7 +112,7 @@ impl AgentSpec {
         self.uses_codex_adapter()
     }
 
-    fn uses_codex_adapter(&self) -> bool {
+    pub(crate) fn uses_codex_adapter(&self) -> bool {
         Path::new(&self.command).file_name() == Some(OsStr::new("codex-acp"))
             || self.args.iter().any(|arg| {
                 arg == CODEX_ACP_PACKAGE
