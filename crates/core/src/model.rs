@@ -632,6 +632,7 @@ impl Thread {
     pub fn notice(&mut self, text: impl Into<String>) {
         self.blocks.push(Block::Notice(text.into()));
     }
+    #[cfg(test)]
     fn prompt(&mut self, shown: impl Into<SharedString>, prompt: String) {
         self.prompt_from(Sender::Person, shown, prompt);
     }
@@ -1225,6 +1226,21 @@ fn clip(text: &str, max: usize) -> String {
 /// brief (messages and replies, the tools run, questions answered), the plan
 /// and the files changed. Thinking, permissions and notices are left out.
 pub fn brief(blocks: &[Block], plan: &[(Step, String)], from: &str, to: &str) -> String {
+    format!(
+        "<handoff>\nThis thread was being worked on by {from} and has been handed to you ({to}). \
+         You didn't see the turns before this, so below is a digest of them. The files on disk \
+         are as {from} left them; read them again rather than trusting the digest for their contents. \
+         Pick up from here; the user's new message follows the digest.\n\n{}\n</handoff>",
+        digest(blocks, plan, from)
+    )
+}
+
+/// A thread in brief, for an agent that didn't see it: the conversation
+/// (messages and replies, the tools run, questions answered), the plan and
+/// the files changed, within a budget. `from` names the agent whose turns
+/// come after the last handoff. What a handoff sends, and what `thread_read`
+/// gives with its brief view.
+pub fn digest(blocks: &[Block], plan: &[(Step, String)], from: &str) -> String {
     // Each block was the work of the agent named by the next handoff after it.
     let mut by: Vec<&str> = vec![from; blocks.len()];
     let mut current = from;
@@ -1291,12 +1307,7 @@ pub fn brief(blocks: &[Block], plan: &[(Step, String)], from: &str, to: &str) ->
         entries.insert(1, format!("[{dropped} earlier entries left out]"));
     }
 
-    let mut out = format!(
-        "<handoff>\nThis thread was being worked on by {from} and has been handed to you ({to}). \
-         You didn't see the turns before this, so below is a digest of them. The files on disk \
-         are as {from} left them; read them again rather than trusting the digest for their contents. \
-         Pick up from here; the user's new message follows the digest.\n\n## Conversation\n\n"
-    );
+    let mut out = String::from("## Conversation\n\n");
     out.push_str(&entries.join("\n\n"));
     if !plan.is_empty() {
         out.push_str("\n\n## Plan\n\n");
@@ -1319,7 +1330,6 @@ pub fn brief(blocks: &[Block], plan: &[(Step, String)], from: &str, to: &str) ->
         }
     }
     out.truncate(out.trim_end().len());
-    out.push_str("\n</handoff>");
     out
 }
 
@@ -1607,6 +1617,21 @@ mod tests {
         t.apply(Event::TurnEnded(Ok(Stop::Finished)));
         assert!(t.state == ThreadState::Done);
         assert!(matches!(t.blocks.last(), Some(Block::TurnEnded { .. })));
+    }
+
+    #[test]
+    fn a_digest_is_the_brief_without_the_handoff_wording() {
+        let mut t = Thread::new(1, 0);
+        t.prompt("find the bug", "find the bug".into());
+        t.apply(Event::Text("found it in the parser".into()));
+        t.apply(Event::TurnEnded(Ok(Stop::Finished)));
+        let digest = digest(&t.blocks, &t.plan, "Claude");
+        assert!(digest.starts_with("## Conversation\n\n**User:** find the bug"), "{digest}");
+        assert!(digest.contains("**Claude:** found it in the parser"));
+        assert!(!digest.contains("handoff") && !digest.contains("handed"));
+        let brief = brief(&t.blocks, &t.plan, "Claude", "Codex");
+        assert!(brief.starts_with("<handoff>\n") && brief.ends_with("\n</handoff>"));
+        assert!(brief.contains(&digest), "the brief is the digest, wrapped");
     }
 
     #[test]

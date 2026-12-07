@@ -273,6 +273,12 @@ impl Store {
         })
     }
 
+    /// A row id for a thread before its first save, for a tool that has to
+    /// name the thread at once (`thread_launch`, `delegate_task`).
+    pub fn reserve_id(&mut self) -> i64 {
+        self.next_id += 1;
+        self.next_id - 1
+    }
     /// What a save has to write for these projects, worked out on the main
     /// thread: every thread's details, and the blocks that changed since the
     /// last save. The threads are marked saved as of now.

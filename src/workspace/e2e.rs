@@ -2900,3 +2900,105 @@ fn working_threads_list_on_hover(cx: &mut TestAppContext) {
     assert!(!d.read(|s| s.working.open), "and then closes");
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }
+
+// ── Thread tools ────────────────────────────────────────────────────────────
+
+/// Put a thread with these blocks first in the open project, as a person's
+/// thread would be, and say its in-memory id.
+fn add_thread(d: &mut Driver, title: &str, blocks: Vec<crate::model::Block>) -> usize {
+    let mut id = 0;
+    d.act(|s, _| {
+        s.next_thread += 1;
+        id = s.next_thread;
+        let mut t = crate::model::Thread::new(id, 0);
+        t.title = title.to_string().into();
+        t.blocks = blocks;
+        t.state = crate::model::ThreadState::Done;
+        s.projects[s.project].threads.insert(0, t);
+    });
+    id
+}
+
+/// What the app answers when the agent of the thread with in-memory id `from`
+/// calls a thread tool, waiting up to `secs` for it.
+fn call_threads(d: &mut Driver, from: usize, call: crate::thread_tool::ThreadCall, secs: u64) -> (bool, serde_json::Value) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    d.act(|s, cx| s.on_thread_call(from, call, tx, cx));
+    let start = Instant::now();
+    loop {
+        if let Ok(reply) = rx.try_recv() {
+            let value = serde_json::from_str(&reply.text).unwrap_or(serde_json::Value::String(reply.text.clone()));
+            return (!reply.error, value);
+        }
+        assert!(start.elapsed().as_secs() < secs, "no answer to the thread call");
+        d.settle();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// The saved id agents see for the thread with in-memory id `id`.
+fn row_of(d: &mut Driver, id: usize) -> i64 {
+    let mut row = 0;
+    d.act(|s, _| row = s.row_id_of(id).expect("a thread"));
+    row
+}
+
+#[gpui::test]
+fn lists_searches_and_reads_threads(cx: &mut TestAppContext) {
+    use crate::model::{Block, Message};
+    use crate::thread_tool::{ReadView, ThreadCall};
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let alpha = add_thread(&mut d, "Alpha", vec![Block::User(Message::now("find the bug")), Block::Text("found it in the parser".into())]);
+    let beta = add_thread(&mut d, "Beta", vec![Block::User(Message::now("write docs"))]);
+    let child = add_thread(&mut d, "Alpha's child", vec![Block::User(Message::now("review"))]);
+    let alpha_row = row_of(&mut d, alpha);
+    d.act(|s, _| {
+        let t = s.projects[s.project].threads.iter_mut().find(|t| t.id == child).unwrap();
+        t.parent = Some(alpha_row);
+        t.hidden = true;
+    });
+    let list = |children| ThreadCall::List { title_contains: None, statuses: Vec::new(), include_children: children, limit: 10, cursor: None };
+
+    let (ok, listed) = call_threads(&mut d, alpha, list(false), 5);
+    assert!(ok, "{listed}");
+    let titles: Vec<&str> = listed["threads"].as_array().unwrap().iter().map(|t| t["title"].as_str().unwrap()).collect();
+    assert!(titles.contains(&"Alpha") && titles.contains(&"Beta") && !titles.contains(&"Alpha's child"), "{titles:?}");
+    assert_eq!(listed["currentThreadId"], alpha_row);
+    let (_, all) = call_threads(&mut d, alpha, list(true), 5);
+    let kid = all["threads"].as_array().unwrap().iter().find(|t| t["title"] == "Alpha's child").expect("the child, when asked for");
+    assert_eq!(kid["parentThreadId"], alpha_row);
+    assert_eq!(kid["status"], "finished");
+
+    let (ok, found) = call_threads(&mut d, beta, ThreadCall::Search { query: "parser".into(), limit: 10 }, 5);
+    assert!(ok, "{found}");
+    let matches = found["matches"].as_array().unwrap();
+    assert_eq!(matches.len(), 1, "{found}");
+    assert_eq!(matches[0]["threadId"], alpha_row);
+    assert_eq!(matches[0]["source"], "assistant");
+    assert!(matches[0]["snippet"].as_str().unwrap().contains("parser"));
+
+    let read = |view, limit| ThreadCall::Read { thread: alpha_row, view, before: None, after: None, limit, max_chars_per_item: 500, item: None, text_offset: None };
+    let (ok, page) = call_threads(&mut d, beta, read(ReadView::Messages, 1), 5);
+    assert!(ok, "{page}");
+    let items = page["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["text"], "found it in the parser", "newest first");
+    assert_eq!(page["hasMore"], true);
+    let (_, brief) = call_threads(&mut d, beta, read(ReadView::Brief, 10), 5);
+    assert!(brief["brief"].as_str().unwrap().contains("**User:** find the bug"), "{brief}");
+
+    // A long message is cut, and the whole answer stays under the cap.
+    let long = "word ".repeat(9_000);
+    let big = add_thread(&mut d, "Big", vec![Block::Text(long.clone()), Block::Text(long.clone()), Block::Text(long)]);
+    let big_row = row_of(&mut d, big);
+    let (tx, rx) = std::sync::mpsc::channel();
+    d.act(|s, cx| s.on_thread_call(beta, ThreadCall::Read { thread: big_row, view: ReadView::Messages, before: None, after: None, limit: 10, max_chars_per_item: 20_000, item: None, text_offset: None }, tx, cx));
+    let reply = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(reply.text.len() <= crate::thread_tool::READ_MAX_BYTES, "{} bytes", reply.text.len());
+    let page: serde_json::Value = serde_json::from_str(&reply.text).unwrap();
+    assert_eq!(page["items"][0]["textTruncated"], true);
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
