@@ -42,6 +42,7 @@ mod history;
 use chat_widgets::syntax;
 use chat_widgets::terminal;
 mod toast;
+mod child_tab;
 mod tasks;
 mod threads;
 mod transcript;
@@ -143,6 +144,8 @@ pub enum TabKind {
     CommitDiff(PathBuf, String, PathBuf),
     /// A subagent's transcript, by the id of the current thread's call that started it.
     Subagent(String),
+    /// A hand-off's child thread, by its saved id, with its own composer.
+    Thread(i64),
 }
 
 pub struct Tab {
@@ -326,6 +329,9 @@ pub struct Workspace {
     /// Hand-offs from one thread to a child (`delegate_task`), saved with the threads.
     tasks: Vec<crate::task::Task>,
     subagent_scroll: ScrollHandle,
+    /// The composers of open child tabs, by the child's saved id.
+    child_inputs: HashMap<i64, Entity<InputState>>,
+    child_scroll: ScrollHandle,
     /// Keep the transcript pinned to its end as output streams in. Scrolling up
     /// lets go; scrolling back to the end, sending, or switching threads takes hold again.
     follow: bool,
@@ -679,6 +685,8 @@ impl Workspace {
             transcript: ScrollHandle::new(),
             thread_waits: Vec::new(),
             subagent_scroll: ScrollHandle::new(),
+            child_inputs: HashMap::new(),
+            child_scroll: ScrollHandle::new(),
             follow: true,
             holding_transcript: None,
             thread_panels: cx.new(|_| ResizableState::default()),

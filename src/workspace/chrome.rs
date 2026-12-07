@@ -136,7 +136,7 @@ pub fn tab_glyph(kind: &TabKind) -> Icon {
         TabKind::GitOutput(_) => Glyph::Branch.into(),
         TabKind::Browser(_) => Glyph::Globe.into(),
         TabKind::Commits(_) => Glyph::Graph.into(),
-        TabKind::Subagent(_) => Glyph::Subagent.into(),
+        TabKind::Subagent(_) | TabKind::Thread(_) => Glyph::Subagent.into(),
     }
 }
 
@@ -1148,6 +1148,10 @@ impl Workspace {
                 let sha = super::history::short(sha);
                 (name.to_string(), if dir.is_empty() { sha } else { format!("{sha} · {dir}") })
             }
+            TabKind::Thread(row) => match self.thread_by_row_anywhere(*row) {
+                Some((p, i)) => (self.projects[p].threads[i].title.to_string(), "Hand-off".into()),
+                None => ("Thread".into(), String::new()),
+            },
             TabKind::Subagent(id) => {
                 let tool = self.current_thread().and_then(|t| crate::model::find_subagent(&t.blocks, id));
                 let kind = tool.and_then(|t| t.subagent.as_ref()?.kind.clone());
@@ -1194,6 +1198,7 @@ impl Workspace {
                     TabKind::GitOutput(root) => format!("Git output · {}", full(root)),
                     TabKind::Commits(root) => format!("Commits · {}", full(root)),
                     TabKind::CommitDiff(root, sha, path) => format!("Commit {} · {}", super::history::short(sha), full(&root.join(path))),
+                    TabKind::Thread(_) => format!("Hand-off · {}", self.tab_name(&t.kind, cx).0),
                     TabKind::Subagent(_) => {
                         let (name, kind) = self.tab_name(&t.kind, cx);
                         if kind.is_empty() { format!("Subagent · {name}") } else { format!("{kind} subagent · {name}") }
@@ -1339,7 +1344,7 @@ impl Workspace {
                     "Nothing is unstaged in this file anymore. This diff is out of date."
                 })
             }
-            TabKind::Chat | TabKind::Terminal(_) | TabKind::ServerLog(..) | TabKind::GitOutput(_) | TabKind::Browser(_) | TabKind::Commits(_) | TabKind::CommitDiff(..) | TabKind::Subagent(_) => None,
+            TabKind::Chat | TabKind::Terminal(_) | TabKind::ServerLog(..) | TabKind::GitOutput(_) | TabKind::Browser(_) | TabKind::Commits(_) | TabKind::CommitDiff(..) | TabKind::Subagent(_) | TabKind::Thread(_) => None,
         }
     }
 
@@ -1358,6 +1363,7 @@ impl Workspace {
             TabKind::Commits(root) => return self.history_view(root, window, cx),
             TabKind::CommitDiff(root, sha, path) => return self.commit_diff_view(root, sha, path, window, cx),
             TabKind::Subagent(id) => return self.subagent_view(id, window, cx),
+            TabKind::Thread(row) => return self.child_view(*row, window, cx),
         };
         // A Git diff that failed to load already says why in its place.
         let explained = match kind {

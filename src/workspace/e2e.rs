@@ -3761,3 +3761,72 @@ fn a_message_from_another_thread_shows_who_sent_it_and_opens_it(cx: &mut TestApp
     assert_eq!(d.read(|s| s.current_thread().map(|t| t.id)), Some(alpha), "it opens the thread that sent it");
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }
+
+/// Show the thread with in-memory id `id` in the chat.
+fn show(d: &mut Driver, id: usize) {
+    d.act(|s, cx| {
+        let at = s.projects[s.project].threads.iter().position(|t| t.id == id).unwrap();
+        s.select_thread(at, cx);
+    });
+    d.settle();
+}
+
+#[gpui::test]
+fn a_child_card_opens_the_child_beside_the_parent(cx: &mut TestAppContext) {
+    use crate::thread_tool::ThreadCall;
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let (alpha, _) = caller(&mut d, "Alpha", vec![crate::model::Block::User(crate::model::Message::now("plan it"))]);
+    let (_, out) = call_threads(&mut d, alpha, ThreadCall::Delegate(delegate("review parser")), 5);
+    let child = out["childThreadId"].as_i64().unwrap();
+    show(&mut d, alpha);
+    let card = d.cx.debug_bounds("child-card").expect("a card for the hand-off in the parent");
+    d.cx.simulate_click(card.center(), Modifiers::none());
+    d.settle();
+    assert_eq!(d.active(), TabKind::Thread(child), "the child opens in a tab");
+    assert_eq!(d.read(|s| s.current_thread().map(|t| t.id)), Some(alpha), "the parent stays in the chat");
+    assert!(d.cx.debug_bounds("child-composer").is_some(), "with a composer of its own");
+    // ⌘-click shows the child in the chat instead.
+    d.act(|s, _| s.active = 0);
+    d.settle();
+    let card = d.cx.debug_bounds("child-card").unwrap();
+    d.cx.simulate_click(card.center(), Modifiers::command());
+    d.settle();
+    assert_eq!(d.read(|s| s.current_thread().and_then(|t| t.stored)), Some(child));
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
+#[gpui::test]
+fn typing_in_a_child_tab_sends_to_the_child(cx: &mut TestAppContext) {
+    use crate::model::{Block, Sender};
+    use crate::thread_tool::ThreadCall;
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let (alpha, _) = caller(&mut d, "Alpha", vec![Block::User(crate::model::Message::now("plan it"))]);
+    let (_, out) = call_threads(&mut d, alpha, ThreadCall::Delegate(delegate("explain the parser")), 5);
+    let (task, child) = (out["taskId"].as_i64().unwrap(), out["childThreadId"].as_i64().unwrap());
+    wait_task(&mut d, task, 30);
+    show(&mut d, alpha);
+    let card = d.cx.debug_bounds("child-card").expect("a card for the hand-off");
+    d.cx.simulate_click(card.center(), Modifiers::none());
+    d.settle();
+    let ws = d.ws.clone();
+    let draft = |d: &mut Driver| d.cx.update(|_, cx| ws.read(cx).composer.read(cx).value().to_string());
+    let parent_draft = draft(&mut d);
+    d.cx.update(|window, cx| {
+        ws.update(cx, |s, cx| {
+            let input = s.child_inputs.get(&child).expect("the child tab's composer").clone();
+            input.update(cx, |i, cx| i.set_value("go on", window, cx));
+            s.submit_child(child, window, cx);
+        })
+    });
+    d.settle();
+    let last = by_row(&mut d, child, |t| t.blocks.iter().rev().find_map(|b| if let Block::User(m) = b { Some((m.text.to_string(), m.from.clone())) } else { None }));
+    assert_eq!(last, Some(("go on".to_string(), Sender::Person)));
+    assert_eq!(draft(&mut d), parent_draft, "the parent's composer is untouched");
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}

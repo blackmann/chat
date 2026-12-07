@@ -73,6 +73,7 @@ impl Workspace {
             if available > px(0.) { s.w(available.min(px(COLUMN))) } else { s.w_full().max_w(px(COLUMN)) }
         });
         list = list.children(self.block_rows(window, colors, thread.id, &thread.blocks, thread.is_active(), true, cx));
+        list = list.children(self.child_cards(colors, thread, cx));
         for (n, queued) in thread.queued.iter().enumerate() {
             list = list.child(self.queued_block(colors, n, &queued.shown));
         }
