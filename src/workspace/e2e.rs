@@ -3830,3 +3830,54 @@ fn typing_in_a_child_tab_sends_to_the_child(cx: &mut TestAppContext) {
     assert_eq!(draft(&mut d), parent_draft, "the parent's composer is untouched");
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }
+
+#[gpui::test]
+fn a_childs_approval_shows_above_the_parents_composer(cx: &mut TestAppContext) {
+    use crate::model::{Block, Message, ThreadState};
+    use crate::thread_tool::ThreadCall;
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let (alpha, _) = caller(&mut d, "Alpha", vec![Block::User(Message::now("plan it"))]);
+    let (_, out) = call_threads(&mut d, alpha, ThreadCall::Delegate(delegate("review parser")), 5);
+    let child = out["childThreadId"].as_i64().unwrap();
+    wait_row(&mut d, child, 30, |t| t.state == ThreadState::Waiting);
+    show(&mut d, alpha);
+    assert!(d.cx.debug_bounds("child-approval").is_some(), "the child's request shows in the parent");
+    let allow = d.cx.debug_bounds("child-allow").expect("a button to allow it");
+    d.cx.simulate_click(allow.center(), Modifiers::none());
+    d.settle();
+    let chosen = by_row(&mut d, child, |t| t.blocks.iter().find_map(|b| if let Block::Permission(p) = b { p.chosen.clone() } else { None }));
+    assert_eq!(chosen.as_deref(), Some("Allow"), "answered in the child");
+    // (Drawn bounds outlive the frame that drew them, so the bar's going is
+    // checked by what it's drawn from: the child no longer waits on anyone.)
+    assert!(by_row(&mut d, child, |t| t.state != ThreadState::Waiting), "and nothing is left to ask the parent");
+
+    // A question can't be answered from a bar: it opens the child.
+    let (_, out) = call_threads(&mut d, alpha, ThreadCall::Delegate(delegate("a question for you")), 5);
+    let asking = out["childThreadId"].as_i64().unwrap();
+    wait_row(&mut d, asking, 30, |t| t.state == ThreadState::Waiting);
+    d.settle();
+    let open = d.cx.debug_bounds("open-child").expect("a button to open the asking child");
+    d.cx.simulate_click(open.center(), Modifiers::none());
+    d.settle();
+    assert_eq!(d.active(), TabKind::Thread(asking));
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
+#[gpui::test]
+fn a_parent_row_says_how_many_children_run(cx: &mut TestAppContext) {
+    use crate::model::{Block, Message};
+    use crate::thread_tool::ThreadCall;
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let (alpha, _) = caller(&mut d, "Alpha", vec![Block::User(Message::now("plan it"))]);
+    call_threads(&mut d, alpha, ThreadCall::Delegate(delegate("review parser")), 5);
+    call_threads(&mut d, alpha, ThreadCall::Delegate(delegate("review the lexer")), 5);
+    d.settle();
+    assert!(d.cx.debug_bounds("children-running-2").is_some(), "the parent's row says 2 running");
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}

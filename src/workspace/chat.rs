@@ -218,6 +218,7 @@ impl Workspace {
                     .with_priority(1),
                 )
             }))
+            .children(self.child_requests(colors, thread, cx))
             .child(div().flex_shrink_0().w_full().child(self.composer_view(colors, thread, window, cx)))
             .into_any_element()
     }

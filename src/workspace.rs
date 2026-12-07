@@ -1672,7 +1672,12 @@ impl Workspace {
         let _ = self.settings.save();
     }
     fn answer(&mut self, id: u64, answer: Option<(String, String)>, cx: &mut Context<Self>) {
-        let Some(thread) = self.current_thread_mut() else {
+        let (project, thread) = (self.project, self.thread);
+        self.answer_at(project, thread, id, answer, cx);
+    }
+    /// Answer permission request `id` of the thread at `project`, `thread`.
+    fn answer_at(&mut self, project: usize, thread: usize, id: u64, answer: Option<(String, String)>, cx: &mut Context<Self>) {
+        let Some(thread) = self.projects.get_mut(project).and_then(|p| p.threads.get_mut(thread)) else {
             return;
         };
         for block in &mut thread.blocks {

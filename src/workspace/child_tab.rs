@@ -70,6 +70,82 @@ impl Workspace {
             .collect()
     }
 
+    /// What the parent's running hand-offs are waiting on the person for,
+    /// above its composer: a permission, answered here, or a question, which
+    /// opens the child.
+    pub(super) fn child_requests(&self, colors: Palette, thread: &Thread, cx: &mut Context<Self>) -> Option<Div> {
+        let parent = thread.stored?;
+        let mut bar = col().flex_shrink_0().w_full().px_3().gap_1();
+        let mut any = false;
+        for task in self.tasks.iter().filter(|t| t.parent == parent && !t.status.ended()) {
+            let Some((p, i)) = self.thread_by_row_anywhere(task.child) else { continue };
+            let child = &self.projects[p].threads[i];
+            if child.state != ThreadState::Waiting {
+                continue;
+            }
+            let child_row = task.child;
+            let line = row()
+                .id(SharedString::from(format!("child-request-{child_row}")))
+                .min_h(px(34.))
+                .px_3()
+                .gap_2()
+                .rounded(px(6.))
+                .border_1()
+                .border_color(rgb(colors.amber))
+                .text_size(px(crate::theme::scaled_ui(12.5)));
+            let permission = child.blocks.iter().find_map(|b| match b {
+                Block::Permission(perm) if perm.chosen.is_none() => Some(perm),
+                _ => None,
+            });
+            let entry = match permission {
+                Some(perm) => {
+                    let mut actions = row().flex_shrink_0().gap_1();
+                    let mut first_allow = true;
+                    for answer in &perm.answers {
+                        let (id, pick, name) = (perm.id, answer.id.clone(), answer.name.clone());
+                        let selector = if answer.allow && std::mem::take(&mut first_allow) { "child-allow" } else { "child-answer" };
+                        actions = actions.child(
+                            div()
+                                .id(SharedString::from(format!("child-answer-{child_row}-{pick}")))
+                                .debug_selector(move || selector.into())
+                                .px(px(8.))
+                                .py(px(2.))
+                                .rounded(px(4.))
+                                .border_1()
+                                .border_color(rgb(colors.border))
+                                .cursor_pointer()
+                                .hover(|s| s.bg(rgb(colors.hover)))
+                                .child(name.clone())
+                                .on_click(cx.listener(move |s, _, _, cx| s.answer_at(p, i, id, Some((pick.clone(), name.clone())), cx))),
+                        );
+                    }
+                    line.debug_selector(|| "child-approval".into())
+                        .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(format!("“{}” asks: {}", child.title, perm.title)))
+                        .child(actions)
+                }
+                None => line
+                    .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(format!("“{}” has a question for you", child.title)))
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("open-child-{child_row}")))
+                            .debug_selector(|| "open-child".into())
+                            .px(px(8.))
+                            .py(px(2.))
+                            .rounded(px(4.))
+                            .border_1()
+                            .border_color(rgb(colors.border))
+                            .cursor_pointer()
+                            .hover(|s| s.bg(rgb(colors.hover)))
+                            .child("Open")
+                            .on_click(cx.listener(move |s, _, window, cx| s.open_child(child_row, window, cx))),
+                    ),
+            };
+            bar = bar.child(entry);
+            any = true;
+        }
+        any.then_some(bar)
+    }
+
     /// Open the child saved as row `row` in a tab beside the chat, with its
     /// turns read in and a composer ready.
     pub(super) fn open_child(&mut self, row: i64, window: &mut Window, cx: &mut Context<Self>) {

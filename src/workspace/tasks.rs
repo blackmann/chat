@@ -240,6 +240,12 @@ impl Workspace {
         reply
     }
 
+    /// How many of a thread's hand-offs are still going.
+    pub(super) fn children_running(&self, t: &Thread) -> Option<usize> {
+        let row = t.stored?;
+        Some(self.tasks.iter().filter(|k| k.parent == row && !k.status.ended()).count())
+    }
+
     /// Where the thread saved as row `row` is, in any project.
     pub(super) fn thread_by_row_anywhere(&self, row: i64) -> Option<(usize, usize)> {
         (0..self.projects.len()).find_map(|p| self.thread_by_row(p, row).map(|i| (p, i)))

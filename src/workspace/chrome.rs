@@ -1018,6 +1018,16 @@ impl Workspace {
                     .when(stale, |s| s.opacity(0.5))
                     .child(row().w(px(14.)).flex_shrink_0().justify_center().child(state_mark(colors, t.state, t.unread)))
                     .child(one_line(t.title.clone(), 18.).flex_1().min_w_0())
+                    .when_some(self.children_running(t).filter(|n| *n > 0), |s, n| {
+                        s.child(
+                            div()
+                                .debug_selector(move || format!("children-running-{n}"))
+                                .flex_shrink_0()
+                                .text_size(px(crate::theme::scaled_ui(11.)))
+                                .text_color(rgb(colors.quiet))
+                                .child(format!("{n} running")),
+                        )
+                    })
                     .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
                     .on_click(cx.listener(move |s, _, _, cx| s.select_thread(i, cx))),
             );
