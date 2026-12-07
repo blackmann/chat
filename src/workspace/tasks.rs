@@ -1,0 +1,167 @@
+//! Hand-offs (`delegate_task`, `task_status`, `task_cancel`): an agent gives a
+//! task to a child thread, left out of the sidebar, and hears back when it's
+//! done. Ported from T3 Code's delegated tasks.
+use super::threads::{ThreadWait, status};
+use super::*;
+use crate::model::{Block, TurnOutcome};
+use crate::task::{Delivery, TaskStatus};
+use crate::thread_tool::{Delegate, NEXT, NewThread};
+use crate::worktree_tool::{Answer, BrowserReply};
+use serde_json::{Value, json};
+
+impl Workspace {
+    pub(super) fn delegate(&mut self, caller: (usize, usize), d: Delegate, answer: Answer, cx: &mut Context<Self>) {
+        let spec = NewThread {
+            title: Some(d.title.clone().unwrap_or_else(|| d.task.clone())),
+            message: Some(d.role.prompt(&d.task)),
+            agent: d.agent,
+            model: d.model,
+            mode: d.mode,
+            context: d.context,
+        };
+        let parent = self.row_id(caller).unwrap_or_default();
+        let child = match self.new_thread_for(caller, &spec, true, Some(parent), cx) {
+            Ok((_, row)) => row,
+            Err(why) => {
+                let _ = answer.send(BrowserReply::error(why));
+                return;
+            }
+        };
+        let id = self.tasks.iter().map(|t| t.id).max().unwrap_or(0) + 1;
+        self.tasks.push(crate::task::Task {
+            id,
+            parent,
+            child,
+            prompt: d.task,
+            role: d.role,
+            status: TaskStatus::Running,
+            result: None,
+            delivery: Delivery::Owed,
+            created_at: crate::model::now_ms(),
+            ended_at: None,
+        });
+        if d.wait {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_millis(d.timeout_ms);
+            self.add_wait(ThreadWait { project: caller.0, row: child, answer, deadline, task: Some(id) }, cx);
+        } else {
+            let reply = self.task_reply(id, false);
+            let _ = answer.send(BrowserReply::text(reply.to_string()));
+        }
+        self.save_soon(cx);
+        cx.notify();
+    }
+
+    /// A task of the calling thread's, by id.
+    fn own_task(&mut self, caller: (usize, usize), id: i64) -> Result<usize, String> {
+        let me = self.row_id(caller);
+        self.tasks.iter().position(|t| t.id == id && Some(t.parent) == me).ok_or_else(|| format!("No task {id} from this thread."))
+    }
+
+    pub(super) fn task_status(&mut self, caller: (usize, usize), id: i64) -> Result<Value, String> {
+        self.own_task(caller, id)?;
+        Ok(self.task_reply(id, false))
+    }
+
+    pub(super) fn task_cancel(&mut self, caller: (usize, usize), id: i64) -> Result<Value, String> {
+        let at = self.own_task(caller, id)?;
+        self.reachable(caller, self.tasks[at].child)?;
+        self.cancel_task(at);
+        let mut reply = self.task_snapshot(at, false);
+        reply["status"] = json!(self.tasks[at].status.as_str());
+        Ok(reply)
+    }
+
+    /// Stop a task's child, its queued messages and its own hand-offs; drop
+    /// the wake it owed, keeping any result already in.
+    fn cancel_task(&mut self, at: usize) {
+        let child = self.tasks[at].child;
+        if let Some((p, i)) = self.thread_by_row_anywhere(child) {
+            let t = &mut self.projects[p].threads[i];
+            t.queued.clear();
+            if t.state.busy() {
+                t.send(crate::agent::Command::Cancel);
+            }
+        }
+        let task = &mut self.tasks[at];
+        if !task.status.ended() {
+            task.status = TaskStatus::Cancelled;
+            task.ended_at = Some(crate::model::now_ms());
+        }
+        if task.delivery == Delivery::Owed {
+            task.delivery = Delivery::Dropped;
+        }
+        let below: Vec<usize> = (0..self.tasks.len()).filter(|&i| self.tasks[i].parent == child && !self.tasks[i].status.ended()).collect();
+        for i in below {
+            self.cancel_task(i);
+        }
+    }
+
+    /// A child's turn ended with no more queued: its task ends with what it said last.
+    pub(super) fn end_task(&mut self, at: (usize, usize)) {
+        let t = &self.projects[at.0].threads[at.1];
+        let Some(row) = t.stored else { return };
+        let Some(task) = self.tasks.iter_mut().find(|k| k.child == row && !k.status.ended()) else { return };
+        let said = t.blocks.iter().rev().find_map(|b| if let Block::Text(s) = b { Some(s.trim().to_owned()) } else { None });
+        let (status, why) = match &t.last_outcome {
+            Some(TurnOutcome::Finished) => (TaskStatus::Completed, None),
+            Some(TurnOutcome::Stopped) => (TaskStatus::Stopped, None),
+            Some(TurnOutcome::Refused) => (TaskStatus::Failed, Some("The agent refused.".to_owned())),
+            Some(TurnOutcome::OutOfTokens) => (TaskStatus::Failed, Some("The agent ran out of tokens.".to_owned())),
+            Some(TurnOutcome::Failed(why)) => (TaskStatus::Failed, Some(why.clone())),
+            None if t.state == ThreadState::Failed => (TaskStatus::Failed, t.problem.clone()),
+            None => (TaskStatus::Stopped, None),
+        };
+        task.status = status;
+        task.result = said.or(why);
+        task.ended_at = Some(crate::model::now_ms());
+    }
+
+    /// A task as the tools show it, marking a finished result as delivered:
+    /// the caller has it now. A timed-out wait still owes the wake.
+    pub(super) fn task_reply(&mut self, id: i64, timed_out: bool) -> Value {
+        let Some(at) = self.tasks.iter().position(|t| t.id == id) else { return json!({"taskId": id, "status": "missing"}) };
+        let reply = self.task_snapshot(at, timed_out);
+        let task = &mut self.tasks[at];
+        if task.status.ended() && task.delivery == Delivery::Owed {
+            task.delivery = Delivery::Delivered;
+        }
+        reply
+    }
+
+    /// T3's shape: task and child ids, status, the result once in, what the
+    /// child is waiting on, and while it runs, what to do next.
+    fn task_snapshot(&self, at: usize, timed_out: bool) -> Value {
+        let task = &self.tasks[at];
+        let child = self.thread_by_row_anywhere(task.child).map(|(p, i)| &self.projects[p].threads[i]);
+        let question = child.is_some_and(|t| t.blocks.iter().any(|b| matches!(b, Block::Ask(a) if a.outcome.is_none())));
+        let approval = child.and_then(|t| {
+            t.blocks.iter().find_map(|b| match b {
+                Block::Permission(p) if p.chosen.is_none() => Some(p.title.clone()),
+                _ => None,
+            })
+        });
+        let state = match task.status {
+            TaskStatus::Running if child.is_some_and(|t| t.state == ThreadState::Waiting) => TaskStatus::Waiting,
+            other => other,
+        };
+        let mut reply = json!({
+            "taskId": task.id,
+            "childThreadId": task.child,
+            "status": state.as_str(),
+            "childStatus": child.map(|t| status(t.state)),
+            "summary": task.result,
+            "hasPendingQuestion": question,
+            "pendingApproval": approval,
+            "waitTimedOut": timed_out,
+        });
+        if !task.status.ended() {
+            reply["next"] = json!(NEXT);
+        }
+        reply
+    }
+
+    /// Where the thread saved as row `row` is, in any project.
+    pub(super) fn thread_by_row_anywhere(&self, row: i64) -> Option<(usize, usize)> {
+        (0..self.projects.len()).find_map(|p| self.thread_by_row(p, row).map(|i| (p, i)))
+    }
+}

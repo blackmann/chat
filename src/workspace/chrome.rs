@@ -93,7 +93,7 @@ impl Day {
 }
 
 /// The order the list shows `threads` in, newest first by `sort`, each with
-/// its section. A thread with nothing in it yet is new: it leads. One with no
+/// its section, leaving out hand-offs' children. A thread with nothing in it yet is new: it leads. One with no
 /// times to go on goes last, among the older ones. Ties keep the stored order.
 pub(super) fn thread_order(threads: &[Thread], sort: ThreadSort, now: chrono::DateTime<chrono::Local>) -> Vec<(Day, usize)> {
     use chrono::TimeZone;
@@ -119,7 +119,8 @@ pub(super) fn thread_order(threads: &[Thread], sort: ThreadSort, now: chrono::Da
             Day::Older
         }
     };
-    let mut order: Vec<(Option<i64>, usize)> = threads.iter().enumerate().map(|(i, t)| (key(t), i)).collect();
+    // A hand-off's child opens from its card in the parent, not the list.
+    let mut order: Vec<(Option<i64>, usize)> = threads.iter().enumerate().filter(|(_, t)| !t.hidden).map(|(i, t)| (key(t), i)).collect();
     // `None` sorts below every time.
     order.sort_by(|a, b| b.0.cmp(&a.0));
     order.into_iter().map(|(at, i)| (day(at), i)).collect()

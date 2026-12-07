@@ -2,7 +2,7 @@
 // and friends keep resolving across the app.
 use chat_core::{
     agent, canvas, copy, editors, git, git_watch, graph, icons, lsp, missions, model, notify, pasteboard, reap, remote,
-    rank, settings, stats, store, thread_tool, worktree_tool,
+    rank, settings, stats, store, task, thread_tool, worktree_tool,
 };
 use chat_widgets::{menu, theme};
 mod workspace;

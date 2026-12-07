@@ -12,10 +12,12 @@ use serde_json::{Value, json};
 /// An agent's `thread_wait`, answered when its thread's turn ends, when the
 /// time runs out, or when the thread goes away.
 pub(super) struct ThreadWait {
-    project: usize,
-    row: i64,
-    answer: Answer,
-    deadline: std::time::Instant,
+    pub(super) project: usize,
+    pub(super) row: i64,
+    pub(super) answer: Answer,
+    pub(super) deadline: std::time::Instant,
+    /// A `delegate_task` waiting on its child: answered with the task.
+    pub(super) task: Option<i64>,
 }
 
 /// What an agent's permission mode is taken to be when nothing says: the
@@ -31,7 +33,7 @@ fn default_mode(agent: &crate::agent::AgentSpec) -> &'static str {
 }
 
 /// A thread's state, in the words the tools use.
-fn status(state: ThreadState) -> &'static str {
+pub(super) fn status(state: ThreadState) -> &'static str {
     match state {
         ThreadState::Running => "running",
         ThreadState::Waiting => "needs_person",
@@ -120,6 +122,9 @@ impl Workspace {
             ThreadCall::Send { thread, message, mode } => self.send_to(caller, thread, message, mode, cx),
             ThreadCall::Interrupt { thread, stop } => self.interrupt(caller, thread, stop),
             ThreadCall::Launch(spec) => self.launch(caller, &spec, cx),
+            ThreadCall::Delegate(d) => return self.delegate(caller, d, answer, cx),
+            ThreadCall::TaskStatus { task } => self.task_status(caller, task),
+            ThreadCall::TaskCancel { task, .. } => self.task_cancel(caller, task),
             ThreadCall::Create { threads } => Ok(json!({
                 "threads": threads.iter().map(|spec| self.launch(caller, spec, cx).unwrap_or_else(|why| json!({"error": why}))).collect::<Vec<_>>(),
             })),
@@ -141,7 +146,7 @@ impl Workspace {
     /// The thread an agent writes to: in its own project, not itself, no
     /// broader than its own mode, with the caller mid-turn (T3's live-caller
     /// check, so a stale session can't act).
-    fn reachable(&mut self, caller: (usize, usize), row: i64) -> Result<usize, String> {
+    pub(super) fn reachable(&mut self, caller: (usize, usize), row: i64) -> Result<usize, String> {
         let me = &self.projects[caller.0].threads[caller.1];
         if !me.state.busy() {
             return Err("Only an agent mid-turn can act on other threads.".to_owned());
@@ -340,16 +345,33 @@ impl Workspace {
         }
         let deadline = std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms);
         let first = self.thread_waits.is_empty();
-        self.thread_waits.push(ThreadWait { project: caller.0, row, answer, deadline });
+        self.thread_waits.push(ThreadWait { project: caller.0, row, answer, deadline, task: None });
         if first {
             self.watch_waits(cx);
+        }
+    }
+
+    /// Open a wait, watching the clock if nothing else is.
+    pub(super) fn add_wait(&mut self, wait: ThreadWait, cx: &mut Context<Self>) {
+        let first = self.thread_waits.is_empty();
+        self.thread_waits.push(wait);
+        if first {
+            self.watch_waits(cx);
+        }
+    }
+
+    /// What a finished wait answers.
+    fn wait_answer(&mut self, w: &ThreadWait, timed_out: bool) -> Value {
+        match w.task {
+            Some(task) => self.task_reply(task, timed_out),
+            None => self.wait_reply(w.project, w.row, timed_out).unwrap_or_default(),
         }
     }
 
     /// While agents wait on threads, look a few times a second for one whose
     /// time is up or whose thread is gone. Turn ends answer at once
     /// (`on_turn_end`); this catches the rest without blocking anything.
-    fn watch_waits(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn watch_waits(&mut self, cx: &mut Context<Self>) {
         // Ticks from a clock thread of its own: the wall clock is what a wait's
         // deadline is in, and the thread ends once the ticks aren't wanted.
         let (tick, mut ticks) = futures::channel::mpsc::unbounded::<()>();
@@ -368,7 +390,7 @@ impl Workspace {
                         if gone {
                             let _ = w.answer.send(BrowserReply::error(format!("Thread {} no longer exists.", w.row)));
                         } else if now >= w.deadline {
-                            let reply = s.wait_reply(w.project, w.row, true).unwrap_or_default();
+                            let reply = s.wait_answer(&w, true);
                             let _ = w.answer.send(BrowserReply::text(reply.to_string()));
                         } else {
                             s.thread_waits.push(w);
@@ -384,14 +406,24 @@ impl Workspace {
         .detach();
     }
 
-    /// A thread's turn ended: answer the waits on it.
+    /// A thread's turn ended: end the task it was doing, and answer the waits on it.
     pub(super) fn on_turn_end(&mut self, id: usize, _cx: &mut Context<Self>) {
         let Some(at) = self.thread_at(id) else { return };
         let Some(row) = self.projects[at.0].threads[at.1].stored else { return };
+        self.end_task(at);
+        self.answer_waits(at.0, row, |_| true);
+    }
+    /// A thread stopped to ask the person: a hand-off waiting on it hears so.
+    pub(super) fn on_needs_person(&mut self, id: usize) {
+        let Some(at) = self.thread_at(id) else { return };
+        let Some(row) = self.projects[at.0].threads[at.1].stored else { return };
+        self.answer_waits(at.0, row, |w| w.task.is_some());
+    }
+    fn answer_waits(&mut self, project: usize, row: i64, which: impl Fn(&ThreadWait) -> bool) {
         let waits = std::mem::take(&mut self.thread_waits);
         for w in waits {
-            if w.project == at.0 && w.row == row {
-                let reply = self.wait_reply(w.project, w.row, false).unwrap_or_default();
+            if w.project == project && w.row == row && which(&w) {
+                let reply = self.wait_answer(&w, false);
                 let _ = w.answer.send(BrowserReply::text(reply.to_string()));
             } else {
                 self.thread_waits.push(w);

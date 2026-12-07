@@ -42,6 +42,7 @@ mod history;
 use chat_widgets::syntax;
 use chat_widgets::terminal;
 mod toast;
+mod tasks;
 mod threads;
 mod transcript;
 mod usage;
@@ -322,6 +323,8 @@ pub struct Workspace {
     transcript: ScrollHandle,
     /// Agents' `thread_wait` calls still waiting on a thread's turn to end.
     thread_waits: Vec<threads::ThreadWait>,
+    /// Hand-offs from one thread to a child (`delegate_task`), saved with the threads.
+    tasks: Vec<crate::task::Task>,
     subagent_scroll: ScrollHandle,
     /// Keep the transcript pinned to its end as output streams in. Scrolling up
     /// lets go; scrolling back to the end, sending, or switching threads takes hold again.
@@ -783,6 +786,7 @@ impl Workspace {
             window_active: window.is_window_active(),
             editors: Rc::default(),
             missions: crate::missions::Missions::from_saved(store.as_ref().map(|s| s.load_missions()).unwrap_or_default()),
+            tasks: store.as_ref().map(|s| s.load_tasks()).unwrap_or_default(),
             mission_ui: missions::MissionUi::new(cx),
             store,
             remote: remote::RemoteState::new(),
@@ -1426,7 +1430,8 @@ impl Workspace {
     /// away a while are let go of here, once what they hold is in the plan.
     fn save_plan(&mut self) -> Option<(std::sync::Arc<std::sync::Mutex<rusqlite::Connection>>, store::Plan)> {
         let store = self.store.as_mut()?;
-        let plan = store.plan(&mut self.projects, &self.settings.agents);
+        let mut plan = store.plan(&mut self.projects, &self.settings.agents);
+        plan.tasks = self.tasks.clone();
         let writer = store.writer();
         self.unload_put_away(&plan.untouched());
         // A new thread has its id from its first save.
@@ -1483,6 +1488,7 @@ impl Workspace {
             }
         }
         let was_busy = thread.state.busy();
+        let was_waiting = thread.state == ThreadState::Waiting;
         if current && matches!(event, Event::Ask { .. }) {
             self.focus_ask = true;
         }
@@ -1518,6 +1524,7 @@ impl Workspace {
             thread.last_mode = Some(mode.current.clone());
         }
         let turn_over = was_busy && !thread.state.busy();
+        let needs_person = !was_waiting && thread.state == ThreadState::Waiting;
         // A turn that finishes out of sight waits to be read.
         let ended = was_busy && matches!(thread.state, ThreadState::Done | ThreadState::Failed);
         if ended && !seen {
@@ -1550,6 +1557,9 @@ impl Workspace {
         }
         if turn_over {
             self.on_turn_end(id, cx);
+        }
+        if needs_person {
+            self.on_needs_person(id);
         }
         self.save_soon(cx);
         cx.notify();

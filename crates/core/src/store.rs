@@ -330,7 +330,7 @@ impl Store {
                 ProjectPlan { key, threads }
             })
             .collect();
-        Plan { saved_at: now, projects, limits: std::mem::take(&mut self.limits) }
+        Plan { saved_at: now, projects, limits: std::mem::take(&mut self.limits), tasks: Vec::new() }
     }
 
     /// Keep an agent's usage limit readings for the next save, those that changed.
@@ -369,6 +369,14 @@ impl Store {
         &self.path
     }
 
+    /// Every saved hand-off, oldest first.
+    pub fn load_tasks(&self) -> Vec<crate::task::Task> {
+        read_tasks(&self.read).unwrap_or_else(|e| {
+            eprintln!("chat: couldn't read tasks: {e}");
+            Vec::new()
+        })
+    }
+
     /// Recent missions, newest first: enough for the one under way and the streak.
     pub fn load_missions(&self) -> Vec<Mission> {
         read_missions(&self.read).unwrap_or_else(|e| {
@@ -376,6 +384,27 @@ impl Store {
             Vec::new()
         })
     }
+}
+
+fn read_tasks(conn: &Connection) -> rusqlite::Result<Vec<crate::task::Task>> {
+    use crate::task::{Delivery, Task, TaskStatus, role_from};
+    let mut query = conn.prepare("SELECT id, parent, child, prompt, role, status, result, delivery, created_at, ended_at FROM tasks ORDER BY id")?;
+    let rows = query.query_map([], |r| {
+        let (role, status, delivery): (String, String, String) = (r.get(4)?, r.get(5)?, r.get(7)?);
+        Ok(Task {
+            id: r.get(0)?,
+            parent: r.get(1)?,
+            child: r.get(2)?,
+            prompt: r.get(3)?,
+            role: role_from(&role),
+            status: TaskStatus::parse(&status).unwrap_or(TaskStatus::Stopped),
+            result: r.get(6)?,
+            delivery: Delivery::parse(&delivery).unwrap_or(Delivery::Owed),
+            created_at: r.get(8)?,
+            ended_at: r.get(9)?,
+        })
+    })?;
+    rows.collect()
 }
 
 /// Missions read back, at most; a streak longer than this is counted as this.
@@ -474,6 +503,8 @@ pub struct Plan {
     saved_at: i64,
     projects: Vec<ProjectPlan>,
     limits: Vec<LimitRow>,
+    /// Hand-offs as they stand, written after their threads.
+    pub tasks: Vec<crate::task::Task>,
 }
 impl Plan {
     /// The threads this save writes no blocks for: what they hold is already
@@ -559,6 +590,17 @@ pub fn write(conn: &Mutex<Connection>, plan: &Plan) -> rusqlite::Result<()> {
                 write_turn(&tx, t.id, &project.key, &t.agent, turn)?;
             }
         }
+    }
+    for t in &plan.tasks {
+        // Only while both its threads are saved: a deleted thread takes its tasks with it.
+        tx.prepare_cached(
+            "INSERT INTO tasks (id, parent, child, prompt, role, status, result, delivery, created_at, ended_at)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10
+             WHERE EXISTS (SELECT 1 FROM threads WHERE id = ?2) AND EXISTS (SELECT 1 FROM threads WHERE id = ?3)
+             ON CONFLICT(id) DO UPDATE SET status = excluded.status, result = excluded.result,
+                delivery = excluded.delivery, ended_at = excluded.ended_at",
+        )?
+        .execute(params![t.id, t.parent, t.child, t.prompt, t.role.name(), t.status.as_str(), t.result, t.delivery.as_str(), t.created_at, t.ended_at])?;
     }
     for l in &plan.limits {
         tx.prepare_cached("INSERT INTO limits (at, agent, window, status, used, resets_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?
@@ -809,6 +851,40 @@ mod tests {
         assert_eq!(t.queued.len(), 1);
         assert_eq!(t.queued[0].from, Sender::Thread { id: 1, title: "Parent".into() });
         assert_eq!(t.queued[0].shown.as_ref(), "and this");
+    }
+
+    #[test]
+    fn tasks_survive_a_save_and_load() {
+        use crate::task::{Delivery, Task, TaskStatus};
+        use crate::thread_tool::Role;
+        let dir = temp("tasks");
+        let agents = AgentSpec::defaults();
+        let mut store = Store::open_in(&dir).unwrap();
+        let mut project = Project::chats();
+        for (id, title) in [(1, "Parent"), (2, "Child")] {
+            let mut t = Thread::new(id, 0);
+            t.title = title.into();
+            t.blocks.push(Block::User(Message::now("hi")));
+            t.state = ThreadState::Done;
+            t.stored = Some(store.reserve_id());
+            project.threads.push(t);
+        }
+        let (parent, child) = (project.threads[0].stored.unwrap(), project.threads[1].stored.unwrap());
+        let mut projects = [project];
+        let task = Task { id: 7, parent, child, prompt: "review it".into(), role: Role::Review, status: TaskStatus::Completed, result: Some("looks fine".into()), delivery: Delivery::Owed, created_at: 1, ended_at: Some(2) };
+        // One for a thread that isn't saved is left out, not an error.
+        let stray = Task { id: 8, child: 999, ..task.clone() };
+        let mut plan = store.plan(&mut projects, &agents);
+        plan.tasks = vec![task.clone(), stray];
+        write(&store.writer(), &plan).unwrap();
+        let mut done = task.clone();
+        done.delivery = Delivery::Delivered;
+        let mut plan = store.plan(&mut projects, &agents);
+        plan.tasks = vec![done.clone()];
+        write(&store.writer(), &plan).unwrap();
+
+        let store = Store::open_in(&dir).unwrap();
+        assert_eq!(store.load_tasks(), vec![done]);
     }
 
     #[test]
