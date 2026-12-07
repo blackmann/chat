@@ -1580,7 +1580,7 @@ mod thread_order_tests {
     fn thread(id: usize, sent: &[i64]) -> Thread {
         let mut t = Thread::new(id, 0);
         for at in sent {
-            t.blocks.push(Block::User(Message { text: "hi".into(), at: Some(*at) }));
+            t.blocks.push(Block::User(Message { text: "hi".into(), at: Some(*at), from: Default::default() }));
             t.mark_active(*at);
         }
         t
@@ -1598,7 +1598,7 @@ mod thread_order_tests {
             {
                 // From before times were kept.
                 let mut t = Thread::new(5, 0);
-                t.blocks.push(Block::User(Message { text: "old".into(), at: None }));
+                t.blocks.push(Block::User(Message { text: "old".into(), at: None, from: Default::default() }));
                 t
             },
         ];

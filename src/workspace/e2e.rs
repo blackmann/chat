@@ -1767,7 +1767,7 @@ fn comments_on_the_transcript(cx: &mut TestAppContext) {
     d.act(|s, cx| {
         s.start_thread(cx);
         let thread = s.current_thread_mut().unwrap();
-        thread.blocks.push(Block::User(Message { text: "Make him look".into(), at: None }));
+        thread.blocks.push(Block::User(Message { text: "Make him look".into(), at: None, from: Default::default() }));
         thread.blocks.push(Block::Text("Stuart turns to the message on its usual spring.".into()));
     });
     d.settle();
@@ -1832,7 +1832,7 @@ fn comments_on_the_transcript(cx: &mut TestAppContext) {
     // Sent: the draft goes, and the message's chip keeps it marked.
     let shown = d.cx.update(|_, cx| super::composer_view::replace_file_mentions(&composer.read(cx).content(), super::composer_view::Mentions::Chips));
     d.act(move |s, cx| {
-        s.current_thread_mut().unwrap().blocks.push(Block::User(Message { text: shown.clone().into(), at: None }));
+        s.current_thread_mut().unwrap().blocks.push(Block::User(Message { text: shown.clone().into(), at: None, from: Default::default() }));
         s.quote_marks.clear();
         s.composer.update(cx, |c, cx| c.set_content(Default::default(), cx));
     });
@@ -1851,7 +1851,7 @@ fn finds_text_in_the_thread(cx: &mut TestAppContext) {
     d.act(|s, cx| {
         s.start_thread(cx);
         let thread = s.current_thread_mut().unwrap();
-        thread.blocks.push(Block::User(Message { text: "Where is the Needle?".into(), at: None }));
+        thread.blocks.push(Block::User(Message { text: "Where is the Needle?".into(), at: None, from: Default::default() }));
         for n in 0..40 {
             thread.blocks.push(Block::Text(format!("Paragraph {n} says nothing much.")));
         }
@@ -1904,7 +1904,7 @@ fn threads_load_when_opened(cx: &mut TestAppContext) {
                 s.next_thread += 1;
                 let mut t = crate::model::Thread::new(s.next_thread, 0);
                 t.title = n.into();
-                t.blocks.push(Block::User(Message { text: format!("the {n} one").into(), at: Some(at) }));
+                t.blocks.push(Block::User(Message { text: format!("the {n} one").into(), at: Some(at), from: Default::default() }));
                 t.mark_active(at);
                 s.projects[s.project].threads.push(t);
                 let _ = cx;
@@ -1949,7 +1949,7 @@ fn restart_resumes_the_last_project_and_thread(cx: &mut TestAppContext) {
                 s.next_thread += 1;
                 let mut t = crate::model::Thread::new(s.next_thread, 0);
                 t.title = n.into();
-                t.blocks.push(Block::User(Message { text: format!("the {n} one").into(), at: Some(at) }));
+                t.blocks.push(Block::User(Message { text: format!("the {n} one").into(), at: Some(at), from: Default::default() }));
                 t.mark_active(at);
                 s.projects[s.project].threads.push(t);
             });
@@ -1989,7 +1989,7 @@ fn search_results_open_at_their_paragraph(cx: &mut TestAppContext) {
     d.act(|s, cx| {
         s.start_thread(cx);
         let thread = s.current_thread_mut().unwrap();
-        thread.blocks.push(Block::User(Message { text: "Tell me a story".into(), at: None }));
+        thread.blocks.push(Block::User(Message { text: "Tell me a story".into(), at: None, from: Default::default() }));
         for n in 0..30 {
             thread.blocks.push(Block::Text(format!("Paragraph {n} says nothing much.")));
         }
