@@ -79,6 +79,9 @@ hex.workspace = true
 qrcode.workspace = true
 wry.workspace = true
 
+[build-dependencies]
+embed-resource = "3"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 objc.workspace = true
 objc2.workspace = true

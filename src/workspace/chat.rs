@@ -46,7 +46,7 @@ impl Workspace {
     pub(super) fn chat_view(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let colors = palette(cx);
         let Some(thread) = self.current_thread() else {
-            return empty(colors, Glyph::Message, "No thread selected", "Pick a thread on the left, or start a new one with ⌘ N.").into_any_element();
+            return empty(colors, Glyph::Message, "No thread selected", chat_core::text!("Pick a thread on the left, or start a new one with {}.", keys("secondary-n"))).into_any_element();
         };
         // The column gets its width in pixels, from the last frame's bounds. With a
         // percentage width GPUI sized the column before its text had wrapped, so the

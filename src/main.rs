@@ -1,3 +1,6 @@
+// Release builds on Windows are GUI apps: no terminal window opens beside Chat.
+// Debug builds keep the console for logs.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 // The non-UI half lives in crates/core; re-exported here so `crate::agent`
 // and friends keep resolving across the app.
 use chat_core::{
@@ -85,6 +88,8 @@ fn main() {
         worktree_tool::serve(&args[1..]);
         return;
     }
+    // Windows: no console window of its own, so give the programs it starts a hidden one.
+    chat_core::console::hide();
     // The login shell's PATH takes a moment; find it before anything needs it.
     chat_core::agent::warm_shell_path();
     let app = Application::new().with_assets(icons::Assets);

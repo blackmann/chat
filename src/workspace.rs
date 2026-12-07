@@ -1927,6 +1927,20 @@ impl Workspace {
         }
         cx.notify();
     }
+    /// Whether `path` is open in a pinned tab.
+    pub(super) fn file_pinned(&self, path: &Path) -> bool {
+        self.tabs.iter().any(|t| t.pinned && matches!(&t.kind, TabKind::File(p) if p == path))
+    }
+    /// Pin `path`'s tab, opening it first if need be, or unpin it.
+    pub(super) fn toggle_pin_file(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let kind = TabKind::File(path);
+        if !self.tabs.iter().any(|t| t.kind == kind) {
+            self.open(kind.clone(), cx);
+        }
+        if let Some(i) = self.tabs.iter().position(|t| t.kind == kind) {
+            self.toggle_pin(i, cx);
+        }
+    }
     fn cycle(&mut self, step: isize, cx: &mut Context<Self>) {
         let n = self.tabs.len() as isize;
         self.active = (self.active as isize + step).rem_euclid(n) as usize;
@@ -2267,7 +2281,7 @@ impl Workspace {
             }))
             .child(ui::label(colors, "Rename project").px_1())
             .child(gpui_component::Sizable::small(gpui_component::input::Input::new(&self.rename_input)))
-            .child(ui::label(colors, "↵ to save · esc to cancel").px_1().text_size(px(crate::theme::scaled_ui(11.))).text_color(rgb(colors.quiet)))
+            .child(ui::label(colors, chat_core::text!("{} to save · Esc to cancel", keys("enter"))).px_1().text_size(px(crate::theme::scaled_ui(11.))).text_color(rgb(colors.quiet)))
             .into_any_element()
     }
 }

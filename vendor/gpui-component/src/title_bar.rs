@@ -270,6 +270,11 @@ impl RenderOnce for TitleBar {
                 .border_color(cx.theme().title_bar_border)
                 .bg(cx.theme().title_bar)
                 .refine_style(&self.style)
+                // (chat) On Windows a press here that something behind the bar
+                // handles (a focusable ancestor calls `prevent_default`) makes
+                // GPUI swallow WM_NCLBUTTONDOWN, so the window can't be dragged,
+                // minimized, maximized or closed. Nothing behind the bar takes it.
+                .when(cfg!(target_os = "windows"), |this| this.occlude())
                 .when(is_linux, |this| {
                     this.on_double_click(|_, window, _| window.zoom_window())
                 })

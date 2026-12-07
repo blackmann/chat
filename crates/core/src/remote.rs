@@ -201,16 +201,22 @@ fn percent(s: &str) -> String {
         .collect()
 }
 
-/// This Mac's name as the user set it, for the phone to show.
+/// This computer's name as the user set it, for the phone to show. (The
+/// protocol calls the desktop side "mac" whatever it runs on.)
 pub fn mac_name() -> String {
-    std::process::Command::new("scutil")
-        .args(["--get", "ComputerName"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .filter(|n| !n.is_empty())
-        .unwrap_or_else(|| "Mac".into())
+    let named = if cfg!(target_os = "macos") {
+        std::process::Command::new("scutil")
+            .args(["--get", "ComputerName"])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+    } else if cfg!(windows) {
+        std::env::var("COMPUTERNAME").ok()
+    } else {
+        std::fs::read_to_string("/etc/hostname").ok().map(|n| n.trim().to_string())
+    };
+    named.filter(|n| !n.is_empty()).unwrap_or_else(|| crate::platform::COMPUTER.into())
 }
 
 pub type ConnId = u64;
@@ -498,7 +504,7 @@ async fn serve_file(
     let mut file = match tokio::fs::File::open(&path).await {
         Ok(f) => f,
         Err(_) => {
-            send.write_all(refuse("The file is no longer on the Mac.").as_bytes()).await?;
+            send.write_all(refuse(&format!("The file is no longer on the {}.", crate::platform::COMPUTER)).as_bytes()).await?;
             return send.finish().map_err(std::io::Error::other);
         }
     };

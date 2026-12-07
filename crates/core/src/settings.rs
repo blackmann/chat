@@ -58,7 +58,7 @@ impl SaveMode {
         match self {
             Self::FocusChange => "On focus change",
             Self::AfterDelay => "After a delay",
-            Self::Manual => "Only with ⌘ S",
+            Self::Manual => crate::text!("Only with {}", keys("secondary-s")),
         }
     }
 }

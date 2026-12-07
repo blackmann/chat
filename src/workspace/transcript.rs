@@ -761,7 +761,7 @@ impl Workspace {
     /// it in a code block, so it can be copied.
     fn sign_in_block(&self, colors: Palette, thread: usize, index: usize, agent: &str, command: Option<&str>) -> Div {
         let steps = match command {
-            Some(_) => "Run this in a terminal (⌃ `), finish signing in in your browser, then send your message again.",
+            Some(_) => chat_core::text!("Run this in a terminal ({}), finish signing in in your browser, then send your message again.", keys("ctrl-`")),
             None => "Sign in with its own command-line tool, then send your message again.",
         };
         row()
@@ -1044,7 +1044,7 @@ impl Workspace {
                 .child(button("Submit", true).on_click(cx.listener(move |s, _, _, cx| s.reply(id, false, cx))))
                 .child(button("Skip", false).on_click(cx.listener(move |s, _, _, cx| s.reply(id, true, cx))))
                 .when(keyed, |s| {
-                    s.child(div().flex_1()).child(label(colors, "↑↓ choose · Space pick · Tab next · ⌘↩ send · Esc skip").text_color(rgb(colors.quiet)))
+                    s.child(div().flex_1()).child(label(colors, chat_core::text!("↑↓ choose · Space pick · Tab next · {} send · Esc skip", keys("secondary-enter"))).text_color(rgb(colors.quiet)))
                 }),
         );
         card(colors)

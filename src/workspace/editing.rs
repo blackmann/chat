@@ -418,7 +418,7 @@ impl Workspace {
                         .text_size(px(crate::theme::scaled_ui(12.)))
                         .text_color(rgb(colors.muted))
                         .child(div().size(px(7.)).rounded_full().bg(rgb(colors.amber)))
-                        .child(if manual { "Unsaved · ⌘ S" } else { "Unsaved" }),
+                        .child(if manual { chat_core::text!("Unsaved · {}", keys("secondary-s")) } else { "Unsaved" }),
                 )
                 .child(
                     Button::new("revert-edit")

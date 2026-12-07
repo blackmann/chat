@@ -15,7 +15,9 @@ pub struct DetachedEditor {
 impl Workspace {
     /// Move the file tab at `index` into a window of its own.
     pub(super) fn detach(&mut self, index: usize, cx: &mut Context<Self>) {
-        let Some(TabKind::File(path)) = self.tabs.get(index).filter(|t| !t.fixed()).map(|t| t.kind.clone()) else { return };
+        let Some(TabKind::File(path)) = self.tabs.get(index).map(|t| t.kind.clone()) else { return };
+        // A pinned file can leave too: its window holds it now.
+        self.tabs[index].pinned = false;
         // An editor belongs to the window it was opened in: saved and closed
         // first, unless its edits wait for ⌘ S.
         self.let_go_of_edit(&path, cx);
@@ -306,7 +308,8 @@ impl Render for DetachedEditor {
                         .child(div().font_weight(FontWeight::MEDIUM).child(name.to_string()))
                         .when(!dir.is_empty(), |s| s.child(div().min_w_0().overflow_hidden().text_ellipsis().text_color(rgb(colors.quiet)).child(dir.to_string())))
                         .child(div().flex_1())
-                        .child(
+                        // A click, not part of the title bar Windows drags by.
+                        .child(div().occlude().child(
                             Button::new("attach")
                                 .ghost()
                                 .xsmall()
@@ -316,7 +319,7 @@ impl Render for DetachedEditor {
                                     let path = path.clone();
                                     attach.update(cx, |s, cx| s.attach(path, cx));
                                 }),
-                        ),
+                        )),
                 ),
             )
             .child(div().flex_1().min_h_0().child(body))

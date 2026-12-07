@@ -833,7 +833,7 @@ fn offers_other_editors(cx: &mut TestAppContext) {
     d.settle();
     assert_eq!(d.read(|s| s.popup_anchor), Some(super::panes::OPEN_WITH));
     let (items, _) = labels(&mut d).expect("a list of editors");
-    assert_eq!(items, ["Coder [img]", "Jotter", "Reveal in Finder"]);
+    assert_eq!(items, ["Coder [img]", "Jotter", chat_core::platform::REVEAL]);
     d.keys("escape");
     assert!(d.read(|s| s.popup.is_none()));
 
@@ -856,7 +856,7 @@ fn offers_other_editors(cx: &mut TestAppContext) {
     };
     let at = right_click(&mut d, "notes.go");
     let (items, _) = labels(&mut d).expect("a menu on the file");
-    assert_eq!(items, ["New file…", "New folder…", "Open with", "Reveal in Finder", "Open in new window", "Copy link", "Copy permalink", "Move to Trash"]);
+    assert_eq!(items, ["New file…", "New folder…", "Open with", chat_core::platform::REVEAL, "Open in new window", "Copy link", "Copy permalink", chat_core::text!("Move to {TRASH}")]);
     hover_first(&mut d, at);
     let (_, sub) = labels(&mut d).unwrap();
     assert_eq!(sub.expect("the submenu opens"), ["Coder [img]", "Jotter"]);
@@ -2467,7 +2467,7 @@ fn trashes_files_from_the_files_page(cx: &mut TestAppContext) {
     d.settle();
     assert!(notes.is_file(), "Cancel keeps it");
     d.keys("cmd-backspace");
-    d.cx.simulate_prompt_answer("Move to Trash");
+    d.cx.simulate_prompt_answer(chat_core::text!("Move to {TRASH}"));
     d.settle();
     assert!(!notes.exists(), "the file is gone");
     assert!(d.read(|s| !s.tabs.iter().any(|t| t.kind == TabKind::File(notes.clone())) && !s.files.contains_key(&notes)), "and its tab");
@@ -2493,6 +2493,66 @@ fn trashes_files_from_the_files_page(cx: &mut TestAppContext) {
     d.cx.update(|window, cx| ws.update(cx, |s, cx| s.confirm_trash(root, window, cx)));
     assert!(!d.cx.has_pending_prompt());
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
+/// A file tab can be pinned from the Files page: it moves up beside the chat,
+/// survives closing, and can still go to a window of its own.
+#[gpui::test]
+fn pins_files(cx: &mut TestAppContext) {
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    let (notes, main) = (project.join("notes.go"), project.join("src/main.rs"));
+    let (first, second) = (notes.clone(), main.clone());
+    d.act(move |s, cx| {
+        s.open(TabKind::File(first), cx);
+        s.open(TabKind::File(second), cx);
+    });
+    d.settle();
+    let place = |d: &mut Driver, path: &PathBuf| {
+        let kind = TabKind::File(path.clone());
+        d.read(move |s| s.tabs.iter().position(|t| t.kind == kind))
+    };
+
+    // Pinning from the Files page moves the tab up beside the chat, and it stays shown.
+    let pin = main.clone();
+    d.act(move |s, cx| s.toggle_pin_file(pin, cx));
+    d.settle();
+    assert_eq!(place(&mut d, &main), Some(1), "pinned right after the chat");
+    assert!(d.read(|s| s.file_pinned(&main) && !s.file_pinned(&notes)));
+    assert_eq!(d.read(|s| s.active), 1, "the tab that was showing still is");
+
+    // A pinned tab isn't closed with the rest, or on its own.
+    d.act(|s, cx| s.close_others(0, cx));
+    d.settle();
+    assert_eq!(place(&mut d, &notes), None);
+    assert_eq!(place(&mut d, &main), Some(1), "close others keeps it");
+    d.act(|s, cx| s.close(1, cx));
+    assert_eq!(place(&mut d, &main), Some(1), "close leaves it be");
+
+    // A file that isn't open opens pinned.
+    let pin = notes.clone();
+    d.act(move |s, cx| s.toggle_pin_file(pin, cx));
+    d.settle();
+    assert_eq!(place(&mut d, &notes), Some(2), "it joins the end of the pinned run");
+    assert!(d.read(|s| s.file_pinned(&notes)));
+
+    // Unpinning lets it close again.
+    let unpin = main.clone();
+    d.act(move |s, cx| s.toggle_pin_file(unpin, cx));
+    d.settle();
+    assert!(d.read(|s| !s.file_pinned(&main)));
+    let at = place(&mut d, &main).unwrap();
+    d.act(move |s, cx| s.close(at, cx));
+    d.settle();
+    assert_eq!(place(&mut d, &main), None);
+
+    // A pinned file can still move to a window of its own.
+    let at = place(&mut d, &notes).unwrap();
+    d.act(move |s, cx| s.detach(at, cx));
+    d.settle();
+    assert_eq!(place(&mut d, &notes), None, "its tab goes");
+    assert!(d.read(|s| s.detached.contains_key(&notes)), "into a window");
 }
 
 /// The rail's plus opens a popover beside it. The first folder picked names
