@@ -5,9 +5,30 @@
 use super::*;
 use crate::agent::Role as SettingRole;
 use crate::model::{Block, Sender};
-use crate::thread_tool::{READ_MAX_BYTES, ReadView, ThreadCall};
+use crate::thread_tool::{READ_MAX_BYTES, ReadView, SendMode, ThreadCall};
 use crate::worktree_tool::{Answer, BrowserReply};
 use serde_json::{Value, json};
+
+/// An agent's `thread_wait`, answered when its thread's turn ends, when the
+/// time runs out, or when the thread goes away.
+pub(super) struct ThreadWait {
+    project: usize,
+    row: i64,
+    answer: Answer,
+    deadline: std::time::Instant,
+}
+
+/// What an agent's permission mode is taken to be when nothing says: the
+/// agent's own starting mode, for the agents Chat ships.
+fn default_mode(agent: &crate::agent::AgentSpec) -> &'static str {
+    if crate::rank::rank(agent, "default").is_some() {
+        "default"
+    } else if crate::rank::rank(agent, "auto").is_some() {
+        "auto"
+    } else {
+        ""
+    }
+}
 
 /// A thread's state, in the words the tools use.
 fn status(state: ThreadState) -> &'static str {
@@ -92,9 +113,177 @@ impl Workspace {
         }
     }
 
-    /// Calls that change threads; Tasks after this one fill them in.
-    pub(super) fn on_thread_write(&mut self, _caller: (usize, usize), _call: ThreadCall, answer: Answer, _cx: &mut Context<Self>) {
-        let _ = answer.send(BrowserReply::error("That thread tool isn't available yet."));
+    /// Calls that change threads or wait on them.
+    pub(super) fn on_thread_write(&mut self, caller: (usize, usize), call: ThreadCall, answer: Answer, cx: &mut Context<Self>) {
+        let reply = match call {
+            ThreadCall::Wait { thread, timeout_ms } => return self.wait_for(caller, thread, timeout_ms, answer, cx),
+            ThreadCall::Send { thread, message, mode } => self.send_to(caller, thread, message, mode, cx),
+            ThreadCall::Interrupt { thread, stop } => self.interrupt(caller, thread, stop),
+            _ => Err("That thread tool isn't available yet.".to_owned()),
+        };
+        let _ = answer.send(match reply {
+            Ok(value) => BrowserReply::text(value.to_string()),
+            Err(why) => BrowserReply::error(why),
+        });
+        self.save_soon(cx);
+        cx.notify();
+    }
+
+    /// The mode a thread runs in, or would start in.
+    pub(super) fn effective_mode(&self, t: &Thread) -> String {
+        self.thread_mode(t).unwrap_or_else(|| self.settings.agents.get(t.agent).map_or("", default_mode).to_owned())
+    }
+
+    /// The thread an agent writes to: in its own project, not itself, no
+    /// broader than its own mode, with the caller mid-turn (T3's live-caller
+    /// check, so a stale session can't act).
+    fn reachable(&mut self, caller: (usize, usize), row: i64) -> Result<usize, String> {
+        let me = &self.projects[caller.0].threads[caller.1];
+        if !me.state.busy() {
+            return Err("Only an agent mid-turn can act on other threads.".to_owned());
+        }
+        if me.stored == Some(row) {
+            return Err("A thread can't send to itself.".to_owned());
+        }
+        let at = self.thread_by_row(caller.0, row).ok_or_else(|| format!("No thread {row} in this project."))?;
+        let them = &self.projects[caller.0].threads[at];
+        let (Some(my_agent), Some(their_agent)) = (self.settings.agents.get(me.agent), self.settings.agents.get(them.agent)) else {
+            return Err("That thread's agent isn't configured.".to_owned());
+        };
+        let (mine, theirs) = (self.effective_mode(me), self.effective_mode(them));
+        if !crate::rank::may_touch((my_agent, &mine), (their_agent, &theirs)) {
+            return Err(format!("Thread {row} runs in mode {theirs}, which allows more than your mode, {mine}."));
+        }
+        Ok(at)
+    }
+
+    /// Who the caller is, as a sender.
+    fn sender(&mut self, caller: (usize, usize)) -> Sender {
+        let id = self.row_id(caller).unwrap_or_default();
+        Sender::Thread { id, title: self.projects[caller.0].threads[caller.1].title.to_string() }
+    }
+
+    /// Deliver `message` to the thread at `at` as from `from`, starting its
+    /// session if it has none. Says how it went: started, steered or queued.
+    pub(super) fn deliver(&mut self, project: usize, at: usize, from: Sender, message: String, steer: bool, cx: &mut Context<Self>) -> &'static str {
+        if self.projects[project].threads[at].session.is_none() {
+            self.connect(project, at, cx);
+        }
+        let t = &mut self.projects[project].threads[at];
+        let busy = t.state.busy();
+        t.submit_from(from, message.clone(), message, steer);
+        match (busy, steer) {
+            (false, _) => "started",
+            (true, true) => "steered",
+            (true, false) => "queued",
+        }
+    }
+
+    fn send_to(&mut self, caller: (usize, usize), row: i64, message: String, mode: SendMode, cx: &mut Context<Self>) -> Result<Value, String> {
+        let at = self.reachable(caller, row)?;
+        let t = &self.projects[caller.0].threads[at];
+        let (busy, can_steer) = (t.state.busy(), t.ready && t.supports_steering);
+        let steer = match mode {
+            SendMode::Auto => busy && can_steer,
+            SendMode::Queue => false,
+            SendMode::Steer if !busy => return Err(format!("Thread {row} has no running turn to steer.")),
+            SendMode::Steer if !can_steer => return Err(format!("Thread {row}'s agent can't be steered; send with mode queue.")),
+            SendMode::Steer => true,
+        };
+        let from = self.sender(caller);
+        let delivery = self.deliver(caller.0, at, from, message, steer, cx);
+        Ok(json!({"threadId": row, "delivery": delivery, "status": status(self.projects[caller.0].threads[at].state)}))
+    }
+
+    fn interrupt(&mut self, caller: (usize, usize), row: i64, stop: bool) -> Result<Value, String> {
+        let at = self.reachable(caller, row)?;
+        let t = &mut self.projects[caller.0].threads[at];
+        if stop {
+            t.queued.clear();
+        }
+        if !t.state.busy() {
+            return Ok(json!({"threadId": row, "status": "no_active_run"}));
+        }
+        t.send(crate::agent::Command::Cancel);
+        Ok(json!({"threadId": row, "status": "interrupt_requested"}))
+    }
+
+    /// What a finished wait answers: the thread's state now.
+    fn wait_reply(&self, project: usize, row: i64, timed_out: bool) -> Option<Value> {
+        let at = self.thread_by_row(project, row)?;
+        let t = &self.projects[project].threads[at];
+        Some(json!({"threadId": row, "status": status(t.state), "timedOut": timed_out}))
+    }
+
+    fn wait_for(&mut self, caller: (usize, usize), row: i64, timeout_ms: u64, answer: Answer, cx: &mut Context<Self>) {
+        let Some(at) = self.thread_by_row(caller.0, row) else {
+            let _ = answer.send(BrowserReply::error(format!("No thread {row} in this project.")));
+            return;
+        };
+        if !self.projects[caller.0].threads[at].state.busy() {
+            let reply = self.wait_reply(caller.0, row, false).unwrap_or_default();
+            let _ = answer.send(BrowserReply::text(reply.to_string()));
+            return;
+        }
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms);
+        let first = self.thread_waits.is_empty();
+        self.thread_waits.push(ThreadWait { project: caller.0, row, answer, deadline });
+        if first {
+            self.watch_waits(cx);
+        }
+    }
+
+    /// While agents wait on threads, look a few times a second for one whose
+    /// time is up or whose thread is gone. Turn ends answer at once
+    /// (`on_turn_end`); this catches the rest without blocking anything.
+    fn watch_waits(&mut self, cx: &mut Context<Self>) {
+        // Ticks from a clock thread of its own: the wall clock is what a wait's
+        // deadline is in, and the thread ends once the ticks aren't wanted.
+        let (tick, mut ticks) = futures::channel::mpsc::unbounded::<()>();
+        std::thread::spawn(move || {
+            while tick.unbounded_send(()).is_ok() {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        });
+        cx.spawn(async move |this, cx| {
+            while ticks.next().await.is_some() {
+                let more = this.update(cx, |s, _| {
+                    let now = std::time::Instant::now();
+                    let waits = std::mem::take(&mut s.thread_waits);
+                    for w in waits {
+                        let gone = s.thread_by_row(w.project, w.row).is_none();
+                        if gone {
+                            let _ = w.answer.send(BrowserReply::error(format!("Thread {} no longer exists.", w.row)));
+                        } else if now >= w.deadline {
+                            let reply = s.wait_reply(w.project, w.row, true).unwrap_or_default();
+                            let _ = w.answer.send(BrowserReply::text(reply.to_string()));
+                        } else {
+                            s.thread_waits.push(w);
+                        }
+                    }
+                    !s.thread_waits.is_empty()
+                });
+                if !matches!(more, Ok(true)) {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// A thread's turn ended: answer the waits on it.
+    pub(super) fn on_turn_end(&mut self, id: usize, _cx: &mut Context<Self>) {
+        let Some(at) = self.thread_at(id) else { return };
+        let Some(row) = self.projects[at.0].threads[at.1].stored else { return };
+        let waits = std::mem::take(&mut self.thread_waits);
+        for w in waits {
+            if w.project == at.0 && w.row == row {
+                let reply = self.wait_reply(w.project, w.row, false).unwrap_or_default();
+                let _ = w.answer.send(BrowserReply::text(reply.to_string()));
+            } else {
+                self.thread_waits.push(w);
+            }
+        }
     }
 
     /// Where the thread with in-memory id `id` is: project and position.

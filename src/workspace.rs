@@ -320,6 +320,8 @@ pub struct Workspace {
     /// Empty the composer on the next render, outside the action that sent it.
     clear_composer: bool,
     transcript: ScrollHandle,
+    /// Agents' `thread_wait` calls still waiting on a thread's turn to end.
+    thread_waits: Vec<threads::ThreadWait>,
     subagent_scroll: ScrollHandle,
     /// Keep the transcript pinned to its end as output streams in. Scrolling up
     /// lets go; scrolling back to the end, sending, or switching threads takes hold again.
@@ -672,6 +674,7 @@ impl Workspace {
             commands_dismissed: false,
             clear_composer: false,
             transcript: ScrollHandle::new(),
+            thread_waits: Vec::new(),
             subagent_scroll: ScrollHandle::new(),
             follow: true,
             holding_transcript: None,
@@ -1510,6 +1513,11 @@ impl Workspace {
             }
         }
         thread.apply(event);
+        // Kept so the thread can be ranked while its session is stopped.
+        if let Some(mode) = thread.settings.iter().find(|s| s.role == agent::Role::Mode) {
+            thread.last_mode = Some(mode.current.clone());
+        }
+        let turn_over = was_busy && !thread.state.busy();
         // A turn that finishes out of sight waits to be read.
         let ended = was_busy && matches!(thread.state, ThreadState::Done | ThreadState::Failed);
         if ended && !seen {
@@ -1539,6 +1547,9 @@ impl Workspace {
         // undone by the next chunk, nor by a drag on the scrollbar.
         if current && self.follow && self.holding_transcript.is_none() {
             self.transcript.scroll_to_bottom();
+        }
+        if turn_over {
+            self.on_turn_end(id, cx);
         }
         self.save_soon(cx);
         cx.notify();

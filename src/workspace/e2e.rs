@@ -3002,3 +3002,152 @@ fn lists_searches_and_reads_threads(cx: &mut TestAppContext) {
     assert_eq!(page["items"][0]["textTruncated"], true);
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }
+
+/// Mark a thread as mid-turn, as it is when its agent calls a tool.
+fn mid_turn(d: &mut Driver, id: usize) {
+    d.act(|s, _| s.projects.iter_mut().flat_map(|p| &mut p.threads).find(|t| t.id == id).unwrap().state = crate::model::ThreadState::Running);
+}
+
+#[gpui::test]
+fn sends_to_a_thread_and_waits_for_its_reply(cx: &mut TestAppContext) {
+    use crate::model::{Block, Message, Sender};
+    use crate::thread_tool::{SendMode, ThreadCall};
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let alpha = add_thread(&mut d, "Alpha", vec![Block::User(Message::now("plan it"))]);
+    let beta = add_thread(&mut d, "Beta", vec![Block::User(Message::now("docs"))]);
+    let (alpha_row, beta_row) = (row_of(&mut d, alpha), row_of(&mut d, beta));
+    mid_turn(&mut d, alpha);
+    let (ok, sent) = call_threads(&mut d, alpha, ThreadCall::Send { thread: beta_row, message: "explain the parser".into(), mode: SendMode::Auto }, 5);
+    assert!(ok, "{sent}");
+    assert_eq!(sent["delivery"], "started");
+    let from = d.read(|s| s.projects.iter().flat_map(|p| &p.threads).find(|t| t.id == beta).unwrap().blocks.iter().rev().find_map(|b| match b {
+        Block::User(m) => Some(m.from.clone()),
+        _ => None,
+    }));
+    assert_eq!(from, Some(Sender::Thread { id: alpha_row, title: "Alpha".into() }));
+    let (ok, waited) = call_threads(&mut d, alpha, ThreadCall::Wait { thread: beta_row, timeout_ms: 45_000 }, 40);
+    assert!(ok, "{waited}");
+    assert_eq!(waited["timedOut"], false, "{waited}");
+    assert_eq!(waited["status"], "finished");
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
+#[gpui::test]
+fn a_busy_thread_queues_and_steer_on_idle_is_refused(cx: &mut TestAppContext) {
+    use crate::model::{Block, Message};
+    use crate::thread_tool::{SendMode, ThreadCall};
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let alpha = add_thread(&mut d, "Alpha", vec![Block::User(Message::now("plan it"))]);
+    let beta = add_thread(&mut d, "Beta", vec![Block::User(Message::now("docs"))]);
+    let beta_row = row_of(&mut d, beta);
+    mid_turn(&mut d, alpha);
+    let (ok, why) = call_threads(&mut d, alpha, ThreadCall::Send { thread: beta_row, message: "go".into(), mode: SendMode::Steer }, 5);
+    assert!(!ok && why.as_str().unwrap().contains("no running turn"), "{why}");
+    mid_turn(&mut d, beta);
+    let (ok, sent) = call_threads(&mut d, alpha, ThreadCall::Send { thread: beta_row, message: "after that".into(), mode: SendMode::Queue }, 5);
+    assert!(ok, "{sent}");
+    assert_eq!(sent["delivery"], "queued");
+    assert_eq!(d.read(|s| s.projects.iter().flat_map(|p| &p.threads).find(|t| t.id == beta).unwrap().queued.len()), 1);
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
+#[gpui::test]
+fn sends_are_refused_where_they_should_be(cx: &mut TestAppContext) {
+    use crate::model::{Block, Message};
+    use crate::thread_tool::{SendMode, ThreadCall};
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let alpha = add_thread(&mut d, "Alpha", vec![Block::User(Message::now("plan it"))]);
+    let beta = add_thread(&mut d, "Beta", vec![Block::User(Message::now("docs"))]);
+    let (alpha_row, beta_row) = (row_of(&mut d, alpha), row_of(&mut d, beta));
+    let send = |thread| ThreadCall::Send { thread, message: "hi".into(), mode: SendMode::Auto };
+    // Not mid-turn: a stale session can't act.
+    let (ok, why) = call_threads(&mut d, alpha, send(beta_row), 5);
+    assert!(!ok && why.as_str().unwrap().contains("mid-turn"), "{why}");
+    mid_turn(&mut d, alpha);
+    let (ok, why) = call_threads(&mut d, alpha, send(alpha_row), 5);
+    assert!(!ok && why.as_str().unwrap().contains("itself"), "{why}");
+    let (ok, why) = call_threads(&mut d, alpha, send(999_999), 5);
+    assert!(!ok && why.as_str().unwrap().contains("No thread"), "{why}");
+    // A thread in another project isn't reachable.
+    d.act(|s, _| {
+        let mut other = crate::model::Project::chats();
+        let mut t = crate::model::Thread::new(9_999, 0);
+        t.blocks.push(Block::User(Message::now("elsewhere")));
+        t.stored = Some(888_888);
+        other.threads.push(t);
+        s.projects.push(other);
+    });
+    let (ok, why) = call_threads(&mut d, alpha, send(888_888), 5);
+    assert!(!ok && why.as_str().unwrap().contains("No thread"), "{why}");
+    // A thread allowed to do more than the caller isn't touched.
+    d.act(|s, _| s.projects.iter_mut().flat_map(|p| &mut p.threads).find(|t| t.id == beta).unwrap().last_mode = Some("auto".into()));
+    d.act(|s, _| s.projects.iter_mut().flat_map(|p| &mut p.threads).find(|t| t.id == alpha).unwrap().last_mode = Some("ask".into()));
+    let (ok, why) = call_threads(&mut d, alpha, send(beta_row), 5);
+    assert!(!ok && why.as_str().unwrap().contains("more than"), "{why}");
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
+#[gpui::test]
+fn a_wait_ends_when_its_thread_goes_away_or_times_out(cx: &mut TestAppContext) {
+    use crate::model::{Block, Message};
+    use crate::thread_tool::ThreadCall;
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let alpha = add_thread(&mut d, "Alpha", vec![Block::User(Message::now("plan it"))]);
+    let beta = add_thread(&mut d, "Beta", vec![Block::User(Message::now("docs"))]);
+    let beta_row = row_of(&mut d, beta);
+    mid_turn(&mut d, beta);
+    let (ok, waited) = call_threads(&mut d, alpha, ThreadCall::Wait { thread: beta_row, timeout_ms: 1 }, 5);
+    assert!(ok, "{waited}");
+    assert_eq!(waited["timedOut"], true);
+    // Removed while waited on: the wait ends at once, saying so.
+    let (tx, rx) = std::sync::mpsc::channel();
+    d.act(|s, cx| s.on_thread_call(alpha, ThreadCall::Wait { thread: beta_row, timeout_ms: 45_000 }, tx, cx));
+    d.act(|s, _| s.projects.iter_mut().for_each(|p| p.threads.retain(|t| t.id != beta)));
+    let start = Instant::now();
+    let reply = loop {
+        if let Ok(reply) = rx.try_recv() {
+            break reply;
+        }
+        assert!(start.elapsed().as_secs() < 5, "the wait didn't notice its thread go");
+        d.settle();
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert!(reply.error && reply.text.contains("no longer exists"), "{}", reply.text);
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
+#[gpui::test]
+fn interrupt_stops_the_turn(cx: &mut TestAppContext) {
+    use crate::model::{Block, Message};
+    use crate::thread_tool::ThreadCall;
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let alpha = add_thread(&mut d, "Alpha", vec![Block::User(Message::now("plan it"))]);
+    let beta = add_thread(&mut d, "Beta", vec![Block::User(Message::now("docs"))]);
+    let beta_row = row_of(&mut d, beta);
+    mid_turn(&mut d, alpha);
+    let (ok, idle) = call_threads(&mut d, alpha, ThreadCall::Interrupt { thread: beta_row, stop: false }, 5);
+    assert!(ok, "{idle}");
+    assert_eq!(idle["status"], "no_active_run");
+    mid_turn(&mut d, beta);
+    d.act(|s, _| s.projects.iter_mut().flat_map(|p| &mut p.threads).find(|t| t.id == beta).unwrap().submit("later", "later".into(), false));
+    let (ok, stopped) = call_threads(&mut d, alpha, ThreadCall::Interrupt { thread: beta_row, stop: true }, 5);
+    assert!(ok, "{stopped}");
+    assert_eq!(stopped["status"], "interrupt_requested");
+    assert_eq!(d.read(|s| s.projects.iter().flat_map(|p| &p.threads).find(|t| t.id == beta).unwrap().queued.len()), 0, "stop holds back what was queued");
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
