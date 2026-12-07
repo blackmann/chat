@@ -666,7 +666,9 @@ and is faster on large trees. Fall back to `grep` only if `rg` is not installed.
 fn session_meta(spec: &AgentSpec) -> Option<serde_json::Map<String, serde_json::Value>> {
     spec.uses_claude_adapter().then(|| {
         let mut meta = serde_json::Map::new();
-        meta.insert("systemPrompt".into(), serde_json::json!({ "append": SESSION_PROMPT }));
+        // With the thread tools' rules, which other agents get from the tool server's instructions.
+        let prompt = format!("{SESSION_PROMPT}\n\n{}", crate::thread_tool::INSTRUCTIONS);
+        meta.insert("systemPrompt".into(), serde_json::json!({ "append": prompt }));
         meta
     })
 }
@@ -1426,6 +1428,16 @@ pub fn warm_shell_path() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_session_prompt_carries_the_thread_rules() {
+        let [claude, codex] = AgentSpec::defaults().try_into().unwrap();
+        let meta = session_meta(&claude).expect("Claude gets a session prompt");
+        let prompt = meta["systemPrompt"]["append"].as_str().unwrap();
+        assert!(prompt.contains("only when the user asks for a new thread"), "{prompt}");
+        assert!(prompt.contains("do the work yourself"));
+        assert!(session_meta(&codex).is_none(), "Codex reads the rules from the tool server's instructions");
+    }
     use futures::executor::block_on;
 
     #[test]
