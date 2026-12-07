@@ -854,11 +854,13 @@ impl Thread {
                 }
                 // Put back what the thread was switched to before it was closed.
                 for (id, value) in std::mem::take(&mut self.picks) {
-                    let Some(setting) = self.settings.iter_mut().find(|s| s.id == id) else { continue };
+                    let mode = id == crate::agent::MODE_PICK;
+                    let at = self.settings.iter().position(|s| s.id == id).or_else(|| self.settings.iter().position(|s| mode && s.role == Role::Mode));
+                    let Some(setting) = at.map(|at| &mut self.settings[at]) else { continue };
                     if setting.current != value && setting.choices.iter().any(|c| c.id == value) {
                         setting.current = value.clone();
                         if let Some(session) = &self.session {
-                            let _ = session.commands.unbounded_send(Command::Set { setting: id, choice: value });
+                            let _ = session.commands.unbounded_send(Command::Set { setting: setting.id.clone(), choice: value });
                         }
                     }
                 }
@@ -1390,6 +1392,20 @@ mod tests {
         std::iter::from_fn(|| rx.try_next().ok().flatten())
             .filter_map(|c| if let Command::Prompt(p) = c { Some(p) } else { None })
             .collect()
+    }
+
+    #[test]
+    fn a_mode_pick_finds_the_agents_mode_setting() {
+        use crate::agent::Choice;
+        let mut t = Thread::new(1, 0);
+        let mut rx = listen(&mut t);
+        t.picks = vec![(crate::agent::MODE_PICK.into(), "auto".into())];
+        let choice = |id: &str| Choice { id: id.into(), name: id.into(), detail: None };
+        let mode = Setting { id: "mode".into(), name: "Mode".into(), role: Role::Mode, current: "ask".into(), choices: vec![choice("ask"), choice("auto")] };
+        t.apply(Event::Ready { agent: "Mock".into(), session: "s".into(), history: History::New, settings: vec![mode], supports_steering: false });
+        assert_eq!(t.settings[0].current, "auto");
+        let set: Vec<_> = std::iter::from_fn(|| rx.try_next().ok().flatten()).filter_map(|c| if let Command::Set { setting, choice } = c { Some((setting, choice)) } else { None }).collect();
+        assert_eq!(set, [("mode".to_string(), "auto".to_string())], "set under the agent's own id");
     }
 
     #[test]

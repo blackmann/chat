@@ -966,6 +966,9 @@ async fn run(
 }
 
 const LEGACY_MODE: &str = "\0mode";
+/// A pick for whichever setting is the agent's permission mode, for a thread
+/// that hasn't met its agent yet and so can't know the setting's id.
+pub const MODE_PICK: &str = LEGACY_MODE;
 
 fn codex_resume_config(inherited: Option<&OsStr>, picks: &[(String, String)]) -> Option<String> {
     let (_, model) = picks.iter().find(|(id, value)| id == "model" && !value.is_empty())?;

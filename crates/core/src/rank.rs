@@ -38,6 +38,19 @@ pub fn rank(agent: &AgentSpec, mode: &str) -> Option<Rank> {
     }
 }
 
+/// The modes `agent` offers, for the agents Chat ships, to choose from before
+/// a session has said: nothing for other agents.
+pub fn known_modes(agent: &AgentSpec) -> Vec<String> {
+    let modes: &[&str] = if agent.uses_claude_adapter() {
+        &["default", "acceptEdits", "plan", "bypassPermissions"]
+    } else if agent.uses_codex_adapter() {
+        &["read-only", "auto", "full-access"]
+    } else {
+        &[]
+    };
+    modes.iter().map(|m| m.to_string()).collect()
+}
+
 /// Plan mode: it may look but not change. A plan-mode caller can't make a
 /// thread that may change things, whatever its rank.
 pub fn is_plan(agent: &AgentSpec, mode: &str) -> bool {
@@ -131,6 +144,13 @@ mod tests {
         assert_eq!(rank(&codex(), "auto"), Some(Rank::Auto));
         assert_eq!(rank(&codex(), "full-access"), Some(Rank::FullAccess));
         assert_eq!(rank(&custom(), "default"), None);
+    }
+
+    #[test]
+    fn the_shipped_agents_modes_are_known_before_they_connect() {
+        assert_eq!(known_modes(&claude()), ["default", "acceptEdits", "plan", "bypassPermissions"]);
+        assert_eq!(known_modes(&codex()), ["read-only", "auto", "full-access"]);
+        assert!(known_modes(&custom()).is_empty());
     }
 
     #[test]

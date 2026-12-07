@@ -174,7 +174,7 @@ def turn(rid, session, prompt, cwd):
 
     show_plan(0)
     say(session, "agent_thought_chunk", "The user wants a change. I should look before I edit.")
-    say(session, "agent_message_chunk", f"Running on `{state['model']}` at {state['effort']} effort. You said: {prompt.strip()[:200]}\n\nI'll read the code first.")
+    say(session, "agent_message_chunk", f"Running on `{state['model']}` at {state['effort']} effort. You said: {prompt.strip()[:600]}\n\nI'll read the code first.")
     tool(session, n + "-read", "src/main.rs", "read", locations=[{"path": cwd + "/src/main.rs"}])
     tool(session, n + "-search", "fn main", "search", locations=[{"path": cwd + "/Cargo.toml"}, {"path": cwd + "/src/main.rs"}])
     show_plan(1)

@@ -3151,3 +3151,182 @@ fn interrupt_stops_the_turn(cx: &mut TestAppContext) {
     assert_eq!(d.read(|s| s.projects.iter().flat_map(|p| &p.threads).find(|t| t.id == beta).unwrap().queued.len()), 0, "stop holds back what was queued");
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }
+
+/// An agent named `name` whose command is a file called `file`, so Chat takes
+/// it for the adapter of that name, but which runs the stand-in agent.
+fn stand_in(d: &mut Driver, project: &Path, name: &str, file: &str) -> usize {
+    let bin = project.parent().unwrap().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let path = bin.join(file);
+    let mock = concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/mock-agent.py");
+    std::fs::write(&path, format!("#!/bin/sh\nexec python3 {mock} \"$@\"\n")).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut at = 0;
+    d.act(|s, _| {
+        s.settings.agents.push(crate::agent::AgentSpec { name: name.into(), command: path.to_string_lossy().into(), args: Vec::new() });
+        at = s.settings.agents.len() - 1;
+    });
+    at
+}
+
+/// The thread saved as row `row`.
+fn by_row<R>(d: &mut Driver, row: i64, f: impl FnOnce(&crate::model::Thread) -> R) -> R {
+    d.read(|s| f(s.projects.iter().flat_map(|p| &p.threads).find(|t| t.stored == Some(row)).expect("a thread with that row")))
+}
+
+/// Wait up to `secs` for the thread saved as row `row` to satisfy `done`.
+fn wait_row(d: &mut Driver, row: i64, secs: u64, done: impl Fn(&crate::model::Thread) -> bool) {
+    let start = Instant::now();
+    while !by_row(d, row, &done) {
+        assert!(start.elapsed().as_secs() < secs, "the thread never got there");
+        d.settle();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[gpui::test]
+fn launches_a_thread_in_the_sidebar(cx: &mut TestAppContext) {
+    use crate::model::{Block, Message, Sender};
+    use crate::thread_tool::{NewThread, ThreadCall};
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let alpha = add_thread(&mut d, "Alpha", vec![Block::User(Message::now("plan it"))]);
+    let alpha_row = row_of(&mut d, alpha);
+    mid_turn(&mut d, alpha);
+    let launch = NewThread { title: Some("Docs".into()), message: Some("write docs".into()), ..Default::default() };
+    let (ok, out) = call_threads(&mut d, alpha, ThreadCall::Launch(launch), 5);
+    assert!(ok, "{out}");
+    let row = out["threadId"].as_i64().expect("the new thread's id");
+    assert_ne!(row, alpha_row);
+    let (title, hidden, agent, first) = by_row(&mut d, row, |t| {
+        let first = t.blocks.iter().find_map(|b| match b {
+            Block::User(m) => Some((m.text.to_string(), m.from.clone())),
+            _ => None,
+        });
+        (t.title.to_string(), t.hidden, t.agent, first)
+    });
+    assert_eq!(title, "Docs");
+    assert!(!hidden, "a launched thread shows in the sidebar");
+    assert_eq!(agent, d.read(|s| s.projects[s.project].threads.iter().find(|t| t.id == alpha).unwrap().agent));
+    assert_eq!(first, Some(("write docs".into(), Sender::Thread { id: alpha_row, title: "Alpha".into() })));
+    assert!(d.read(|s| s.projects[s.project].threads.iter().any(|t| t.stored == Some(row))), "in Alpha's project");
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
+#[gpui::test]
+fn creates_several_threads_at_once(cx: &mut TestAppContext) {
+    use crate::model::{Block, Message};
+    use crate::thread_tool::{NewThread, ThreadCall};
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let alpha = add_thread(&mut d, "Alpha", vec![Block::User(Message::now("plan it"))]);
+    mid_turn(&mut d, alpha);
+    let titled = |t: &str| NewThread { title: Some(t.into()), ..Default::default() };
+    let (ok, out) = call_threads(&mut d, alpha, ThreadCall::Create { threads: vec![titled("One"), titled("Two"), titled("Three")] }, 5);
+    assert!(ok, "{out}");
+    let rows: Vec<i64> = out["threads"].as_array().unwrap().iter().map(|t| t["threadId"].as_i64().unwrap()).collect();
+    assert_eq!(rows.len(), 3);
+    let titles: Vec<String> = rows.iter().map(|r| by_row(&mut d, *r, |t| t.title.to_string())).collect();
+    assert_eq!(titles, ["One", "Two", "Three"]);
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
+#[gpui::test]
+fn a_launched_thread_on_another_agent_starts_on_its_picks(cx: &mut TestAppContext) {
+    use crate::model::{Block, Message};
+    use crate::thread_tool::{NewThread, ThreadCall};
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let claude = stand_in(&mut d, &project, "Claude Code", "claude-agent-acp");
+    let codex = stand_in(&mut d, &project, "Codex", "codex-acp");
+    d.act(|s, _| {
+        let key = s.picks_key(s.project);
+        s.settings.project_picks.entry(key).or_default().insert("Codex".into(), vec![("model".into(), "gpt-5".into())]);
+    });
+    let alpha = add_thread(&mut d, "Alpha", vec![Block::User(Message::now("plan it"))]);
+    d.act(|s, _| {
+        let t = s.projects[s.project].threads.iter_mut().find(|t| t.id == alpha).unwrap();
+        t.agent = claude;
+        t.last_mode = Some("acceptEdits".into());
+    });
+    mid_turn(&mut d, alpha);
+    let on_codex = |mode: Option<&str>| NewThread { title: Some("Review".into()), agent: Some("codex".into()), mode: mode.map(Into::into), ..Default::default() };
+    let (ok, why) = call_threads(&mut d, alpha, ThreadCall::Launch(on_codex(Some("full-access"))), 5);
+    assert!(!ok && why.as_str().unwrap().contains("mode_escalation_denied"), "{why}");
+    let (ok, out) = call_threads(&mut d, alpha, ThreadCall::Launch(on_codex(None)), 5);
+    assert!(ok, "{out}");
+    let row = out["threadId"].as_i64().unwrap();
+    let (agent, picks, mode) = by_row(&mut d, row, |t| (t.agent, t.picks.clone(), t.last_mode.clone()));
+    assert_eq!(agent, codex);
+    assert!(picks.contains(&("model".into(), "gpt-5".into())), "{picks:?}");
+    assert_eq!(mode.as_deref(), Some("read-only"), "acceptEdits steps down to Codex's read-only");
+    assert_eq!(out["mode"], "read-only");
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
+#[gpui::test]
+fn launch_with_brief_context_carries_the_callers_digest(cx: &mut TestAppContext) {
+    use crate::model::{Block, Message};
+    use crate::thread_tool::{Context, NewThread, ThreadCall};
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let alpha = add_thread(&mut d, "Alpha", vec![Block::User(Message::now("find the bug")), Block::Text("found it in the parser".into())]);
+    mid_turn(&mut d, alpha);
+    let launch = NewThread { title: Some("Docs".into()), message: Some("write docs".into()), context: Context::Brief, ..Default::default() };
+    let (ok, out) = call_threads(&mut d, alpha, ThreadCall::Launch(launch), 5);
+    assert!(ok, "{out}");
+    let row = out["threadId"].as_i64().unwrap();
+    // The stand-in agent says back what it was sent, a word at a time.
+    let said = |t: &crate::model::Thread| t.blocks.iter().find_map(|b| match b {
+        Block::Text(s) if s.contains("You said:") && s.contains("read the code first") => Some(s.to_string()),
+        _ => None,
+    });
+    wait_row(&mut d, row, 30, |t| said(t).is_some());
+    let reply = by_row(&mut d, row, said).unwrap();
+    let at = |needle: &str| reply.find(needle).unwrap_or_else(|| panic!("{needle:?} not in {reply:?}"));
+    assert!(at("[Chat: the agent in thread \"Alpha\"") < at("found it in the parser"));
+    assert!(at("found it in the parser") < at("write docs"));
+    let shown = by_row(&mut d, row, |t| t.blocks.iter().find_map(|b| if let Block::User(m) = b { Some(m.text.to_string()) } else { None }));
+    assert_eq!(shown.as_deref(), Some("write docs"), "the person sees the message, not the digest");
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
+#[gpui::test]
+fn picks_for_created_threads_are_not_saved_to_codex(cx: &mut TestAppContext) {
+    use crate::model::{Block, Message};
+    use crate::thread_tool::{NewThread, ThreadCall};
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let claude = stand_in(&mut d, &project, "Claude Code", "claude-agent-acp");
+    stand_in(&mut d, &project, "Codex", "codex-acp");
+    let alpha = add_thread(&mut d, "Alpha", vec![Block::User(Message::now("plan it"))]);
+    d.act(|s, _| {
+        let t = s.projects[s.project].threads.iter_mut().find(|t| t.id == alpha).unwrap();
+        t.agent = claude;
+        t.last_mode = Some("bypassPermissions".into());
+    });
+    mid_turn(&mut d, alpha);
+    let before = d.read(|s| (s.settings.project_picks.clone(), s.settings.base_picks.clone()));
+    let launch = NewThread { title: Some("Fix".into()), message: Some("explain the parser".into()), agent: Some("Codex".into()), mode: Some("auto".into()), ..Default::default() };
+    let (ok, out) = call_threads(&mut d, alpha, ThreadCall::Launch(launch), 5);
+    assert!(ok, "{out}");
+    let row = out["threadId"].as_i64().unwrap();
+    let mode_now = |t: &crate::model::Thread| t.settings.iter().find(|s| s.role == crate::agent::Role::Mode).map(|s| s.current.clone());
+    wait_row(&mut d, row, 30, |t| t.ready);
+    assert_eq!(by_row(&mut d, row, mode_now).as_deref(), Some("auto"), "the asked-for mode is put on the session");
+    wait_row(&mut d, row, 30, |t| !t.state.busy());
+    let after = d.read(|s| (s.settings.project_picks.clone(), s.settings.base_picks.clone()));
+    assert_eq!(before, after, "a created thread's picks aren't saved as anyone's defaults");
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}

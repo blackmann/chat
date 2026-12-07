@@ -5,7 +5,7 @@
 use super::*;
 use crate::agent::Role as SettingRole;
 use crate::model::{Block, Sender};
-use crate::thread_tool::{READ_MAX_BYTES, ReadView, SendMode, ThreadCall};
+use crate::thread_tool::{Context as ToolContext, NewThread, READ_MAX_BYTES, ReadView, SendMode, ThreadCall};
 use crate::worktree_tool::{Answer, BrowserReply};
 use serde_json::{Value, json};
 
@@ -119,6 +119,10 @@ impl Workspace {
             ThreadCall::Wait { thread, timeout_ms } => return self.wait_for(caller, thread, timeout_ms, answer, cx),
             ThreadCall::Send { thread, message, mode } => self.send_to(caller, thread, message, mode, cx),
             ThreadCall::Interrupt { thread, stop } => self.interrupt(caller, thread, stop),
+            ThreadCall::Launch(spec) => self.launch(caller, &spec, cx),
+            ThreadCall::Create { threads } => Ok(json!({
+                "threads": threads.iter().map(|spec| self.launch(caller, spec, cx).unwrap_or_else(|why| json!({"error": why}))).collect::<Vec<_>>(),
+            })),
             _ => Err("That thread tool isn't available yet.".to_owned()),
         };
         let _ = answer.send(match reply {
@@ -166,12 +170,16 @@ impl Workspace {
     /// Deliver `message` to the thread at `at` as from `from`, starting its
     /// session if it has none. Says how it went: started, steered or queued.
     pub(super) fn deliver(&mut self, project: usize, at: usize, from: Sender, message: String, steer: bool, cx: &mut Context<Self>) -> &'static str {
+        self.deliver_with(project, at, from, message.clone(), message, steer, cx)
+    }
+    /// `deliver`, with the agent sent `prompt` where the person sees `shown`.
+    fn deliver_with(&mut self, project: usize, at: usize, from: Sender, shown: String, prompt: String, steer: bool, cx: &mut Context<Self>) -> &'static str {
         if self.projects[project].threads[at].session.is_none() {
             self.connect(project, at, cx);
         }
         let t = &mut self.projects[project].threads[at];
         let busy = t.state.busy();
-        t.submit_from(from, message.clone(), message, steer);
+        t.submit_from(from, shown, prompt, steer);
         match (busy, steer) {
             (false, _) => "started",
             (true, true) => "steered",
@@ -193,6 +201,111 @@ impl Workspace {
         let from = self.sender(caller);
         let delivery = self.deliver(caller.0, at, from, message, steer, cx);
         Ok(json!({"threadId": row, "delivery": delivery, "status": status(self.projects[caller.0].threads[at].state)}))
+    }
+
+    /// `thread_launch`: a new thread in the sidebar, as `spec` asks.
+    fn launch(&mut self, caller: (usize, usize), spec: &NewThread, cx: &mut Context<Self>) -> Result<Value, String> {
+        let (at, row) = self.new_thread_for(caller, spec, false, None, cx)?;
+        let t = &self.projects[caller.0].threads[at];
+        Ok(json!({
+            "threadId": row,
+            "title": t.title.to_string(),
+            "agent": self.settings.agents.get(t.agent).map(|a| a.name.clone()),
+            "mode": t.last_mode,
+            "status": status(t.state),
+        }))
+    }
+
+    /// A live setting with `role` for `agent`: the caller's own when it runs
+    /// that agent, else any open session's on it.
+    fn live_setting(&self, agent: usize, role: SettingRole, mine: &Thread) -> Option<crate::agent::Setting> {
+        let of = |t: &Thread| t.settings.iter().find(|s| s.role == role).cloned();
+        (mine.agent == agent)
+            .then(|| of(mine))
+            .flatten()
+            .or_else(|| self.projects.iter().flat_map(|p| &p.threads).filter(|t| t.agent == agent).find_map(of))
+    }
+
+    /// Start a thread for the agent of the thread at `caller`, as `spec` asks:
+    /// on the agent it names (else the caller's), on that agent's starting
+    /// picks (the caller's own when it's the same agent), in a mode no broader
+    /// than the caller's, then send it its first message as from the caller.
+    /// Says where the thread is and its saved id.
+    pub(super) fn new_thread_for(&mut self, caller: (usize, usize), spec: &NewThread, hidden: bool, parent: Option<i64>, cx: &mut Context<Self>) -> Result<(usize, i64), String> {
+        let me = &self.projects[caller.0].threads[caller.1];
+        if !me.state.busy() {
+            return Err("Only an agent mid-turn can act on other threads.".to_owned());
+        }
+        let agents = &self.settings.agents;
+        let agent = match spec.agent.as_deref().map(str::trim) {
+            Some(name) => agents.iter().position(|a| a.name.eq_ignore_ascii_case(name)).ok_or_else(|| {
+                format!("No agent {name}. Use one of: {}.", agents.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", "))
+            })?,
+            None => me.agent,
+        };
+        let (Some(caller_spec), Some(target)) = (agents.get(me.agent), agents.get(agent)) else {
+            return Err("That agent isn't configured.".to_owned());
+        };
+        let message = spec.message.as_deref().map(str::trim).filter(|m| !m.is_empty());
+        if spec.context == ToolContext::Brief && message.is_none() {
+            return Err("`context: brief` goes with a `message`.".to_owned());
+        }
+        let live_mode = self.live_setting(agent, SettingRole::Mode, me);
+        let modes = live_mode.as_ref().map_or_else(|| crate::rank::known_modes(target), |s| s.choices.iter().map(|c| c.id.clone()).collect());
+        let mode = crate::rank::child_mode((caller_spec, &self.effective_mode(me)), target, &modes, spec.mode.as_deref())?;
+        let mut picks = if agent == me.agent { me.current_picks() } else { self.starting_picks(caller.0, agent) };
+        if let Some(model) = spec.model.as_deref() {
+            let live = self.live_setting(agent, SettingRole::Model, me);
+            if let Some(s) = &live
+                && !s.choices.iter().any(|c| c.id == model)
+            {
+                let names: Vec<&str> = s.choices.iter().map(|c| c.id.as_str()).collect();
+                return Err(format!("{} has no model {model}. Use one of: {}.", target.name, names.join(", ")));
+            }
+            let id = live.map_or_else(|| "model".to_owned(), |s| s.id);
+            picks.retain(|(i, _)| *i != id);
+            picks.push((id, model.to_owned()));
+        }
+        // The mode under its setting's own id when known, else under the
+        // marker the thread matches to its mode setting once connected.
+        let mode_id = live_mode.map_or_else(|| crate::agent::MODE_PICK.to_owned(), |s| s.id);
+        picks.retain(|(i, _)| *i != mode_id && i != crate::agent::MODE_PICK);
+        if !mode.is_empty() {
+            picks.push((mode_id, mode.clone()));
+        }
+        let title = spec
+            .title
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .or_else(|| message.and_then(|m| m.lines().next()))
+            .map_or_else(|| "New thread".to_owned(), |t| t.chars().take(72).collect());
+        let context = (spec.context == ToolContext::Brief).then(|| {
+            let digest = crate::model::digest(&me.blocks, &me.plan, &caller_spec.name);
+            format!("<context>\nThe thread that started this one, \"{}\", so far:\n\n{digest}\n</context>", me.title)
+        });
+        let root = parent.map(|p| me.root.unwrap_or(p));
+        let from = self.sender(caller);
+        self.next_thread += 1;
+        let mut thread = Thread::new(self.next_thread, agent);
+        thread.title = title.into();
+        thread.picks = picks;
+        thread.last_mode = (!mode.is_empty()).then_some(mode);
+        thread.parent = parent;
+        thread.root = root;
+        thread.hidden = hidden;
+        // At the end, so no index into the list moves; lists sort by activity.
+        self.projects[caller.0].threads.push(thread);
+        let at = self.projects[caller.0].threads.len() - 1;
+        let Some(row) = self.row_id((caller.0, at)) else {
+            self.projects[caller.0].threads.pop();
+            return Err("Threads can't be saved right now.".to_owned());
+        };
+        if let Some(message) = message {
+            let prompt = context.map_or_else(|| message.to_owned(), |c| format!("{c}\n\n{message}"));
+            self.deliver_with(caller.0, at, from, message.to_owned(), prompt, false, cx);
+        }
+        Ok((at, row))
     }
 
     fn interrupt(&mut self, caller: (usize, usize), row: i64, stop: bool) -> Result<Value, String> {
