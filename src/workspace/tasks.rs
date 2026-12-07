@@ -3,11 +3,15 @@
 //! done. Ported from T3 Code's delegated tasks.
 use super::threads::{ThreadWait, status};
 use super::*;
-use crate::model::{Block, TurnOutcome};
+use crate::model::{Block, Sender, TurnOutcome};
 use crate::task::{Delivery, TaskStatus};
 use crate::thread_tool::{Delegate, NEXT, NewThread};
 use crate::worktree_tool::{Answer, BrowserReply};
 use serde_json::{Value, json};
+
+/// How much of the children's results a wake carries inline; past this, a
+/// result is pointed to instead.
+const WAKE_INLINE_BYTES: usize = 16 * 1024;
 
 impl Workspace {
     pub(super) fn delegate(&mut self, caller: (usize, usize), d: Delegate, answer: Answer, cx: &mut Context<Self>) {
@@ -93,6 +97,82 @@ impl Workspace {
         let below: Vec<usize> = (0..self.tasks.len()).filter(|&i| self.tasks[i].parent == child && !self.tasks[i].status.ended()).collect();
         for i in below {
             self.cancel_task(i);
+        }
+    }
+
+    /// Send the thread saved as row `parent` the results its children owe it,
+    /// as one message from Chat: at once when it's idle, steered in when its
+    /// agent can be steered, else after its turn (`on_turn_end` calls again),
+    /// so results that come in meanwhile arrive together.
+    pub(super) fn deliver_owed(&mut self, parent: i64, cx: &mut Context<Self>) {
+        let owed: Vec<usize> = (0..self.tasks.len())
+            .filter(|&k| self.tasks[k].parent == parent && self.tasks[k].status.ended() && self.tasks[k].delivery == Delivery::Owed)
+            .collect();
+        let Some((p, i)) = self.thread_by_row_anywhere(parent).filter(|_| !owed.is_empty()) else { return };
+        // A thread put away has its turns read back first, so the message goes after them.
+        if self.projects[p].threads[i].unloaded {
+            if let Some(store) = &self.store {
+                store.load_blocks(&mut self.projects[p].threads[i]);
+            }
+            if self.projects[p].threads[i].unloaded {
+                return;
+            }
+        }
+        let t = &self.projects[p].threads[i];
+        let busy = t.state.busy();
+        if busy && !(t.ready && t.supports_steering) {
+            return;
+        }
+        let mut used = 0;
+        let mut parts = Vec::new();
+        for &k in &owed {
+            let task = &self.tasks[k];
+            let title = self.thread_by_row_anywhere(task.child).map_or_else(|| task.prompt.clone(), |(p, i)| self.projects[p].threads[i].title.to_string());
+            let head = format!("Delegated task {} ({title}) in child thread {} [{}]", task.id, task.child, task.status.as_str());
+            let inline = format!("{head}:\n{}", task.result.as_deref().unwrap_or("(no reply)"));
+            let part = if used + inline.len() <= WAKE_INLINE_BYTES { inline } else { format!("{head}. Use task_status with taskId {} to read the result.", task.id) };
+            used += part.len();
+            parts.push(part);
+        }
+        for k in owed {
+            self.tasks[k].delivery = Delivery::Delivered;
+        }
+        let message = parts.join("\n\n");
+        self.deliver_with(p, i, Sender::Chat, message.clone(), message, busy, cx);
+    }
+
+    /// The person stopped the thread saved as row `parent`: its hand-offs stop too.
+    pub(super) fn stop_children(&mut self, parent: i64) {
+        let running: Vec<usize> = (0..self.tasks.len()).filter(|&k| self.tasks[k].parent == parent && !self.tasks[k].status.ended()).collect();
+        for k in running {
+            self.cancel_task(k);
+        }
+    }
+
+    /// On opening: tasks whose child was cut off by quitting are stopped, with
+    /// what the child had said, and every result still owed is sent.
+    pub(super) fn recover_tasks(&mut self, cx: &mut Context<Self>) {
+        for k in 0..self.tasks.len() {
+            if self.tasks[k].status.ended() {
+                continue;
+            }
+            let said = self.thread_by_row_anywhere(self.tasks[k].child).and_then(|(p, i)| {
+                let t = &mut self.projects[p].threads[i];
+                if let Some(store) = &self.store {
+                    store.load_blocks(t);
+                }
+                t.blocks.iter().rev().find_map(|b| if let Block::Text(s) = b { Some(s.trim().to_owned()) } else { None })
+            });
+            let task = &mut self.tasks[k];
+            task.status = TaskStatus::Stopped;
+            task.result = task.result.take().or(said);
+            task.ended_at = Some(crate::model::now_ms());
+        }
+        let mut parents: Vec<i64> = self.tasks.iter().filter(|t| t.delivery == Delivery::Owed).map(|t| t.parent).collect();
+        parents.sort_unstable();
+        parents.dedup();
+        for parent in parents {
+            self.deliver_owed(parent, cx);
         }
     }
 

@@ -831,6 +831,7 @@ impl Workspace {
         );
         // Before any agent starts, so each one is offered the worktree tool.
         workspace.listen_for_worktrees(cx);
+        workspace.recover_tasks(cx);
         workspace.watch_prototypes(cx);
         workspace.watch_thread_servers(cx);
         // Reopen where things were left: the thread that was on show, or the
@@ -1682,6 +1683,9 @@ impl Workspace {
     fn stop(&mut self, cx: &mut Context<Self>) {
         if let Some(thread) = self.current_thread() {
             thread.send(Command::Cancel);
+        }
+        if let Some(row) = self.current_thread().and_then(|t| t.stored) {
+            self.stop_children(row);
         }
         cx.notify();
     }

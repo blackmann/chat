@@ -3497,3 +3497,240 @@ fn wait_mode_returns_the_result_or_falls_back_to_waking(cx: &mut TestAppContext)
     assert_eq!(task_of(&mut d, late["taskId"].as_i64().unwrap()).delivery, Delivery::Owed, "a timed-out wait leaves the wake owed");
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }
+
+// ── Waking the parent ───────────────────────────────────────────────────────
+
+/// What Chat itself sent the thread saved as row `row`.
+fn from_chat(d: &mut Driver, row: i64) -> Vec<String> {
+    by_row(d, row, |t| {
+        t.blocks
+            .iter()
+            .filter_map(|b| match b {
+                crate::model::Block::User(m) if m.from == crate::model::Sender::Chat => Some(m.text.to_string()),
+                _ => None,
+            })
+            .collect()
+    })
+}
+
+/// Set the thread with in-memory id `id` idle, as when its turn has ended.
+fn idle(d: &mut Driver, id: usize) {
+    d.act(|s, _| s.projects.iter_mut().flat_map(|p| &mut p.threads).find(|t| t.id == id).unwrap().state = crate::model::ThreadState::Done);
+}
+
+fn wait_task(d: &mut Driver, task: i64, secs: u64) {
+    let start = Instant::now();
+    while !task_of(d, task).status.ended() {
+        assert!(start.elapsed().as_secs() < secs, "the task never ended");
+        d.settle();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// A task of `parent`'s that has already ended, as if its child had finished.
+fn ended_task(d: &mut Driver, parent: i64, title: &str, status: crate::task::TaskStatus, result: &str) -> (i64, i64) {
+    let child = add_thread(d, title, vec![crate::model::Block::User(crate::model::Message::now(title.to_owned()))]);
+    let child_row = row_of(d, child);
+    let mut id = 0;
+    d.act(|s, _| {
+        let t = s.projects.iter_mut().flat_map(|p| &mut p.threads).find(|t| t.id == child).unwrap();
+        (t.parent, t.root, t.hidden) = (Some(parent), Some(parent), true);
+        id = s.tasks.iter().map(|t| t.id).max().unwrap_or(0) + 1;
+        s.tasks.push(crate::task::Task {
+            id, parent, child: child_row, prompt: title.into(), role: Default::default(), status, result: Some(result.into()),
+            delivery: crate::task::Delivery::Owed, created_at: 0, ended_at: Some(1),
+        });
+    });
+    (id, child_row)
+}
+
+#[gpui::test]
+fn a_finished_child_wakes_an_idle_parent(cx: &mut TestAppContext) {
+    use crate::task::Delivery;
+    use crate::thread_tool::ThreadCall;
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let (alpha, alpha_row) = caller(&mut d, "Alpha", Vec::new());
+    let (_, out) = call_threads(&mut d, alpha, ThreadCall::Delegate(crate::thread_tool::Delegate { title: Some("review parser".into()), ..delegate("explain the parser") }), 5);
+    let (task, child) = (out["taskId"].as_i64().unwrap(), out["childThreadId"].as_i64().unwrap());
+    idle(&mut d, alpha);
+    wait_task(&mut d, task, 30);
+    d.settle();
+    let reply = by_row(&mut d, child, |t| t.blocks.iter().rev().find_map(|b| if let crate::model::Block::Text(s) = b { Some(s.trim().to_owned()) } else { None }).unwrap());
+    assert_eq!(from_chat(&mut d, alpha_row), [format!("Delegated task {task} (review parser) in child thread {child} [completed]:\n{reply}")]);
+    assert_eq!(task_of(&mut d, task).delivery, Delivery::Delivered);
+    assert!(by_row(&mut d, alpha_row, |t| t.state.busy()), "the parent's agent takes it up");
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
+#[gpui::test]
+fn a_busy_parent_gets_the_result_after_its_turn(cx: &mut TestAppContext) {
+    use crate::task::Delivery;
+    use crate::thread_tool::ThreadCall;
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let (alpha, alpha_row) = caller(&mut d, "Alpha", Vec::new());
+    let (_, out) = call_threads(&mut d, alpha, ThreadCall::Delegate(delegate("explain the parser")), 5);
+    let task = out["taskId"].as_i64().unwrap();
+    wait_task(&mut d, task, 30);
+    d.settle();
+    assert!(from_chat(&mut d, alpha_row).is_empty(), "nothing lands mid-turn on an agent that can't be steered");
+    assert_eq!(task_of(&mut d, task).delivery, Delivery::Owed);
+    idle(&mut d, alpha);
+    d.act(|s, cx| s.on_turn_end(alpha, cx));
+    assert_eq!(from_chat(&mut d, alpha_row).len(), 1);
+    assert_eq!(task_of(&mut d, task).delivery, Delivery::Delivered);
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
+#[gpui::test]
+fn children_finishing_together_arrive_as_one_message(cx: &mut TestAppContext) {
+    use crate::task::TaskStatus;
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let (alpha, alpha_row) = caller(&mut d, "Alpha", Vec::new());
+    let (one, one_child) = ended_task(&mut d, alpha_row, "Docs", TaskStatus::Completed, "wrote the docs");
+    let (two, two_child) = ended_task(&mut d, alpha_row, "Tests", TaskStatus::Completed, "added two tests");
+    idle(&mut d, alpha);
+    d.act(|s, cx| s.on_turn_end(alpha, cx));
+    assert_eq!(
+        from_chat(&mut d, alpha_row),
+        [format!("Delegated task {one} (Docs) in child thread {one_child} [completed]:\nwrote the docs\n\nDelegated task {two} (Tests) in child thread {two_child} [completed]:\nadded two tests")]
+    );
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
+#[gpui::test]
+fn results_over_16kb_point_to_task_status(cx: &mut TestAppContext) {
+    use crate::task::TaskStatus;
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let (alpha, alpha_row) = caller(&mut d, "Alpha", Vec::new());
+    let (one, _) = ended_task(&mut d, alpha_row, "Small", TaskStatus::Completed, "short");
+    let (two, two_child) = ended_task(&mut d, alpha_row, "Big", TaskStatus::Completed, &"x".repeat(17_000));
+    idle(&mut d, alpha);
+    d.act(|s, cx| s.on_turn_end(alpha, cx));
+    let sent = from_chat(&mut d, alpha_row);
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].contains(&format!("Delegated task {one} (Small)")) && sent[0].contains("short"));
+    assert!(sent[0].ends_with(&format!("Delegated task {two} (Big) in child thread {two_child} [completed]. Use task_status with taskId {two} to read the result.")), "{}", &sent[0][..200.min(sent[0].len())]);
+    assert!(sent[0].len() < 16 * 1024);
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
+#[gpui::test]
+fn a_failed_or_stopped_child_says_so(cx: &mut TestAppContext) {
+    use crate::thread_tool::ThreadCall;
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let (alpha, alpha_row) = caller(&mut d, "Alpha", Vec::new());
+    let (_, out) = call_threads(&mut d, alpha, ThreadCall::Delegate(delegate("sign in first")), 5);
+    let (failed, failed_child) = (out["taskId"].as_i64().unwrap(), out["childThreadId"].as_i64().unwrap());
+    let (_, out) = call_threads(&mut d, alpha, ThreadCall::Delegate(delegate("review parser")), 5);
+    let (stopped, stopped_child) = (out["taskId"].as_i64().unwrap(), out["childThreadId"].as_i64().unwrap());
+    wait_task(&mut d, failed, 30);
+    wait_row(&mut d, stopped_child, 30, |t| t.state == crate::model::ThreadState::Waiting);
+    d.act(|s, _| s.projects.iter_mut().flat_map(|p| &mut p.threads).find(|t| t.stored == Some(stopped_child)).unwrap().send(crate::agent::Command::Cancel));
+    wait_task(&mut d, stopped, 30);
+    idle(&mut d, alpha);
+    d.act(|s, cx| s.on_turn_end(alpha, cx));
+    let sent = from_chat(&mut d, alpha_row).join("\n");
+    assert!(sent.contains(&format!("in child thread {failed_child} [failed]:\n")), "{sent}");
+    assert!(sent.contains("isn't signed in"), "the reason: {sent}");
+    assert!(sent.contains(&format!("in child thread {stopped_child} [stopped]")), "{sent}");
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
+#[gpui::test]
+fn an_unloaded_parent_is_woken(cx: &mut TestAppContext) {
+    use crate::model::{Block, Message};
+    use crate::task::TaskStatus;
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let (alpha, alpha_row) = caller(&mut d, "Alpha", vec![Block::User(Message::now("plan it")), Block::Text("planned".into())]);
+    idle(&mut d, alpha);
+    d.act(|s, _| s.save_now());
+    // Put away, as a thread not looked at for a while is.
+    d.act(|s, _| {
+        let t = s.projects.iter_mut().flat_map(|p| &mut p.threads).find(|t| t.id == alpha).unwrap();
+        t.blocks.clear();
+        t.unloaded = true;
+    });
+    ended_task(&mut d, alpha_row, "Docs", TaskStatus::Completed, "wrote the docs");
+    d.act(|s, cx| s.deliver_owed(alpha_row, cx));
+    let blocks = by_row(&mut d, alpha_row, |t| t.blocks.iter().filter(|b| matches!(b, Block::User(_) | Block::Text(_))).count());
+    assert!(blocks >= 3, "its earlier turns are back, with the result after them ({blocks})");
+    assert_eq!(from_chat(&mut d, alpha_row).len(), 1);
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
+#[gpui::test]
+fn owed_results_survive_a_restart(cx: &mut TestAppContext) {
+    use crate::model::{Block, Message};
+    use crate::task::{Delivery, TaskStatus};
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let (alpha_row, running, done);
+    {
+        let mut d = boot(cx, &config);
+        d.settle();
+        let (alpha, row) = caller(&mut d, "Alpha", vec![Block::User(Message::now("plan it"))]);
+        alpha_row = row;
+        idle(&mut d, alpha);
+        (done, _) = ended_task(&mut d, row, "Docs", TaskStatus::Completed, "wrote the docs");
+        let (cut, cut_child) = ended_task(&mut d, row, "Tests", TaskStatus::Running, "");
+        running = cut;
+        d.act(|s, _| {
+            let k = s.tasks.iter_mut().find(|k| k.id == cut).unwrap();
+            (k.result, k.ended_at) = (None, None);
+            s.projects.iter_mut().flat_map(|p| &mut p.threads).find(|t| t.stored == Some(cut_child)).unwrap().blocks.push(Block::Text("half way".into()));
+            s.save_now();
+        });
+    }
+    let mut d = boot(cx, &config);
+    d.settle();
+    let k = task_of(&mut d, running);
+    assert_eq!((k.status, k.result.as_deref()), (TaskStatus::Stopped, Some("half way")), "cut off by quitting");
+    let sent = from_chat(&mut d, alpha_row);
+    assert_eq!(sent.len(), 1, "woken once, with both: {sent:?}");
+    assert!(sent[0].contains("wrote the docs") && sent[0].contains("[stopped]"), "{}", sent[0]);
+    assert_eq!((task_of(&mut d, done).delivery, task_of(&mut d, running).delivery), (Delivery::Delivered, Delivery::Delivered));
+    d.act(|s, _| s.save_now());
+    let saved = crate::store::Store::open().unwrap().load_tasks();
+    assert!(saved.iter().all(|t| t.delivery == Delivery::Delivered), "not owed again next time: {saved:?}");
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
+#[gpui::test]
+fn stopping_the_parent_stops_its_children(cx: &mut TestAppContext) {
+    use crate::task::TaskStatus;
+    use crate::thread_tool::ThreadCall;
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let (alpha, _) = caller(&mut d, "Alpha", Vec::new());
+    let (_, out) = call_threads(&mut d, alpha, ThreadCall::Delegate(delegate("review parser")), 5);
+    let (task, child) = (out["taskId"].as_i64().unwrap(), out["childThreadId"].as_i64().unwrap());
+    wait_row(&mut d, child, 30, |t| t.ready && t.state.busy());
+    d.act(|s, cx| {
+        let at = s.projects[s.project].threads.iter().position(|t| t.id == alpha).unwrap();
+        s.select_thread(at, cx);
+        s.stop(cx);
+    });
+    assert_eq!(task_of(&mut d, task).status, TaskStatus::Cancelled);
+    wait_row(&mut d, child, 30, |t| !t.state.busy());
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}

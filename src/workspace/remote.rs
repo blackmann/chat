@@ -568,6 +568,9 @@ impl Workspace {
             Request::Stop { thread } => {
                 if let Some((p, i)) = self.locate(thread) {
                     self.projects[p].threads[i].send(Command::Cancel);
+                    if let Some(row) = self.projects[p].threads[i].stored {
+                        self.stop_children(row);
+                    }
                 }
             }
             Request::Answer { thread, permission, answer } => {

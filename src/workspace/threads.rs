@@ -178,7 +178,7 @@ impl Workspace {
         self.deliver_with(project, at, from, message.clone(), message, steer, cx)
     }
     /// `deliver`, with the agent sent `prompt` where the person sees `shown`.
-    fn deliver_with(&mut self, project: usize, at: usize, from: Sender, shown: String, prompt: String, steer: bool, cx: &mut Context<Self>) -> &'static str {
+    pub(super) fn deliver_with(&mut self, project: usize, at: usize, from: Sender, shown: String, prompt: String, steer: bool, cx: &mut Context<Self>) -> &'static str {
         if self.projects[project].threads[at].session.is_none() {
             self.connect(project, at, cx);
         }
@@ -406,12 +406,18 @@ impl Workspace {
         .detach();
     }
 
-    /// A thread's turn ended: end the task it was doing, and answer the waits on it.
-    pub(super) fn on_turn_end(&mut self, id: usize, _cx: &mut Context<Self>) {
+    /// A thread's turn ended: end the task it was doing, answer the waits on
+    /// it, then send what's owed: its result to its parent (unless a wait just
+    /// took it), and its own children's results to it.
+    pub(super) fn on_turn_end(&mut self, id: usize, cx: &mut Context<Self>) {
         let Some(at) = self.thread_at(id) else { return };
         let Some(row) = self.projects[at.0].threads[at.1].stored else { return };
         self.end_task(at);
         self.answer_waits(at.0, row, |_| true);
+        if let Some(parent) = self.projects[at.0].threads[at.1].parent {
+            self.deliver_owed(parent, cx);
+        }
+        self.deliver_owed(row, cx);
     }
     /// A thread stopped to ask the person: a hand-off waiting on it hears so.
     pub(super) fn on_needs_person(&mut self, id: usize) {
