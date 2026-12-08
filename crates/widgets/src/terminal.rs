@@ -48,6 +48,20 @@ pub fn init_terminal_keys(cx: &mut App) {
         KeyBinding::new("shift-enter", TerminalFindPrevious, Some("TerminalFind > Input")),
         KeyBinding::new("escape", CloseTerminalFind, Some("TerminalFind > Input")),
     ]);
+    // Off the Mac the app's shortcuts are on Ctrl, which the shell needs too
+    // (Ctrl C, L, R, W…). In a terminal, Ctrl and a letter goes to the shell;
+    // finding is on Ctrl Shift F and F3, as Windows Terminal has it.
+    #[cfg(not(target_os = "macos"))]
+    {
+        let mut keys = vec![
+            KeyBinding::new("ctrl-shift-f", FindInTerminal, Some("Terminal")),
+            KeyBinding::new("ctrl-shift-f", FindInTerminal, Some("TerminalFind > Input")),
+            KeyBinding::new("f3", TerminalFindNext, Some("TerminalFind > Input")),
+            KeyBinding::new("shift-f3", TerminalFindPrevious, Some("TerminalFind > Input")),
+        ];
+        keys.extend(('a'..='z').map(|c| KeyBinding::new(&format!("ctrl-{c}"), NoAction {}, Some("Terminal"))));
+        cx.bind_keys(keys);
+    }
 }
 
 /// The find bar over a terminal: what it holds, and where that's found in
@@ -161,9 +175,8 @@ impl TerminalView {
             &size,
             listener.clone(),
         )));
-        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
         let options = tty::Options {
-            shell: Some(tty::Shell::new(shell, vec!["-l".into()])),
+            shell: Some(default_shell()),
             working_directory: Some(cwd),
             drain_on_exit: true,
             env: [
@@ -336,7 +349,11 @@ impl TerminalView {
     }
     fn key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let key = &event.keystroke;
-        if key.modifiers.platform {
+        // Copy and paste: ⌘ C and V on the Mac; elsewhere Ctrl Shift C and V,
+        // since Ctrl C belongs to the shell.
+        let clipboard_key = key.modifiers.platform
+            || (cfg!(not(target_os = "macos")) && key.modifiers.control && key.modifiers.shift && matches!(key.key.as_str(), "c" | "v"));
+        if clipboard_key {
             match key.key.as_str() {
                 "c" => {
                     if let Some(text) = self.term.lock().selection_to_string() {
@@ -363,6 +380,21 @@ impl TerminalView {
             self.input(bytes, cx);
             cx.stop_propagation();
         }
+    }
+}
+/// The shell a new terminal runs: the login shell on Unix, and on Windows
+/// PowerShell 7 when it's installed, else the PowerShell that ships with it.
+fn default_shell() -> tty::Shell {
+    #[cfg(windows)]
+    {
+        let found = |name: &str| std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|d| d.join(name).is_file()));
+        let shell = if found("pwsh.exe") { "pwsh.exe" } else { "powershell.exe" };
+        tty::Shell::new(shell.into(), vec!["-NoLogo".into()])
+    }
+    #[cfg(not(windows))]
+    {
+        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
+        tty::Shell::new(shell, vec!["-l".into()])
     }
 }
 fn paste(text: &str, bracketed: bool) -> String {
@@ -683,11 +715,11 @@ impl TerminalView {
                         .child(count),
                 )
                 .child(
-                    icon_button("terminal-find-previous", IconName::ChevronUp, "Previous match · ⇧ ↵")
+                    icon_button("terminal-find-previous", IconName::ChevronUp, chat_core::text!("Previous match · {}", keys("shift-enter")))
                         .on_click(cx.listener(|s, _, _, cx| s.find_step(false, cx))),
                 )
                 .child(
-                    icon_button("terminal-find-next", IconName::ChevronDown, "Next match · ↵")
+                    icon_button("terminal-find-next", IconName::ChevronDown, chat_core::text!("Next match · {}", keys("enter")))
                         .on_click(cx.listener(|s, _, _, cx| s.find_step(true, cx))),
                 )
                 .child(
@@ -909,7 +941,7 @@ impl Render for TerminalView {
                             s.focus.focus(window);
                             let point = s.cell(e.position);
                             // ⌘-click opens a link rather than starting a selection.
-                            if e.modifiers.platform {
+                            if e.modifiers.secondary() {
                                 if let Some((_, url)) = s.link_at(point) {
                                     cx.open_url(&url);
                                     return;
@@ -930,11 +962,11 @@ impl Render for TerminalView {
                         }),
                     )
                     .on_modifiers_changed(cx.listener(|s, e: &ModifiersChangedEvent, _, cx| {
-                        s.hover_link(e.modifiers.platform, cx)
+                        s.hover_link(e.modifiers.secondary(), cx)
                     }))
                     .on_mouse_move(cx.listener(|s, e: &MouseMoveEvent, _, cx| {
                         s.pointer = Some(e.position);
-                        s.hover_link(e.modifiers.platform && e.pressed_button.is_none(), cx);
+                        s.hover_link(e.modifiers.secondary() && e.pressed_button.is_none(), cx);
                     }))
                     .on_hover(cx.listener(|s, hovered: &bool, _, cx| {
                         if !hovered {

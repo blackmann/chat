@@ -715,7 +715,7 @@ impl Workspace {
                 Editor,
                 "Editing",
                 "Save edits",
-                "When a file you're editing is written to disk. ⌘ S saves at any time.",
+                chat_core::text!("When a file you're editing is written to disk. {} saves at any time.", keys("secondary-s")),
                 self.save_mode_picker(cx).into_any_element(),
             ),
         ];

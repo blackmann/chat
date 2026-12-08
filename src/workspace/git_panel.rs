@@ -899,7 +899,7 @@ impl Workspace {
         let staged = section == Section::Staged;
         let armed = self.discard_armed == Some(staged);
         let tip = match (armed, staged) {
-            (true, _) => "Click again to discard. Files Git never kept go to the Trash",
+            (true, _) => chat_core::text!("Click again to discard. Files Git never kept go to the {TRASH}"),
             (false, false) => "Discard all unstaged changes",
             (false, true) => "Discard all changes to these files, staged and unstaged",
         };
@@ -933,16 +933,16 @@ impl Workspace {
             return;
         }
         let message = match trashed.as_slice() {
-            [one] => format!("Move “{}” to the Trash?", one.path.file_name().map_or_else(|| one.path.to_string_lossy(), |n| n.to_string_lossy())),
-            many => format!("Move {} files to the Trash?", many.len()),
+            [one] => format!("Move “{}” to the {}?", one.path.file_name().map_or_else(|| one.path.to_string_lossy(), |n| n.to_string_lossy()), chat_core::platform::TRASH),
+            many => format!("Move {} files to the {}?", many.len(), chat_core::platform::TRASH),
         };
         let others = entries.len() - trashed.len();
         let detail = match (trashed.len(), others) {
-            (1, 0) => "Git has no copy of this file. You can get it back from the Trash.".to_string(),
-            (_, 0) => "Git has no copy of these files. You can get them back from the Trash.".to_string(),
-            (_, n) => format!("Git has no copy of them. You can get them back from the Trash. Changes to {n} other file{} are discarded too.", if n == 1 { "" } else { "s" }),
+            (1, 0) => format!("Git has no copy of this file. You can get it back from the {}.", chat_core::platform::TRASH),
+            (_, 0) => format!("Git has no copy of these files. You can get them back from the {}.", chat_core::platform::TRASH),
+            (_, n) => format!("Git has no copy of them. You can get them back from the {}. Changes to {n} other file{} are discarded too.", chat_core::platform::TRASH, if n == 1 { "" } else { "s" }),
         };
-        let answer = window.prompt(PromptLevel::Warning, &message, Some(&detail), &["Move to Trash", "Cancel"], cx);
+        let answer = window.prompt(PromptLevel::Warning, &message, Some(&detail), &[chat_core::text!("Move to {TRASH}"), "Cancel"], cx);
         cx.spawn(async move |this, cx| {
             if answer.await == Ok(0) {
                 let _ = this.update(cx, |s, cx| s.git_operation(Operation::Discard { entries, staged }, cx));

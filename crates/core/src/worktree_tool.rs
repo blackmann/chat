@@ -3,12 +3,12 @@
 //! the thread is called (`set_title`); and tools to use the browser tab beside
 //! the chat (`browser_*`). The agent starts this binary again as a stdio MCP
 //! server (`chat --worktree-tool …`); a call is checked and passed to the
-//! running app over a Unix socket. Reports are answered at once; browser calls
+//! running app over a local socket (see [`crate::local_socket`]). Reports are answered at once; browser calls
 //! wait for the app to answer.
 use serde_json::{Value, json};
+use crate::local_socket::{self, Stream};
 use std::{
     io::{BufRead, BufReader, Write},
-    os::unix::net::{UnixListener, UnixStream},
     path::{Path, PathBuf},
     process::Command,
     sync::OnceLock,
@@ -92,8 +92,7 @@ pub fn socket() -> Option<&'static Path> {
 /// and nothing else.
 pub fn listen(send: impl Fn(Message, Option<Answer>) + Send + Sync + 'static) -> std::io::Result<()> {
     let path = std::env::temp_dir().join(format!("chat-{}.sock", std::process::id()));
-    let _ = std::fs::remove_file(&path);
-    let listener = UnixListener::bind(&path)?;
+    let listener = local_socket::bind(&path)?;
     let _ = SOCKET.set(path);
     let send = std::sync::Arc::new(send);
     std::thread::Builder::new().name("worktree-tool".into()).spawn(move || {
@@ -106,7 +105,7 @@ pub fn listen(send: impl Fn(Message, Option<Answer>) + Send + Sync + 'static) ->
     Ok(())
 }
 
-fn answer(stream: &UnixStream, send: &dyn Fn(Message, Option<Answer>)) {
+fn answer(stream: &Stream, send: &dyn Fn(Message, Option<Answer>)) {
     let mut line = String::new();
     if BufReader::new(stream).read_line(&mut line).is_err() {
         return;
@@ -182,7 +181,7 @@ fn resolve(folders: &[PathBuf], folder: Option<&str>, worktree: &str) -> Result<
 
 /// Send one message and read the app's one-line answer.
 fn exchange(socket: &Path, message: &Message) -> Result<String, String> {
-    let mut stream = UnixStream::connect(socket).map_err(|e| format!("The app isn't listening: {e}"))?;
+    let mut stream = local_socket::connect(socket).map_err(|e| format!("The app isn't listening: {e}"))?;
     let mut line = serde_json::to_string(message).map_err(|e| e.to_string())?;
     line.push('\n');
     stream.write_all(line.as_bytes()).map_err(|e| e.to_string())?;
@@ -522,8 +521,7 @@ mod tests {
     #[test]
     fn browser_calls_wait_for_the_app() {
         let socket = std::env::temp_dir().join(format!("chat-bt-{}.sock", std::process::id()));
-        let _ = std::fs::remove_file(&socket);
-        let listener = UnixListener::bind(&socket).unwrap();
+        let listener = local_socket::bind(&socket).unwrap();
         // A stand-in app: answers a browser call with a picture, a report with ok.
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten().take(2) {

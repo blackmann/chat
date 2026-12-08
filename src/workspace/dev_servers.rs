@@ -154,6 +154,9 @@ pub(super) fn by_thread(prefix: &str) -> BTreeMap<String, Vec<DevServer>> {
 
 /// Ask a server to stop.
 pub(super) fn stop(server: &DevServer) {
+    #[cfg(windows)]
+    let _ = Command::new("taskkill").args(["/T", "/PID", &server.pid.to_string()]).status();
+    #[cfg(not(windows))]
     let _ = Command::new("kill").args(["-TERM", &server.pid.to_string()]).status();
 }
 

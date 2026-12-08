@@ -1,3 +1,6 @@
+// Release builds on Windows are GUI apps: no terminal window opens beside Chat.
+// Debug builds keep the console for logs.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 // The non-UI half lives in crates/core; re-exported here so `crate::agent`
 // and friends keep resolving across the app.
 use chat_core::{
@@ -13,22 +16,22 @@ use workspace::*;
 /// The app's keys, shared with the tests that drive it.
 pub fn key_bindings() -> Vec<KeyBinding> {
     vec![
-        KeyBinding::new("cmd-b", ToggleThreads, None),
-        KeyBinding::new("cmd-alt-b", ToggleSide, None),
-        KeyBinding::new("cmd-n", NewThread, None),
-        KeyBinding::new("cmd-o", AddProject, None),
-        KeyBinding::new("cmd-w", CloseTab, None),
-        KeyBinding::new("cmd-s", Save, None),
-        KeyBinding::new("cmd-shift-]", NextTab, None),
-        KeyBinding::new("cmd-shift-[", PreviousTab, None),
+        KeyBinding::new("secondary-b", ToggleThreads, None),
+        KeyBinding::new("secondary-alt-b", ToggleSide, None),
+        KeyBinding::new("secondary-n", NewThread, None),
+        KeyBinding::new("secondary-o", AddProject, None),
+        KeyBinding::new("secondary-w", CloseTab, None),
+        KeyBinding::new("secondary-s", Save, None),
+        KeyBinding::new("secondary-shift-]", NextTab, None),
+        KeyBinding::new("secondary-shift-[", PreviousTab, None),
         KeyBinding::new("ctrl-tab", NextTab, None),
         KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
-        KeyBinding::new("cmd-1", ShowContext, None),
-        KeyBinding::new("cmd-2", ShowChanges, None),
-        KeyBinding::new("cmd-3", ShowFiles, None),
+        KeyBinding::new("secondary-1", ShowContext, None),
+        KeyBinding::new("secondary-2", ShowChanges, None),
+        KeyBinding::new("secondary-3", ShowFiles, None),
         KeyBinding::new("ctrl-`", OpenTerminal, None),
-        KeyBinding::new("cmd-shift-t", OpenTerminal, None),
-        KeyBinding::new("cmd-shift-b", OpenBrowser, None),
+        KeyBinding::new("secondary-shift-t", OpenTerminal, None),
+        KeyBinding::new("secondary-shift-b", OpenBrowser, None),
         KeyBinding::new("enter", Submit, Some("Composer > Input")),
         KeyBinding::new(
             "shift-enter",
@@ -42,33 +45,36 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("enter", AskPick, Some("Ask")),
         KeyBinding::new("tab", AskNext, Some("Ask")),
         KeyBinding::new("shift-tab", AskPrevious, Some("Ask")),
-        KeyBinding::new("cmd-enter", AskSubmit, Some("Ask")),
+        KeyBinding::new("secondary-enter", AskSubmit, Some("Ask")),
         KeyBinding::new("escape", AskSkip, Some("Ask")),
-        KeyBinding::new("cmd-,", OpenPreferences, None),
-        KeyBinding::new("cmd-l", AddToChat, None),
+        KeyBinding::new("secondary-,", OpenPreferences, None),
+        KeyBinding::new("secondary-l", AddToChat, None),
         KeyBinding::new("f12", GoToDefinition, None),
         KeyBinding::new("shift-f12", FindReferences, None),
         KeyBinding::new("ctrl--", GoBack, None),
         KeyBinding::new("ctrl-shift--", GoForward, None),
-        KeyBinding::new("cmd-q", Quit, None),
+        KeyBinding::new("secondary-q", Quit, None),
         // Find in the thread, or in the file showing: over the composer too,
         // where the input would take ⌘ F.
-        KeyBinding::new("cmd-f", Find, None),
-        KeyBinding::new("cmd-f", Find, Some("Composer > Input")),
-        KeyBinding::new("cmd-f", Find, Some("ThreadFind > Input")),
+        KeyBinding::new("secondary-f", Find, None),
+        KeyBinding::new("secondary-f", Find, Some("Composer > Input")),
+        KeyBinding::new("secondary-f", Find, Some("ThreadFind > Input")),
         KeyBinding::new("enter", FindNext, Some("ThreadFind > Input")),
         KeyBinding::new("shift-enter", FindPrevious, Some("ThreadFind > Input")),
-        KeyBinding::new("cmd-g", FindNext, None),
-        KeyBinding::new("cmd-shift-g", FindPrevious, None),
+        KeyBinding::new("secondary-g", FindNext, None),
+        KeyBinding::new("secondary-shift-g", FindPrevious, None),
         KeyBinding::new("escape", CloseFind, Some("ThreadFind > Input")),
         // Find a file by name, on the Files page.
-        KeyBinding::new("cmd-shift-o", FindInFiles, None),
+        KeyBinding::new("secondary-shift-o", FindInFiles, None),
         KeyBinding::new("enter", OpenFound, Some("FileFind > Input")),
         KeyBinding::new("up", FoundUp, Some("FileFind > Input")),
         KeyBinding::new("down", FoundDown, Some("FileFind > Input")),
         KeyBinding::new("escape", CloseFileFind, Some("FileFind > Input")),
         // The ⌘ K panel: tabs, threads, projects and commands in one list.
-        KeyBinding::new("cmd-k", OpenLauncher, None),
+        KeyBinding::new("secondary-k", OpenLauncher, None),
+        // Off the Mac a terminal sends Ctrl K to the shell; Ctrl Shift K still opens it.
+        #[cfg(not(target_os = "macos"))]
+        KeyBinding::new("ctrl-shift-k", OpenLauncher, Some("Terminal")),
         KeyBinding::new("enter", LauncherPick, Some("Launcher > Input")),
         KeyBinding::new("up", LauncherUp, Some("Launcher > Input")),
         KeyBinding::new("down", LauncherDown, Some("Launcher > Input")),
@@ -76,11 +82,52 @@ pub fn key_bindings() -> Vec<KeyBinding> {
     ]
 }
 
+/// Keep what a panic says in `crash.log` beside the settings, then panic as
+/// usual. A release build on Windows has no console to print it to, and a
+/// panic where it can't unwind (in a window procedure) aborts the app, so
+/// without this a crash leaves nothing to go on.
+fn log_panics() {
+    let Some(path) = settings::dir().map(|d| d.join("crash.log")) else { return };
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        use std::io::Write;
+        // The last crash or so is what's wanted: start over once it's big.
+        if std::fs::metadata(&path).is_ok_and(|m| m.len() > 512 * 1024) {
+            let _ = std::fs::remove_file(&path);
+        }
+        if let Ok(mut log) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+            let thread = std::thread::current();
+            let _ = writeln!(
+                log,
+                "{} Chat {} panicked on thread {}: {info}\n{}\n",
+                chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
+                env!("CARGO_PKG_VERSION"),
+                thread.name().unwrap_or("unnamed"),
+                std::backtrace::Backtrace::force_capture()
+            );
+        }
+        default(info);
+    }));
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some(worktree_tool::FLAG) {
         worktree_tool::serve(&args[1..]);
         return;
+    }
+    // Windows: no console window of its own, so give the programs it starts a hidden one.
+    chat_core::console::hide();
+    log_panics();
+    // Windows: GPUI draws through DirectComposition by default, on a layer
+    // above the window's child windows, which hides the browser tab's
+    // WebView2 (a child window) behind it. Drawn to the window itself, child
+    // windows show over it as usual. Chat's window is opaque, so nothing
+    // else changes. Read as the platform starts, before any other thread.
+    #[cfg(windows)]
+    if std::env::var_os("GPUI_DISABLE_DIRECT_COMPOSITION").is_none() {
+        // SAFETY: nothing else runs yet to read the environment meanwhile.
+        unsafe { std::env::set_var("GPUI_DISABLE_DIRECT_COMPOSITION", "1") };
     }
     // The login shell's PATH takes a moment; find it before anything needs it.
     chat_core::agent::warm_shell_path();
@@ -218,8 +265,15 @@ fn file_path(url: &str) -> Option<std::path::PathBuf> {
             i += 1;
         }
     }
-    use std::os::unix::ffi::OsStringExt;
-    Some(std::ffi::OsString::from_vec(out).into())
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        Some(std::ffi::OsString::from_vec(out).into())
+    }
+    #[cfg(not(unix))]
+    {
+        Some(chat_core::paths::from_url_path(&String::from_utf8_lossy(&out)))
+    }
 }
 
 #[cfg(test)]

@@ -2,16 +2,20 @@
 //! language servers. Its own crate so editing the interface doesn't recompile it.
 pub mod agent;
 pub mod canvas;
+pub mod console;
 pub mod copy;
 pub mod editors;
 pub mod git;
 pub mod git_watch;
 pub mod graph;
 pub mod icons;
+pub mod local_socket;
 pub mod lsp;
 pub mod missions;
 pub mod model;
 pub mod notify;
+pub mod paths;
+pub mod platform;
 pub mod pasteboard;
 pub mod reap;
 pub mod remote;
