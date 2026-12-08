@@ -491,6 +491,10 @@ impl BrowserView {
                     let _ = waiting.send(());
                 }
                 self.read_canvas();
+                if self.canvas_dir().is_some() {
+                    let css = serde_json::to_string(&page_theme(cx)).unwrap_or_default();
+                    self.eval(&format!("window.__canvas && __canvas.theme({css})"), cx);
+                }
                 self.watch_page(cx);
                 // A new page has a new script: pick up where the last one was.
                 if self.annotating {
@@ -939,11 +943,15 @@ fn bare_button(id: &'static str, name: impl Into<Icon>) -> Button {
     Button::new(id).icon(name).ghost().small()
 }
 
+/// Pages the app makes look like the app, light or dark as it is: its look as CSS.
+fn page_theme(cx: &App) -> String {
+    super::canvas_view::theme_css(&palette(cx), &crate::theme::ui_font(), &crate::theme::mono(), crate::theme::ui_size())
+}
+
 impl Render for BrowserView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = palette(cx);
-        // Pages the app makes look like the app, light or dark as it is.
-        let theme = super::canvas_view::theme_css(&colors, &crate::theme::ui_font(), &crate::theme::mono(), crate::theme::ui_size());
+        let theme = page_theme(cx);
         if self.allowed.set_theme(&theme) && self.canvas_dir().is_some() {
             let css = serde_json::to_string(&theme).unwrap_or_default();
             self.eval(&format!("window.__canvas && __canvas.theme({css})"), cx);
@@ -1224,6 +1232,7 @@ impl Workspace {
     pub(super) fn offscreen_page(&mut self, url: &str, roots: Vec<PathBuf>, (width, height): (f64, f64), window: &mut Window, cx: &mut Context<Self>) -> Making {
         let allowed = Allowed::new(roots.clone());
         allowed.allow_url(url);
+        allowed.set_theme(&page_theme(cx));
         let url = url.to_string();
         let made = self.build_later(url.clone(), allowed.clone(), window, cx, move |_, built, window, cx| {
             let built = built?;
@@ -1273,6 +1282,8 @@ impl Workspace {
         self.opening.insert(id);
         let allowed = Allowed::new(roots.clone());
         allowed.allow_url(url);
+        // A canvas is served with the app's look from its first request.
+        allowed.set_theme(&page_theme(cx));
         let (send, made) = futures::channel::oneshot::channel();
         let url = url.to_string();
         self.build_later(url.clone(), allowed.clone(), window, cx, move |s, built, window, cx| {

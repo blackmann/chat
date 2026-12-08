@@ -119,6 +119,16 @@ fn main() {
     // Windows: no console window of its own, so give the programs it starts a hidden one.
     chat_core::console::hide();
     log_panics();
+    // Windows: GPUI draws through DirectComposition by default, on a layer
+    // above the window's child windows, which hides the browser tab's
+    // WebView2 (a child window) behind it. Drawn to the window itself, child
+    // windows show over it as usual. Chat's window is opaque, so nothing
+    // else changes. Read as the platform starts, before any other thread.
+    #[cfg(windows)]
+    if std::env::var_os("GPUI_DISABLE_DIRECT_COMPOSITION").is_none() {
+        // SAFETY: nothing else runs yet to read the environment meanwhile.
+        unsafe { std::env::set_var("GPUI_DISABLE_DIRECT_COMPOSITION", "1") };
+    }
     // The login shell's PATH takes a moment; find it before anything needs it.
     chat_core::agent::warm_shell_path();
     let app = Application::new().with_assets(icons::Assets);
