@@ -91,6 +91,12 @@ objc2-foundation.workspace = true
 objc2-app-kit.workspace = true
 objc2-web-kit.workspace = true
 
+# WebView2's picture of a page, for the browser tools' screenshots. The
+# versions wry uses, so nothing new is built.
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.38"
+windows = { version = "0.61", features = ["Win32_System_Com", "Win32_UI_Shell"] }
+
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 chat-widgets = { workspace = true, features = ["test-support"] }

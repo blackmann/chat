@@ -2,7 +2,7 @@
 //! page, reload it, look at it, read its console, run a script in it. Each
 //! thread has a tab of its own once it opens one; until then it borrows the
 //! project's last browser tab.
-use super::browser::{BrowserView, Making, Rect, crop, normalize, png_from_tiff};
+use super::browser::{BrowserView, Making, Rect, crop, normalize, png_from_picture};
 use super::*;
 use crate::worktree_tool::{Answer, BrowserCall, BrowserReply};
 use futures::FutureExt;
@@ -190,7 +190,16 @@ impl Workspace {
             return fail("This thread's project has no folder for a canvas.".into());
         };
         let roots = self.projects[project].roots();
-        let shown_as = |dir: &Path| dir.strip_prefix(&root).map(|d| d.display().to_string()).unwrap_or_else(|_| dir.display().to_string());
+        // In the project, `/`-separated; a canvas found from the page is
+        // resolved (`\\?\C:\…` on Windows), so the project is compared resolved too.
+        let resolved = root.canonicalize().ok();
+        let shown_as = |dir: &Path| {
+            let inside = dir.strip_prefix(&root).ok().or_else(|| dir.strip_prefix(resolved.as_deref()?).ok());
+            match inside {
+                Some(rel) => rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"),
+                None => dir.display().to_string(),
+            }
+        };
         let find = |which: &str| {
             crate::canvas::find(&root, which).ok_or_else(|| {
                 let names: Vec<String> = crate::canvas::list(&root).into_iter().map(|(folder, _)| folder).collect();
@@ -362,10 +371,10 @@ impl Workspace {
 async fn picture_reply(browser: &Entity<BrowserView>, rect: Option<Rect>, width: Option<f64>, text: String, cx: &mut AsyncApp) -> BrowserReply {
     let Ok(taken) = cx.update_entity(browser, |b, cx| b.picture(rect, width, cx)) else { return BrowserReply::error("The page has closed.") };
     let Some(Ok(Some(tiff))) = within(cx, LOAD_WAIT, taken).await else {
-        return BrowserReply::error("WebKit couldn't take a picture of the page.");
+        return BrowserReply::error("Couldn't take a picture of the page.");
     };
-    let Some(png) = cx.background_executor().spawn(async move { png_from_tiff(&tiff) }).await else {
-        return BrowserReply::error("Couldn't read the picture WebKit took.");
+    let Some(png) = cx.background_executor().spawn(async move { png_from_picture(&tiff) }).await else {
+        return BrowserReply::error("Couldn't read the picture of the page.");
     };
     use base64::Engine;
     BrowserReply { text, image: Some(base64::engine::general_purpose::STANDARD.encode(png)), error: false }
@@ -453,10 +462,10 @@ async fn run_call(browser: &Entity<BrowserView>, call: BrowserCall, cx: &mut Asy
             };
             let Ok(taken) = cx.update_entity(browser, |b, cx| b.picture(rect, width, cx)) else { return BrowserReply::error("The page has closed.") };
             let Some(Ok(Some(tiff))) = within(cx, LOAD_WAIT, taken).await else {
-                return BrowserReply::error("WebKit couldn't take a picture of the page.");
+                return BrowserReply::error("Couldn't take a picture of the page.");
             };
-            let png = cx.background_executor().spawn(async move { png_from_tiff(&tiff) }).await;
-            let Some(png) = png else { return BrowserReply::error("Couldn't read the picture WebKit took.") };
+            let png = cx.background_executor().spawn(async move { png_from_picture(&tiff) }).await;
+            let Some(png) = png else { return BrowserReply::error("Couldn't read the picture of the page.") };
             use base64::Engine;
             let url = cx.read_entity(browser, |b, _| b.url.clone()).unwrap_or_default();
             BrowserReply {

@@ -742,7 +742,8 @@ impl BrowserView {
         result
     }
 
-    /// A picture of the page, or of `rect` in it, `width` points wide if given: TIFF bytes.
+    /// A picture of the page, or of `rect` in it, `width` points wide if given:
+    /// TIFF bytes from WebKit, PNG from WebView2 (see `png_from_picture`).
     /// WebKit won't picture a hidden view: one that's hidden is shown out of
     /// sight for the picture, and hidden again after.
     pub(super) fn picture(&mut self, rect: Option<Rect>, width: Option<f64>, cx: &mut Context<Self>) -> futures::channel::oneshot::Receiver<Option<Vec<u8>>> {
@@ -819,7 +820,7 @@ impl BrowserView {
         cx.spawn(async move |this, cx| {
             let tiff = taken.await.ok().flatten();
             let image = match tiff {
-                Some(tiff) => cx.background_executor().spawn(async move { png_from_tiff(&tiff).and_then(|png| crate::agent::store_image(&png, "png")) }).await,
+                Some(tiff) => cx.background_executor().spawn(async move { png_from_picture(&tiff).and_then(|png| crate::agent::store_image(&png, "png")) }).await,
                 None => None,
             };
             let _ = this.update(cx, |s, cx| {
@@ -1082,11 +1083,95 @@ pub(super) fn reclaim_keys(window: &Window) {
 #[cfg(not(target_os = "macos"))]
 pub(super) fn reclaim_keys(_: &Window) {}
 
-/// Elsewhere WebKit's snapshot isn't there to ask: no picture.
-// TODO(windows): WebView2's CapturePreview could stand in for it.
-#[cfg(not(target_os = "macos"))]
+/// Elsewhere (Linux) there's no picture to ask for yet.
+#[cfg(not(any(target_os = "macos", windows)))]
 fn snapshot(_: &wry::WebView, _: Option<Rect>, _: Option<f64>, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
     done(None)
+}
+
+/// Windows: WebView2's picture of the view (a PNG of all of it, at the
+/// screen's pixels), cut to `rect` and scaled to `width` points as WebKit's
+/// snapshot is on a Mac.
+#[cfg(windows)]
+fn snapshot(webview: &wry::WebView, rect: Option<Rect>, width: Option<f64>, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
+    use webview2_com::{CapturePreviewCompletedHandler, Microsoft::Web::WebView2::Win32::*};
+    use windows::core::Interface as _;
+    use wry::WebViewExtWindows as _;
+    let controller = webview.controller();
+    // Pixels per point on this screen, and per CSS pixel with the page's zoom.
+    let (mut scale, mut zoom) = (1f64, 1f64);
+    unsafe {
+        let _ = controller.cast::<ICoreWebView2Controller3>().and_then(|c| c.RasterizationScale(&mut scale));
+        let _ = controller.ZoomFactor(&mut zoom);
+    }
+    // Told once: by the handler, or here if WebView2 won't take the request.
+    let done = std::rc::Rc::new(std::cell::Cell::new(Some(done)));
+    let answer = done.clone();
+    let asked = (|| unsafe {
+        let view = controller.CoreWebView2()?;
+        let stream = windows::Win32::UI::Shell::SHCreateMemStream(None).ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_OUTOFMEMORY))?;
+        let read = stream.clone();
+        let handler = CapturePreviewCompletedHandler::create(Box::new(move |result: windows::core::Result<()>| {
+            let picture = result.ok().and_then(|()| stream_bytes(&read)).and_then(|png| cut_picture(&png, rect, width, scale * zoom, scale));
+            if let Some(done) = answer.take() {
+                done(picture);
+            }
+            Ok(())
+        }));
+        view.CapturePreview(COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, &stream, &handler)
+    })();
+    if asked.is_err()
+        && let Some(done) = done.take()
+    {
+        done(None);
+    }
+}
+
+/// All that's been written to a stream, from its start.
+#[cfg(windows)]
+fn stream_bytes(stream: &windows::Win32::System::Com::IStream) -> Option<Vec<u8>> {
+    use windows::Win32::System::Com::STREAM_SEEK_SET;
+    unsafe { stream.Seek(0, STREAM_SEEK_SET, None) }.ok()?;
+    let mut bytes = Vec::new();
+    let mut chunk = vec![0u8; 256 * 1024];
+    loop {
+        let mut read = 0u32;
+        let result = unsafe { stream.Read(chunk.as_mut_ptr().cast(), chunk.len() as u32, Some(&mut read)) };
+        if result.is_err() || read == 0 {
+            break;
+        }
+        bytes.extend_from_slice(&chunk[..read as usize]);
+    }
+    (!bytes.is_empty()).then_some(bytes)
+}
+
+/// A picture of a whole view cut down to `rect` (in the page's CSS pixels,
+/// `pixels` to each in the picture) and scaled to `width` points (`scale`
+/// pixels to each), never up: PNG bytes.
+#[cfg(any(windows, test))]
+fn cut_picture(picture: &[u8], rect: Option<Rect>, width: Option<f64>, pixels: f64, scale: f64) -> Option<Vec<u8>> {
+    let mut image = image::load_from_memory(picture).ok()?;
+    if let Some(r) = rect {
+        let (w, h) = (f64::from(image.width()), f64::from(image.height()));
+        let left = (r.x * pixels).clamp(0., w);
+        let top = (r.y * pixels).clamp(0., h);
+        let right = ((r.x + r.width) * pixels).clamp(left, w);
+        let bottom = ((r.y + r.height) * pixels).clamp(top, h);
+        if right - left < 1. || bottom - top < 1. {
+            return None;
+        }
+        image = image.crop_imm(left as u32, top as u32, (right - left).round() as u32, (bottom - top).round() as u32);
+    }
+    if let Some(width) = width {
+        let target = (width * scale).round().max(1.) as u32;
+        if target < image.width() {
+            let height = (f64::from(image.height()) * f64::from(target) / f64::from(image.width())).round().max(1.) as u32;
+            image = image.resize_exact(target, height, image::imageops::FilterType::Triangle);
+        }
+    }
+    let mut png = std::io::Cursor::new(Vec::new());
+    image.write_to(&mut png, image::ImageFormat::Png).ok()?;
+    Some(png.into_inner())
 }
 
 #[cfg(target_os = "macos")]
@@ -1118,8 +1203,12 @@ fn snapshot(webview: &wry::WebView, rect: Option<Rect>, width: Option<f64>, done
     unsafe { view.takeSnapshotWithConfiguration_completionHandler(Some(&config), &block) };
 }
 
-pub(super) fn png_from_tiff(tiff: &[u8]) -> Option<Vec<u8>> {
-    let image = image::load_from_memory_with_format(tiff, image::ImageFormat::Tiff).ok()?;
+/// A picture as PNG: WebKit's are TIFF, WebView2's already PNG.
+pub(super) fn png_from_picture(picture: &[u8]) -> Option<Vec<u8>> {
+    if picture.starts_with(&[0x89, b'P', b'N', b'G']) {
+        return Some(picture.to_vec());
+    }
+    let image = image::load_from_memory(picture).ok()?;
     let mut png = std::io::Cursor::new(Vec::new());
     image.write_to(&mut png, image::ImageFormat::Png).ok()?;
     Some(png.into_inner())
@@ -1465,6 +1554,34 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::{Annotation, Note, PRESETS, Rect, Size, Viewport, annotation_mention, crop, normalize, short_selector};
+
+    /// A view 200×100 points at 2 pixels each: red on the left, blue on the right.
+    fn two_halves() -> Vec<u8> {
+        let image = image::RgbImage::from_fn(400, 200, |x, _| if x < 200 { image::Rgb([255, 0, 0]) } else { image::Rgb([0, 0, 255]) });
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgb8(image).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        png.into_inner()
+    }
+
+    #[test]
+    fn cuts_and_scales_a_view_picture() {
+        let read = |png: Vec<u8>| image::load_from_memory(&png).unwrap().to_rgb8();
+        let full = two_halves();
+        // The right half, in the page's pixels, at the screen's 2 to each.
+        let right = read(super::cut_picture(&full, Some(Rect { x: 100., y: 0., width: 100., height: 100. }), None, 2., 2.).unwrap());
+        assert_eq!(right.dimensions(), (200, 200));
+        assert!(right.pixels().all(|p| p.0 == [0, 0, 255]));
+        // Scaled down to 50 points wide, but never up.
+        assert_eq!(read(super::cut_picture(&full, None, Some(50.), 2., 2.).unwrap()).dimensions(), (100, 50));
+        assert_eq!(read(super::cut_picture(&full, None, Some(1280.), 2., 2.).unwrap()).dimensions(), (400, 200));
+        // A page zoomed to 150% has 3 pixels to its CSS pixel: the same element, the same half.
+        let zoomed = read(super::cut_picture(&full, Some(Rect { x: 0., y: 0., width: 200. / 3., height: 10. }), None, 3., 2.).unwrap());
+        assert!(zoomed.pixels().all(|p| p.0 == [255, 0, 0]));
+        // Out of the picture altogether: nothing.
+        assert!(super::cut_picture(&full, Some(Rect { x: 500., y: 0., width: 10., height: 10. }), None, 2., 2.).is_none());
+        // Already PNG: passed on as it is.
+        assert_eq!(super::png_from_picture(&full).as_deref(), Some(full.as_slice()));
+    }
     use super::served::local_url;
     use std::path::Path;
 
