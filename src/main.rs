@@ -82,6 +82,34 @@ pub fn key_bindings() -> Vec<KeyBinding> {
     ]
 }
 
+/// Keep what a panic says in `crash.log` beside the settings, then panic as
+/// usual. A release build on Windows has no console to print it to, and a
+/// panic where it can't unwind (in a window procedure) aborts the app, so
+/// without this a crash leaves nothing to go on.
+fn log_panics() {
+    let Some(path) = settings::dir().map(|d| d.join("crash.log")) else { return };
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        use std::io::Write;
+        // The last crash or so is what's wanted: start over once it's big.
+        if std::fs::metadata(&path).is_ok_and(|m| m.len() > 512 * 1024) {
+            let _ = std::fs::remove_file(&path);
+        }
+        if let Ok(mut log) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+            let thread = std::thread::current();
+            let _ = writeln!(
+                log,
+                "{} Chat {} panicked on thread {}: {info}\n{}\n",
+                chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
+                env!("CARGO_PKG_VERSION"),
+                thread.name().unwrap_or("unnamed"),
+                std::backtrace::Backtrace::force_capture()
+            );
+        }
+        default(info);
+    }));
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some(worktree_tool::FLAG) {
@@ -90,6 +118,7 @@ fn main() {
     }
     // Windows: no console window of its own, so give the programs it starts a hidden one.
     chat_core::console::hide();
+    log_panics();
     // The login shell's PATH takes a moment; find it before anything needs it.
     chat_core::agent::warm_shell_path();
     let app = Application::new().with_assets(icons::Assets);

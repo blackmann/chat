@@ -281,6 +281,8 @@ pub struct Workspace {
     /// Open web pages, by their tab's id. Pages of projects not showing
     /// stay here, hidden, so they keep their state.
     browsers: browser::Browsers,
+    /// Browser tabs whose page is still being made, by tab id.
+    opening: HashSet<usize>,
     /// Each project's prototyping canvases, by its folder, re-read as agents make them.
     prototypes: HashMap<Option<PathBuf>, Vec<browser::CanvasEntry>>,
     /// Dev servers each thread's agent started, by thread id, read while the Context panel shows.
@@ -645,6 +647,7 @@ impl Workspace {
             flash: None,
             terminals: HashMap::new(),
             browsers: HashMap::new(),
+            opening: HashSet::new(),
             agent_browsers: HashMap::new(),
             prototypes: HashMap::new(),
             thread_servers: HashMap::new(),
@@ -1886,6 +1889,7 @@ impl Workspace {
         }
         if let TabKind::Browser(id) = &self.tabs[index].kind {
             self.browsers.remove(id);
+            self.opening.remove(id);
         }
         let kind = self.tabs.remove(index).kind;
         if let TabKind::File(path) | TabKind::Diff(path) | TabKind::GitDiff(path, _) = &kind {

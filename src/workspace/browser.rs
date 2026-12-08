@@ -351,8 +351,26 @@ pub(super) fn normalize(input: &str, root: Option<&Path>) -> String {
 /// The native view, and what its handlers report.
 type Built = (wry::WebView, futures::channel::mpsc::UnboundedReceiver<Event>);
 
-/// Make the native view, laid into `window`.
-fn build(url: &str, allowed: Allowed, window: &Window) -> anyhow::Result<Built> {
+/// The window a page is laid into, by its native handle: what making the
+/// view needs, without holding the window (and so the app) while it's made.
+struct Parent(wry::raw_window_handle::RawWindowHandle);
+
+impl Parent {
+    fn of(window: &Window) -> anyhow::Result<Self> {
+        // The trait's, not Window's own `window_handle` (GPUI's handle to it).
+        Ok(Parent(wry::raw_window_handle::HasWindowHandle::window_handle(window)?.as_raw()))
+    }
+}
+
+impl wry::raw_window_handle::HasWindowHandle for Parent {
+    fn window_handle(&self) -> Result<wry::raw_window_handle::WindowHandle<'_>, wry::raw_window_handle::HandleError> {
+        // The window is alive: it was asked for its handle just before, in the same task.
+        Ok(unsafe { wry::raw_window_handle::WindowHandle::borrow_raw(self.0) })
+    }
+}
+
+/// Make the native view, laid into `parent`.
+fn build(url: &str, allowed: Allowed, parent: &Parent) -> anyhow::Result<Built> {
         let (send, events) = futures::channel::mpsc::unbounded::<Event>();
         let (title, started, finished, page) = (send.clone(), send.clone(), send.clone(), send);
         let raw = wry::WebViewBuilder::new()
@@ -373,7 +391,7 @@ fn build(url: &str, allowed: Allowed, window: &Window) -> anyhow::Result<Built> 
                     let _ = page.unbounded_send(Event::Page(message));
                 }
             })
-            .build_as_child(window)?;
+            .build_as_child(parent)?;
         Ok((raw, events))
 }
 
@@ -1175,19 +1193,27 @@ pub(super) fn annotation_mention(note: &Note, root: Option<&Path>) -> FileMentio
 /// Open pages, by their tab's id, or why one couldn't open.
 pub(super) type Browsers = HashMap<usize, Result<Entity<BrowserView>, SharedString>>;
 
+/// A page being made: it, once it is, or why it couldn't be.
+pub(super) type Making = Task<Result<Entity<BrowserView>, String>>;
+
+const WINDOW_CLOSED: &str = "The app's window closed before the page opened.";
+
 impl Workspace {
     /// Open a page in a new tab: `url`, or a blank one to type an address into.
     pub(super) fn open_browser(&mut self, url: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> usize {
         let url = url.unwrap_or_else(|| "about:blank".into());
         let project = self.current_project();
         let (roots, root) = (project.roots(), project.path.clone());
-        let id = self.new_browser(&url, roots, root, window, cx);
+        let (id, made) = self.new_browser(&url, roots, root, window, cx);
         self.tabs.push(Tab { id, kind: TabKind::Browser(id), pinned: false });
         self.active = self.tabs.len() - 1;
-        if url == "about:blank"
-            && let Some(Ok(b)) = self.browsers.get(&id)
-        {
-            b.read(cx).address.read(cx).focus_handle(cx).focus(window);
+        if url == "about:blank" {
+            cx.spawn_in(window, async move |_, cx| {
+                if let Ok(b) = made.await {
+                    let _ = cx.update(|window, cx| b.read(cx).address.read(cx).focus_handle(cx).focus(window));
+                }
+            })
+            .detach();
         }
         cx.notify();
         id
@@ -1195,48 +1221,95 @@ impl Workspace {
 
     /// A page that's never shown, laid out at `width`×`height` out of sight:
     /// for picturing a canvas's screen at exactly its frame's size.
-    pub(super) fn offscreen_page(&mut self, url: &str, roots: Vec<PathBuf>, (width, height): (f64, f64), window: &mut Window, cx: &mut Context<Self>) -> Result<Entity<BrowserView>, String> {
+    pub(super) fn offscreen_page(&mut self, url: &str, roots: Vec<PathBuf>, (width, height): (f64, f64), window: &mut Window, cx: &mut Context<Self>) -> Making {
         let allowed = Allowed::new(roots.clone());
         allowed.allow_url(url);
-        let built = build(url, allowed.clone(), window).map_err(|e| e.to_string())?;
-        let view = cx.new(|cx| BrowserView::new(built, url, None, roots, allowed, window, cx));
-        view.update(cx, |b, cx| {
-            b.parked = Some((width, height));
-            b.set_shown(false, cx);
-            b.park(cx);
+        let url = url.to_string();
+        let made = self.build_later(url.clone(), allowed.clone(), window, cx, move |_, built, window, cx| {
+            let built = built?;
+            let view = cx.new(|cx| BrowserView::new(built, &url, None, roots, allowed, window, cx));
+            view.update(cx, |b, cx| {
+                b.parked = Some((width, height));
+                b.set_shown(false, cx);
+                b.park(cx);
+            });
+            Ok(view)
         });
-        Ok(view)
+        cx.spawn(async move |_, _| made.await.unwrap_or_else(|| Err(WINDOW_CLOSED.into())))
     }
 
-    /// Make a page for a tab, which the caller puts somewhere: its tab's id.
-    /// Its local pages may read the project's folders (`roots`) and the folder
-    /// `url` is in; paths typed are read against `root`.
-    pub(super) fn new_browser(&mut self, url: &str, roots: Vec<PathBuf>, root: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> usize {
+    /// Make the native view for a page, then hand it to `then` in an update
+    /// of the workspace.
+    ///
+    /// It's made outside any update, on purpose. WebView2 waits for the view
+    /// by pumping the thread's messages, and GPUI runs its queued tasks from
+    /// those messages: one that touches the app while an update has it
+    /// borrowed panics, inside a window procedure, which aborts the app (a
+    /// text cursor blinking is enough). Made from a task of its own, with
+    /// nothing borrowed, whatever runs meanwhile just runs.
+    fn build_later<R: 'static>(
+        &self,
+        url: String,
+        allowed: Allowed,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, Result<Built, String>, &mut Window, &mut Context<Self>) -> R + 'static,
+    ) -> Task<Option<R>> {
+        cx.spawn_in(window, async move |this, cx| {
+            // Asked in an update that's over before the view is made.
+            let parent = cx.update(|window, _| Parent::of(window)).ok()?;
+            let built = parent.and_then(|parent| build(&url, allowed, &parent)).map_err(|e| e.to_string());
+            this.update_in(cx, |s, window, cx| then(s, built, window, cx)).ok()
+        })
+    }
+
+    /// Make a page for a tab, which the caller puts somewhere: its tab's id,
+    /// and the page once it's made. Its local pages may read the project's
+    /// folders (`roots`) and the folder `url` is in; paths typed are read
+    /// against `root`. Until it's made, the tab says it's opening.
+    pub(super) fn new_browser(&mut self, url: &str, roots: Vec<PathBuf>, root: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> (usize, Making) {
         let id = self.next_tab;
         self.next_tab += 1;
-        // One that failed to build is kept as the reason, shown in its tab.
+        self.opening.insert(id);
         let allowed = Allowed::new(roots.clone());
         allowed.allow_url(url);
-        let view = build(url, allowed.clone(), window)
-            .map(|built| cx.new(|cx| BrowserView::new(built, url, root, roots, allowed, window, cx)))
-            .map_err(|e| SharedString::from(e.to_string()));
-        if let Ok(view) = &view {
-            cx.subscribe_in(view, window, |s, browser, event: &BrowserEvent, window, cx| match event {
-                BrowserEvent::Annotated(note) => {
-                    let root = s.current_project().path.clone();
-                    s.place_mention(annotation_mention(note, root.as_deref()), window, cx)
-                }
-                BrowserEvent::OpenChat => {
-                    s.active = 0;
-                    s.composer.update(cx, |c, cx| c.focus(window, cx));
-                    cx.notify();
-                }
-                BrowserEvent::Viewports(at) => s.viewport_menu(browser, *at, window, cx),
-            })
-            .detach();
-        }
-        self.browsers.insert(id, view);
-        id
+        let (send, made) = futures::channel::oneshot::channel();
+        let url = url.to_string();
+        self.build_later(url.clone(), allowed.clone(), window, cx, move |s, built, window, cx| {
+            // The tab was closed while its page was being made.
+            if !s.opening.remove(&id) {
+                let _ = send.send(Err("The tab was closed before its page opened.".to_string()));
+                return;
+            }
+            // One that failed to build is kept as the reason, shown in its tab.
+            let view = built.map(|built| cx.new(|cx| BrowserView::new(built, &url, root, roots, allowed, window, cx)));
+            if let Ok(view) = &view {
+                s.watch_browser(view, window, cx);
+            }
+            s.browsers.insert(id, view.clone().map_err(SharedString::from));
+            cx.notify();
+            let _ = send.send(view);
+        })
+        // Made whether or not anyone waits for it.
+        .detach();
+        (id, cx.spawn(async move |_, _| made.await.unwrap_or_else(|_| Err(WINDOW_CLOSED.into()))))
+    }
+
+    /// Hear what a tab's page has to tell the workspace.
+    fn watch_browser(&mut self, view: &Entity<BrowserView>, window: &mut Window, cx: &mut Context<Self>) {
+        cx.subscribe_in(view, window, |s, browser, event: &BrowserEvent, window, cx| match event {
+            BrowserEvent::Annotated(note) => {
+                let root = s.current_project().path.clone();
+                s.place_mention(annotation_mention(note, root.as_deref()), window, cx)
+            }
+            BrowserEvent::OpenChat => {
+                s.active = 0;
+                s.composer.update(cx, |c, cx| c.focus(window, cx));
+                cx.notify();
+            }
+            BrowserEvent::Viewports(at) => s.viewport_menu(browser, *at, window, cx),
+        })
+        .detach();
     }
 
     /// The screens a page can be laid out at, and turning it on its side.
@@ -1356,6 +1429,7 @@ impl Workspace {
         match self.browsers.get(&id) {
             Some(Ok(browser)) => browser.clone().into_any_element(),
             Some(Err(error)) => empty(colors, Glyph::Globe, "Could not open the page", error.clone()).into_any_element(),
+            None if self.opening.contains(&id) => empty(colors, Glyph::Globe, "Browser", "Opening…").into_any_element(),
             None => empty(colors, Glyph::Globe, "Browser", "This page has closed.").into_any_element(),
         }
     }
