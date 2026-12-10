@@ -3,7 +3,7 @@
 use super::{Client, ServerSpec, registry};
 use lsp_types::{
     ClientCapabilities, ClientInfo, DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
-    DocumentHighlightClientCapabilities, GeneralClientCapabilities, GotoCapability, HoverClientCapabilities, InitializeParams,
+    DocumentHighlightClientCapabilities, DocumentSymbolClientCapabilities, GeneralClientCapabilities, GotoCapability, HoverClientCapabilities, InitializeParams,
     InitializeResult, MarkupKind, NumberOrString, PositionEncodingKind, ProgressParams, ProgressParamsValue, ReferenceClientCapabilities,
     ServerCapabilities, TextDocumentClientCapabilities, TextDocumentContentChangeEvent, TextDocumentIdentifier, TextDocumentItem,
     TextDocumentSyncClientCapabilities, VersionedTextDocumentIdentifier, WindowClientCapabilities, WorkDoneProgress, WorkspaceFolder,
@@ -246,6 +246,8 @@ pub fn initialize_params(spec: &ServerSpec, root: &Path) -> InitializeParams {
                 implementation: Some(GotoCapability { dynamic_registration: Some(false), link_support: Some(true) }),
                 references: Some(ReferenceClientCapabilities { dynamic_registration: Some(false) }),
                 document_highlight: Some(DocumentHighlightClientCapabilities { dynamic_registration: Some(false) }),
+                // Symbols in a file as a tree, for ⌘K's `@`.
+                document_symbol: Some(DocumentSymbolClientCapabilities { hierarchical_document_symbol_support: Some(true), ..Default::default() }),
                 hover: Some(HoverClientCapabilities {
                     dynamic_registration: Some(false),
                     content_format: Some(vec![MarkupKind::Markdown, MarkupKind::PlainText]),

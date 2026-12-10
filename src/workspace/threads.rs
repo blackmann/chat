@@ -461,6 +461,7 @@ impl Workspace {
         Some(reserved)
     }
     /// The saved id of the thread with in-memory id `id`.
+    #[cfg(test)]
     pub(super) fn row_id_of(&mut self, id: usize) -> Option<i64> {
         let at = self.thread_at(id)?;
         self.row_id(at)

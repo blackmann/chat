@@ -873,6 +873,57 @@ fn offers_other_editors(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }
 
+/// A right-click on a project offers the pictures in its files as its icon,
+/// at the menu's foot; one picked is drawn on the rail and saved.
+#[gpui::test]
+fn offers_icons_found_in_the_project(cx: &mut TestAppContext) {
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    std::fs::create_dir_all(project.join("public")).unwrap();
+    std::fs::write(project.join("index.html"), r#"<link rel="icon" href="/favicon.svg">"#).unwrap();
+    std::fs::write(project.join("public/favicon.svg"), r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>"#).unwrap();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let at = d.read(|s| s.projects.iter().position(|p| p.path.as_deref() == Some(project.as_path())).unwrap());
+    let key: &'static str = Box::leak(format!("project:{at}").into_boxed_str());
+    let right_click = |d: &mut Driver| {
+        let tile = d.cx.debug_bounds(key).expect("the project on the rail");
+        d.cx.simulate_mouse_down(tile.center(), gpui::MouseButton::Right, Modifiers::none());
+        d.cx.simulate_mouse_up(tile.center(), gpui::MouseButton::Right, Modifiers::none());
+        d.wait("the project's menu", 10, |d| d.read(|s| s.popup.is_some()));
+    };
+    let labels = |d: &mut Driver| {
+        let ws = d.ws.clone();
+        d.cx.update(|_, cx| ws.read(cx).popup.clone().map(|m| m.read(cx).labels(cx).0)).unwrap()
+    };
+
+    right_click(&mut d);
+    let items = labels(&mut d);
+    assert_eq!(items[items.len() - 2..], ["Favicon [img]", "Choose image…"], "{items:?}");
+    let ws = d.ws.clone();
+    let picked = d.cx.update(|window, cx| {
+        let menu = ws.read(cx).popup.clone().unwrap();
+        menu.update(cx, |m, cx| m.pick("Favicon", window, cx))
+    });
+    assert!(picked);
+    d.settle();
+    let favicon = project.join("public/favicon.svg");
+    assert_eq!(d.read(|s| s.projects[at].icon.clone()), Some(favicon.clone()));
+    assert_eq!(d.read(|s| s.settings.projects.iter().find(|p| p.path == project).and_then(|p| p.icon.clone())), Some(favicon));
+
+    // Picked, it can be put back to the initials.
+    right_click(&mut d);
+    assert_eq!(labels(&mut d).last().map(String::as_str), Some("Use initials"));
+    let picked = d.cx.update(|window, cx| {
+        let menu = ws.read(cx).popup.clone().unwrap();
+        menu.update(cx, |m, cx| m.pick("Use initials", window, cx))
+    });
+    assert!(picked);
+    d.settle();
+    assert_eq!(d.read(|s| s.projects[at].icon.clone()), None);
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
 /// A file tab moves into a window of its own and back; the file stays open
 /// (lines, server) while either shows it, and is let go once neither does.
 #[gpui::test]
@@ -1415,6 +1466,28 @@ fn image_chips_preview_on_hover(cx: &mut TestAppContext) {
     d.cx.simulate_mouse_move(over_image + gpui::point(px(0.), px(-200.)), None, Modifiers::none());
     d.settle();
     assert_eq!(previewing(&mut d), None, "leaving the composer hides it");
+
+    // Sent, the image's chip in the thread previews it too; the file's doesn't.
+    use crate::model::{Block, Message};
+    let shown = d.cx.update(|_, cx| super::composer_view::replace_file_mentions(&composer.read(cx).content(), super::composer_view::Mentions::Chips));
+    d.act(move |s, cx| {
+        s.start_thread(cx);
+        s.current_thread_mut().unwrap().blocks.push(Block::User(Message { text: shown.clone().into(), at: None, from: Default::default() }));
+        s.composer.update(cx, |c, cx| c.set_content(Default::default(), cx));
+    });
+    d.settle();
+    let _ = chat_widgets::md::peekable_chips();
+    d.cx.update(|window, _| window.refresh());
+    d.settle();
+    let (mut chips, _) = chat_widgets::md::peekable_chips();
+    chips.dedup();
+    assert_eq!(chips.len(), 1, "only the image's chip previews: {chips:?}");
+    d.cx.simulate_mouse_move(chips[0].center(), None, Modifiers::none());
+    d.settle();
+    assert!(chat_widgets::md::peekable_chips().1, "hovering it shows the picture");
+    d.cx.simulate_mouse_move(chips[0].center() + gpui::point(px(0.), px(60.)), None, Modifiers::none());
+    d.settle();
+    assert!(!chat_widgets::md::peekable_chips().1, "moving off puts it away");
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }
 
@@ -1889,6 +1962,191 @@ fn finds_text_in_the_thread(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }
 
+/// A long thread lays out only the rows in view: it opens at its end and
+/// stays there as output streams in; scrolled back, it holds its place as more
+/// comes; and find reaches a match far out of view, scrolling it in.
+#[gpui::test]
+fn a_long_thread_lays_out_only_what_is_in_view(cx: &mut TestAppContext) {
+    use crate::model::{Block, Message};
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let blocks = 1200;
+    d.act(|s, cx| {
+        s.start_thread(cx);
+        let thread = s.current_thread_mut().unwrap();
+        thread.blocks.push(Block::User(Message { text: "Tell me everything".into(), at: None, from: Default::default() }));
+        for n in 1..blocks {
+            let line = if n == 7 { "The lighthouse keeper woke.".to_string() } else { format!("Paragraph {n} says nothing much.") };
+            thread.blocks.push(Block::Text(line));
+        }
+    });
+    d.settle();
+    let laid_out = |d: &mut Driver, block: usize| d.read(|s| s.selection.borrow().laid_out(block));
+    let drawn = |d: &mut Driver| d.read(|s| (0..s.current_thread().unwrap().blocks.len()).filter(|b| s.selection.borrow().laid_out(*b)).count());
+    assert!(laid_out(&mut d, blocks - 1), "it opens at its end");
+    assert!(!laid_out(&mut d, 0), "the start isn't laid out");
+    assert!(drawn(&mut d) < 100, "only what's in view is laid out, not {}", drawn(&mut d));
+
+    // Pinned to the end, new output stays in view.
+    d.act(|s, cx| {
+        s.current_thread_mut().unwrap().blocks.push(Block::Text("And one more thing.".into()));
+        cx.notify();
+    });
+    d.settle();
+    assert!(laid_out(&mut d, blocks), "the end is followed");
+
+    // Scrolled back to the start, more output doesn't move the view.
+    d.act(|s, cx| {
+        s.follow = false;
+        s.transcript.set_offset(point(px(0.), px(0.)));
+        cx.notify();
+    });
+    d.settle();
+    assert!(laid_out(&mut d, 0) && !laid_out(&mut d, blocks), "the start is in view");
+    let at = d.read(|s| s.transcript.offset().y);
+    d.act(|s, cx| {
+        s.current_thread_mut().unwrap().blocks.push(Block::Text("Still going.".into()));
+        cx.notify();
+    });
+    d.settle();
+    assert_eq!(d.read(|s| s.transcript.offset().y), at, "the view holds its place");
+    assert!(laid_out(&mut d, 0));
+
+    // Find counts matches never laid out, and steps to them.
+    d.act(|s, cx| {
+        s.current_thread_mut().unwrap().blocks.push(Block::Text("A lighthouse at the very end.".into()));
+        cx.notify();
+    });
+    d.settle();
+    let composer = d.read(|s| s.composer.clone());
+    d.cx.update(|window, cx| composer.update(cx, |c, cx| c.focus(window, cx)));
+    d.keys("cmd-f");
+    d.keys("l i g h t h o u s e");
+    d.settle();
+    let count = |d: &mut Driver| d.read(|s| s.thread_find_count());
+    assert_eq!(count(&mut d), Some((Some(0), 2)), "both matches, the one in view current");
+    d.keys("enter");
+    d.settle();
+    assert_eq!(count(&mut d), Some((Some(1), 2)));
+    let last = d.read(|s| s.current_thread().unwrap().blocks.len() - 1);
+    assert!(laid_out(&mut d, last), "the far match is scrolled in");
+    let shown = d.read(|s| {
+        let selection = s.selection.borrow();
+        let current = selection.find.as_ref().and_then(|f| f.current).unwrap();
+        let (at, _) = selection.position(current).unwrap();
+        let view = s.transcript.bounds();
+        current.0.0 == last && at.y >= view.top() && at.y <= view.bottom()
+    });
+    assert!(shown, "and lit in view");
+    d.keys("enter");
+    d.settle();
+    assert_eq!(count(&mut d), Some((Some(0), 2)), "wrapping back to the start");
+    assert!(laid_out(&mut d, 7));
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
+/// Switching threads and back finds each where it was left: one scrolled
+/// back holds its place, one at its end still follows it.
+#[gpui::test]
+fn threads_keep_their_scroll_place(cx: &mut TestAppContext) {
+    use crate::model::{Block, Message};
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let fill = |s: &mut Workspace, title: &str| {
+        let thread = s.current_thread_mut().unwrap();
+        thread.title = title.to_string().into();
+        thread.blocks.push(Block::User(Message { text: "Tell me everything".into(), at: None, from: Default::default() }));
+        for n in 1..300 {
+            thread.blocks.push(Block::Text(format!("Paragraph {n} says nothing much.")));
+        }
+    };
+    d.act(|s, cx| {
+        s.start_thread(cx);
+        fill(s, "first");
+    });
+    d.settle();
+    d.act(|s, cx| {
+        s.start_thread(cx);
+        fill(s, "second");
+    });
+    d.settle();
+    let index = |d: &mut Driver, title: &str| {
+        let title = title.to_string();
+        d.read(move |s| s.current_project().threads.iter().position(|t| t.title.as_ref() == title).unwrap())
+    };
+    let laid_out = |d: &mut Driver, block: usize| d.read(|s| s.selection.borrow().laid_out(block));
+    let (first, second) = (index(&mut d, "first"), index(&mut d, "second"));
+
+    // The first, scrolled back a way.
+    d.act(|s, cx| s.select_thread(first, cx));
+    d.settle();
+    d.act(|s, cx| {
+        s.follow = false;
+        s.transcript.0.scroll_to(gpui::ListOffset { item_ix: 100, offset_in_item: px(0.) });
+        cx.notify();
+    });
+    d.settle();
+    let top = d.read(|s| s.transcript.0.logical_scroll_top().item_ix);
+    assert!(top == 100 && laid_out(&mut d, 100) && !laid_out(&mut d, 299), "scrolled back from the end");
+
+    // Away and back: the same place, not the end.
+    d.act(|s, cx| s.select_thread(second, cx));
+    d.settle();
+    assert!(laid_out(&mut d, 299) && d.read(|s| s.follow), "the other opens at its end");
+    d.act(|s, cx| s.select_thread(first, cx));
+    d.settle();
+    assert_eq!(d.read(|s| s.transcript.0.logical_scroll_top().item_ix), top, "back where it was left");
+    assert!(!d.read(|s| s.follow) && !laid_out(&mut d, 299));
+
+    // The second was left at its end, so it still follows it.
+    d.act(|s, cx| s.select_thread(second, cx));
+    d.settle();
+    assert!(d.read(|s| s.follow) && laid_out(&mut d, 299));
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
+/// A restart opens a project's tabs again, in their order, pinned as they
+/// were, on the chat whichever was showing; those that can't come back are left out.
+#[gpui::test]
+fn tabs_come_back_after_a_restart(cx: &mut TestAppContext) {
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let (main, util, gone) = (project.join("src/main.rs"), project.join("src/util.rs"), project.join("gone.txt"));
+    std::fs::write(&gone, "soon gone\n").unwrap();
+    let kinds = |d: &mut Driver| d.read(|s| s.tabs.iter().map(|t| (t.kind.clone(), t.pinned)).collect::<Vec<_>>());
+    let before = {
+        let mut d = boot(cx, &config);
+        d.settle();
+        let (main, util, gone) = (main.clone(), util.clone(), gone.clone());
+        d.act(move |s, cx| {
+            s.open(TabKind::File(main), cx);
+            s.open(TabKind::File(gone), cx);
+            s.open(TabKind::File(util.clone()), cx);
+            let at = s.tabs.iter().position(|t| t.kind == TabKind::File(util.clone())).unwrap();
+            s.tabs[at].pinned = true;
+            let main_at = s.tabs.iter().position(|t| matches!(&t.kind, TabKind::File(p) if p.ends_with("main.rs"))).unwrap();
+            s.active = main_at;
+            cx.notify();
+        });
+        d.settle();
+        d.act(|s, _| {
+            let _ = s.settings.save();
+        });
+        kinds(&mut d)
+    };
+    std::fs::remove_file(&gone).unwrap();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let expected: Vec<_> = before.into_iter().filter(|(k, _)| *k != TabKind::File(gone.clone())).collect();
+    assert_eq!(kinds(&mut d), expected, "the same tabs, in order, without the one whose file is gone");
+    assert_eq!(d.active(), TabKind::Chat, "on the chat, not the tab that was showing");
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
 /// After a restart, only the thread on show has its blocks read in; another
 /// is read when opened, and let go of again once put away and saved.
 #[gpui::test]
@@ -2049,6 +2307,76 @@ fn finds_files_by_name(cx: &mut TestAppContext) {
     d.cx.update(|window, cx| input.update(cx, |i, cx| i.focus(window, cx)));
     d.keys("escape");
     assert!(d.read(|s| !s.file_find_open));
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
+/// ⌘ ⇧ F opens the project's Search tab: matches show grouped by file as
+/// typed, whole words narrow them, ↓ ↵ opens the picked match, and Replace
+/// all rewrites every file that matched.
+#[gpui::test]
+fn searches_the_project_in_a_tab(cx: &mut TestAppContext) {
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    d.keys("cmd-shift-f");
+    assert_eq!(d.active(), TabKind::Search);
+    let id = d.read(|s| s.current_project().id);
+    let query = d.read(move |s| s.searches[&id].query.clone());
+    let found = move |d: &mut Driver| {
+        d.read(move |s| s.searches[&id].results.iter().map(|f| (f.path.strip_prefix(&s.current_project().roots()[0]).unwrap().to_string_lossy().into_owned(), f.count)).collect::<Vec<_>>())
+    };
+    d.cx.update(|window, cx| query.update(cx, |i, cx| i.set_value("twice", window, cx)));
+    d.wait("the search", 10, move |d| {
+        d.cx.executor().advance_clock(Duration::from_millis(200));
+        d.settle();
+        d.read(move |s| s.searches[&id].summary.is_some() && s.searches[&id].searched.as_ref().is_some_and(|q| q.text == "twice"))
+    });
+    assert_eq!(found(&mut d), vec![("src/main.rs".to_string(), 2), ("src/util.rs".to_string(), 1)]);
+    // Whole words: "twic" is part of a word only.
+    d.cx.update(|window, cx| query.update(cx, |i, cx| i.set_value("twic", window, cx)));
+    d.wait("the search", 10, move |d| {
+        d.cx.executor().advance_clock(Duration::from_millis(200));
+        d.settle();
+        d.read(move |s| s.searches[&id].summary.is_some() && s.searches[&id].searched.as_ref().is_some_and(|q| q.text == "twic"))
+    });
+    assert_eq!(found(&mut d).len(), 2);
+    d.cx.update(|window, cx| query.update(cx, |i, cx| i.focus(window, cx)));
+    d.keys("alt-cmd-w");
+    d.wait("the search", 10, move |d| {
+        d.cx.executor().advance_clock(Duration::from_millis(200));
+        d.settle();
+        d.read(move |s| s.searches[&id].summary.is_some() && s.searches[&id].searched.as_ref().is_some_and(|q| q.whole_word))
+    });
+    assert!(found(&mut d).is_empty());
+    d.keys("alt-cmd-w");
+    d.cx.update(|window, cx| query.update(cx, |i, cx| i.set_value("twice", window, cx)));
+    d.wait("the search", 10, move |d| {
+        d.cx.executor().advance_clock(Duration::from_millis(200));
+        d.settle();
+        d.read(move |s| s.searches[&id].summary.is_some() && s.searches[&id].searched.as_ref().is_some_and(|q| q.text == "twice" && !q.whole_word))
+    });
+    // The first match is picked; ↓ moves to the second, ↵ opens it.
+    d.cx.update(|window, cx| query.update(cx, |i, cx| i.focus(window, cx)));
+    d.keys("down enter");
+    assert_eq!(d.active(), TabKind::File(project.join("src/main.rs")));
+    // Replace all, from the Search tab.
+    d.keys("cmd-shift-f");
+    assert_eq!(d.active(), TabKind::Search);
+    d.keys("alt-cmd-r");
+    let replace = d.read(move |s| s.searches[&id].replace.clone());
+    d.cx.update(|window, cx| replace.update(cx, |i, cx| i.set_value("thrice", window, cx)));
+    d.keys("enter");
+    d.wait("the search again", 10, move |d| {
+        d.cx.executor().advance_clock(Duration::from_millis(200));
+        d.settle();
+        d.read(move |s| s.searches[&id].summary.is_some())
+    });
+    assert!(found(&mut d).is_empty());
+    let util = std::fs::read_to_string(project.join("src/util.rs")).unwrap();
+    assert!(util.contains("pub fn thrice(x: i32)"), "{util}");
+    let main = std::fs::read_to_string(project.join("src/main.rs")).unwrap();
+    assert_eq!(main.matches("util::thrice").count(), 2, "{main}");
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }
 
@@ -2574,7 +2902,7 @@ fn adding_an_existing_projects_folder_leaves_it_be(cx: &mut TestAppContext) {
     let (old, new) = d.read(|s| (s.projects[before.len() - 1].key(), s.projects.last().unwrap().key()));
     assert_ne!(old, new, "the two don't share threads");
     // Both folders already projects' main ones, as with a backend and a mobile app.
-    d.act(|s, _| s.projects.push(crate::model::Project::open(crate::settings::ProjectEntry { path: other.clone(), name: None, folders: vec![], key: None })));
+    d.act(|s, _| s.projects.push(crate::model::Project::open(crate::settings::ProjectEntry { path: other.clone(), name: None, folders: vec![], key: None, icon: None })));
     let count = d.read(|s| s.projects.len());
     let (a, b) = (project.clone(), other.clone());
     d.cx.update(|window, cx| ws.update(cx, |s, cx| s.add_project(&super::AddProject, window, cx)));
@@ -2599,6 +2927,43 @@ fn adding_an_existing_projects_folder_leaves_it_be(cx: &mut TestAppContext) {
     assert_eq!(d.read(|s| (s.projects.len(), s.project)), (count + 1, both), "it opens rather than adding again");
     open(&mut d, vec![third.clone(), other.clone(), project.clone()]);
     assert_eq!(d.read(|s| s.projects.len()), count + 2, "another main folder is another project");
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
+/// `chat <folder>` from a terminal: a folder becomes a project and is selected,
+/// the same folder (spelled another way) selects it again instead of adding a
+/// second one, and something that isn't a folder is ignored.
+#[gpui::test]
+fn opening_a_folder_from_the_terminal_adds_or_selects_its_project(cx: &mut TestAppContext) {
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let before = d.read(|s| s.projects.len());
+    let fresh = project.parent().unwrap().join("fresh");
+    std::fs::create_dir_all(&fresh).unwrap();
+    let ws = d.ws.clone();
+    let open = |d: &mut Driver, path: PathBuf| {
+        d.cx.update(|_, cx| ws.update(cx, |s, cx| s.open_folder(path, cx)));
+        d.settle();
+    };
+    open(&mut d, fresh.clone());
+    assert_eq!(d.read(|s| s.projects.len()), before + 1, "a new folder becomes a project");
+    let added = d.read(|s| s.project);
+    assert_eq!(added, before, "and it is the one shown");
+    assert_eq!(d.read(|s| s.projects[added].name.clone()), "fresh", "named after its folder");
+    // Another way of writing the same folder, as `chat .` and `chat ../fresh` would.
+    open(&mut d, fresh.join("."));
+    assert_eq!(d.read(|s| s.projects.len()), before + 1, "the same folder is not added twice");
+    d.act(|s, _| s.project = 0);
+    open(&mut d, fresh.clone());
+    assert_eq!(d.read(|s| s.project), added, "it is selected again");
+    // Not a folder: a file, and a path that is not there.
+    let file = fresh.join("note.txt");
+    std::fs::write(&file, "hi").unwrap();
+    open(&mut d, file);
+    open(&mut d, fresh.join("missing"));
+    assert_eq!(d.read(|s| s.projects.len()), before + 1, "files and missing paths add nothing");
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }
 
@@ -2814,6 +3179,78 @@ fn launches_from_command_k(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }
 
+/// ⌘T searches the project's symbols through its server; ⌘R the open file's.
+#[gpui::test]
+fn finds_symbols_from_command_k(cx: &mut TestAppContext) {
+    let env = crate::agent::shell_path();
+    if crate::lsp::which("rust-analyzer", env.as_deref()).filter(|p| !crate::lsp::proxy_missing(p)).is_none() {
+        eprintln!("rust-analyzer isn't installed; skipping");
+        return;
+    }
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    let main_rs = project.join("src/main.rs");
+    let util_rs = project.join("src/util.rs");
+    d.act(|s, cx| s.open(TabKind::File(main_rs.clone()), cx));
+    d.wait("rust-analyzer to be ready", 240, |d| d.read(|s| s.lsp_badge(&main_rs).is_some_and(|b| b.text == "rust-analyzer")));
+
+    // `#` and a name: the server's finds, ↵ goes to the one picked.
+    // Keys go where focus is: the workspace's own, as after a click on the file.
+    let ws = d.ws.clone();
+    d.cx.update(|window, cx| ws.read(cx).focus.focus(window));
+    d.keys("cmd-t");
+    assert!(d.read(|s| s.launcher.open));
+    assert_eq!(d.cx.update(|_, cx| ws.read(cx).launcher.input.read(cx).value().to_string()), "#");
+    d.keys("t w i c e");
+    let names = |d: &mut Driver| d.read(|s| s.launcher.symbols.found.iter().map(|f| f.name.clone()).collect::<Vec<_>>());
+    d.wait("`twice` among the project's symbols", 120, |d| {
+        d.cx.executor().advance_clock(super::launcher::SYMBOL_DELAY + Duration::from_millis(50));
+        if names(d).iter().any(|n| n == "twice") {
+            return true;
+        }
+        // Still indexing: ask again.
+        d.act(|s, cx| {
+            s.launcher.symbols = Default::default();
+            s.refresh_symbols(cx);
+        });
+        std::thread::sleep(Duration::from_millis(300));
+        false
+    });
+    d.keys("enter");
+    assert!(d.read(|s| !s.launcher.open));
+    assert_eq!(d.active(), TabKind::File(util_rs.clone()));
+    assert_eq!(d.picked(), Some(("twice".into(), 1)));
+
+    // `@` lists the file's own symbols, in order.
+    d.keys("cmd-r");
+    d.wait("util.rs's symbols", 60, |d| !names(d).is_empty());
+    assert_eq!(names(&mut d), vec!["twice".to_string()]);
+    // The row spans the panel, inset alike on both sides.
+    let (panel, row) = (d.cx.debug_bounds("launcher").unwrap(), d.cx.debug_bounds("launcher-symbol:0").unwrap());
+    let (left, right) = (row.left() - panel.left(), panel.right() - row.right());
+    assert!(left > px(2.) && (left - right).abs() < px(1.), "row inset {left:?} left, {right:?} right");
+
+    // A file with thousands of symbols draws only the rows in view, and the
+    // selection brings its row into view.
+    d.act(|s, cx| {
+        let one = s.launcher.symbols.found[0].clone();
+        let many = (0..5000).map(|i| super::launcher::Found { name: format!("sym{i}"), ..one.clone() }).collect();
+        s.launcher.symbols.found = std::rc::Rc::new(many);
+        s.rank_symbols(cx);
+    });
+    assert_eq!(d.read(|s| s.launcher.symbols.shown.len()), 5000);
+    assert!(d.cx.debug_bounds("launcher-symbol:0").is_some());
+    assert!(d.cx.debug_bounds("launcher-symbol:40").is_none(), "rows out of view aren't drawn");
+    d.keys("up");
+    assert_eq!(d.read(|s| s.launcher.selected), 4999);
+    assert!(d.cx.debug_bounds("launcher-symbol:4999").is_some(), "the last row scrolled into view");
+    assert!(d.cx.debug_bounds("launcher-symbol:2500").is_none());
+    d.keys("escape");
+    assert!(d.read(|s| !s.launcher.open));
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
 /// Closing ⌘K or the find bar gives the keys back to what had them.
 #[gpui::test]
 fn panels_give_focus_back(cx: &mut TestAppContext) {
@@ -2898,6 +3335,55 @@ fn working_threads_list_on_hover(cx: &mut TestAppContext) {
     d.cx.executor().advance_clock(super::working::CLOSE_GRACE + Duration::from_millis(50));
     d.settle();
     assert!(!d.read(|s| s.working.open), "and then closes");
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
+/// Dragging over a paragraph in the thread selects it, and ⌘ C copies it.
+#[gpui::test]
+fn copies_text_selected_in_the_thread(cx: &mut TestAppContext) {
+    use crate::model::{Block, Message};
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    d.act(|s, cx| {
+        s.start_thread(cx);
+        let thread = s.current_thread_mut().unwrap();
+        thread.blocks.push(Block::User(Message { text: "Say something".into(), at: None, from: Default::default() }));
+        thread.blocks.push(Block::Text("The lighthouse keeper woke.".into()));
+    });
+    d.settle();
+    // A line selected in a diff first: the thread's selection comes after it.
+    let main_rs = project.join("src/main.rs");
+    d.act(|s, cx| s.open(TabKind::GitDiff(main_rs.clone(), false), cx));
+    let diff = LineSource::GitDiff(main_rs.clone(), false);
+    d.wait("the Git diff", 30, |d| d.read(|s| s.diff_sides(&diff).is_some()));
+    let added = d.diff_row(&diff, LineKind::Add, "again");
+    let at = d.point(added, 30);
+    d.cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+    d.cx.simulate_event(MouseDownEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::none(), click_count: 3, first_mouse: false });
+    d.cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    d.settle();
+    assert!(d.read(|s| s.code_text_selected()).is_some());
+    d.act(|s, cx| s.open(TabKind::Chat, cx));
+    d.settle();
+    let segment = d.read(|s| {
+        let selection = s.selection.borrow();
+        (0..4).find_map(|n| selection.bounds((1, n)).map(|b| ((1, n), b)))
+    });
+    let (_, bounds) = segment.expect("the paragraph is drawn");
+    let y = bounds.center().y;
+    let (from, to) = (point(bounds.left() + px(1.), y), point(bounds.right() - px(1.), y));
+    d.cx.simulate_mouse_move(from, None, Modifiers::none());
+    d.cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    d.cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    d.cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    d.settle();
+    let selected = d.read(|s| s.selection.borrow().text());
+    assert!(selected.as_deref().is_some_and(|t| t.contains("lighthouse")), "selected: {selected:?}");
+    d.keys("cmd-c");
+    let copied = d.cx.read_from_clipboard().and_then(|c| c.text());
+    assert_eq!(copied, selected);
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }
 

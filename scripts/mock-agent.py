@@ -5,7 +5,8 @@ Speaks just enough of the Agent Client Protocol (v1, JSON-RPC over stdio) to
 drive every part of a thread: streamed text, thoughts, tool calls, an edit that
 asks permission first, a plan, usage, switchable model / effort / mode, and
 reloading an earlier session (which replays it, as real agents do).
-A prompt containing "sign in" is refused the way a signed-out agent refuses one.
+A prompt containing "long" answers with some 900 blocks, for a very long
+transcript. A prompt containing "sign in" is refused the way a signed-out agent refuses one.
 "hand off: <task>" hands the task to a child thread through Chat's own tool
 server (delegate_task), and a hand-off's result Chat sends back gets a reply.
 
@@ -185,6 +186,18 @@ def turn(rid, session, prompt, cwd):
                                                 "question_0_custom": {"type": "string", "title": "Other",
                                                                       "description": "Type your own answer (optional)."}}}})
         say(session, "agent_message_chunk", "Answer: " + json.dumps(answer, sort_keys=True))
+        return finish(rid, session)
+
+    if "long" in prompt.lower():
+        # A turn of some 900 blocks, to exercise a very long transcript.
+        for i in range(300):
+            if cancelled.is_set():
+                break
+            update(session, {"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": f"Step {i}: what next?"}})
+            tool(session, f"{n}-long-{i}", f"Read src/step_{i}.rs", "read", pause=0)
+            text = f"Paragraph {i}: the lighthouse keeper counted the waves again.\n\n```rust\nfn step_{i}() -> u32 {{\n    {i}\n}}\n```\n"
+            update(session, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
+            time.sleep(0.005)
         return finish(rid, session)
 
     if "explain" in prompt.lower():

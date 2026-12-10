@@ -670,46 +670,16 @@ impl Composer {
         }
     }
 
-    /// The hovered chip's picture, above it with its bottom-left at the chip's top-left.
+    /// The hovered chip's picture or comment, above it with its bottom-left at the chip's top-left.
     fn preview(&self, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
         let (index, chip) = self.hovered?;
-        // A comment's chip shows what was said, above it.
-        if let Some(comment) = crate::mention::Comment::from_reference(&self.doc.chips().get(index)?.reference) {
-            let anchored = anchored()
-                .position(chip.origin - point(px(0.), px(PREVIEW_GAP)))
-                .anchor(Corner::BottomLeft)
-                .snap_to_window_with_margin(px(8.))
-                .child(comment_card(&comment, palette(cx)));
-            return Some(deferred(anchored).with_priority(2).into_any_element());
-        }
-        let path = self.doc.chips().get(index)?.image.clone().filter(|p| p.is_file())?;
-        // Decoded through the asset cache, which draws the composer again once
-        // it's ready; until then there's nothing to show.
-        let picture = window.use_asset::<ImageAssetLoader>(&Resource::Path(path.into()), cx)?.ok()?;
-        let natural = picture.size(0);
-        let (w, h) = (natural.width.0.max(1) as f32, natural.height.0.max(1) as f32);
-        // Shrunk to fit, never grown; the box keeps the picture's shape.
-        let scale = (PREVIEW_MAX.width / w).min(PREVIEW_MAX.height / h).min(1.);
-        let colors = palette(cx);
-        let card = div()
-            .p_1()
-            .bg(rgb(colors.popover))
-            .border_1()
-            .border_color(rgb(colors.popover_border))
-            .rounded(px(8.))
-            .shadow_lg()
-            .child(img(picture).w(px(w * scale)).h(px(h * scale)).rounded(px(5.)));
-        Some(
-            deferred(
-                anchored()
-                    .position(chip.origin - point(px(0.), px(PREVIEW_GAP)))
-                    .anchor(Corner::BottomLeft)
-                    .snap_to_window_with_margin(px(8.))
-                    .child(card),
-            )
-            .with_priority(2)
-            .into_any_element(),
-        )
+        let mention = self.doc.chips().get(index)?;
+        // A comment's chip shows what was said.
+        let card = match crate::mention::Comment::from_reference(&mention.reference) {
+            Some(comment) => comment_card(&comment, palette(cx)),
+            None => image_card(mention.image.as_deref()?, window, cx)?,
+        };
+        Some(chip_preview(chip, card))
     }
 
     fn scroll_wheel(&mut self, e: &ScrollWheelEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -1169,6 +1139,38 @@ impl Element for ComposerElement {
             }
         });
     }
+}
+
+/// A hovered chip's card, above it with its bottom-left at the chip's top-left.
+pub fn chip_preview(chip: Bounds<Pixels>, card: Div) -> AnyElement {
+    deferred(anchored().position(chip.origin - point(px(0.), px(PREVIEW_GAP))).anchor(Corner::BottomLeft).snap_to_window_with_margin(px(8.)).child(card))
+        .with_priority(2)
+        .into_any_element()
+}
+
+/// A picture as a hovered chip shows it, shrunk to fit and never grown.
+/// Decoded through the asset cache, which draws the view again once it's
+/// ready; until then, or if it's gone, there's nothing to show.
+pub fn image_card(path: &std::path::Path, window: &mut Window, cx: &mut App) -> Option<Div> {
+    if !path.is_file() {
+        return None;
+    }
+    let picture = window.use_asset::<ImageAssetLoader>(&Resource::Path(path.into()), cx)?.ok()?;
+    let natural = picture.size(0);
+    let (w, h) = (natural.width.0.max(1) as f32, natural.height.0.max(1) as f32);
+    // The box keeps the picture's shape.
+    let scale = (PREVIEW_MAX.width / w).min(PREVIEW_MAX.height / h).min(1.);
+    let colors = palette(cx);
+    Some(
+        div()
+            .p_1()
+            .bg(rgb(colors.popover))
+            .border_1()
+            .border_color(rgb(colors.popover_border))
+            .rounded(px(8.))
+            .shadow_lg()
+            .child(img(picture).w(px(w * scale)).h(px(h * scale)).rounded(px(5.))),
+    )
 }
 
 /// A comment as its hover card shows it: what it's about, then what was said.

@@ -137,6 +137,7 @@ pub fn tab_glyph(kind: &TabKind) -> Icon {
         TabKind::Browser(_) => Glyph::Globe.into(),
         TabKind::Commits(_) => Glyph::Graph.into(),
         TabKind::Subagent(_) | TabKind::Thread(_) => Glyph::Subagent.into(),
+        TabKind::Search => IconName::Search.into(),
     }
 }
 
@@ -294,13 +295,87 @@ fn new_file_entries(weak: &WeakEntity<Workspace>, dir: &Path, position: Point<Pi
     vec![item("New file…", IconName::File.into(), false), item("New folder…", Glyph::FolderPlus.into(), true)]
 }
 
+/// The foot of a project's menu: pictures found in its files to use as its
+/// icon, the one in use checked, then any picture on disk, or its initials again.
+fn icon_entries(
+    weak: &WeakEntity<Workspace>,
+    project: &crate::model::Project,
+    icons: &[(PathBuf, crate::project_icon::Suggestion)],
+) -> Vec<crate::menu::Entry> {
+    let id = project.id;
+    let mut entries = vec![crate::menu::Entry::Separator, crate::menu::Entry::Label("Icon".into())];
+    let item = |label: String, detail: String, source: PathBuf, drawn: PathBuf| {
+        let weak = weak.clone();
+        let checked = project.icon.as_ref() == Some(&source);
+        crate::menu::Entry::Item(
+            crate::menu::Item::new(label).detail(detail).image(drawn).checked(checked).on_click(move |_, cx| {
+                let _ = weak.update(cx, |s, cx| s.set_project_icon(id, Some(source.clone()), cx));
+            }),
+        )
+    };
+    // One picked by hand, from outside what was found, stays on offer.
+    if let (Some(icon), Some(drawn)) = (&project.icon, &project.icon_drawn)
+        && !icons.iter().any(|(_, s)| &s.path == icon)
+    {
+        let name = icon.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        entries.push(item("Chosen image".into(), name, icon.clone(), drawn.clone()));
+    }
+    for (drawn, suggestion) in icons {
+        let shown = project.relative(&suggestion.path).to_string_lossy().into_owned();
+        entries.push(item(suggestion.kind.into(), shown, suggestion.path.clone(), drawn.clone()));
+    }
+    let choose = weak.clone();
+    entries.push(crate::menu::Entry::Item(crate::menu::Item::new("Choose image…").icon(IconName::Folder).on_click(
+        move |window, cx| {
+            let _ = choose.update(cx, |s, cx| s.choose_project_icon(id, window, cx));
+        },
+    )));
+    if project.icon.is_some() {
+        let reset = weak.clone();
+        entries.push(crate::menu::Entry::Item(crate::menu::Item::new("Use initials").icon(Glyph::FileText).on_click(
+            move |_, cx| {
+                let _ = reset.update(cx, |s, cx| s.set_project_icon(id, None, cx));
+            },
+        )));
+    }
+    entries
+}
+
 impl Workspace {
     pub(super) fn agent_glyph(&self, agent: usize) -> Icon {
         agent_glyph(self.settings.agents.get(agent))
     }
-    /// What a right-click on a project offers.
+    /// What a right-click on a project offers. Its files are looked through
+    /// for icons first, off the main thread; the menu opens once that's done.
     fn project_menu(&mut self, index: usize, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(project) = self.projects.get(index) else { return };
+        let (id, roots) = (project.id, project.roots());
+        let scan = cx.background_executor().spawn(async move {
+            crate::project_icon::suggest(&roots)
+                .into_iter()
+                .filter_map(|s| Some((crate::project_icon::drawable(&s.path)?, s)))
+                .collect::<Vec<_>>()
+        });
+        self.icon_scan = Some(cx.spawn_in(window, async move |this, cx| {
+            let icons = scan.await;
+            let _ = this.update_in(cx, |s, window, cx| {
+                // The rail may have changed while the files were read.
+                if let Some(index) = s.projects.iter().position(|p| p.id == id) {
+                    s.open_project_menu(index, icons, position, window, cx);
+                }
+            });
+        }));
+    }
+    fn open_project_menu(
+        &mut self,
+        index: usize,
+        icons: Vec<(PathBuf, crate::project_icon::Suggestion)>,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let weak = cx.weak_entity();
+        let icons = Rc::new(icons);
         let build: crate::menu::Builder = Rc::new(move |cx: &App| {
             let Some(this) = weak.upgrade() else { return Vec::new() };
             let Some(project) = this.read(cx).projects.get(index) else { return Vec::new() };
@@ -326,9 +401,10 @@ impl Workspace {
                     }),
                 ));
             }
+            entries.extend(icon_entries(&weak, project, &icons));
             entries
         });
-        self.open_popover("project-menu", position, Corner::TopLeft, 200., None, build, window, cx);
+        self.open_popover("project-menu", position, Corner::TopLeft, 240., None, build, window, cx);
     }
 
     /// A right-click on a file or folder in the Files page.
@@ -638,6 +714,7 @@ impl Workspace {
             };
             let item = row()
                 .id(("project", i))
+                .debug_selector(move || format!("project:{i}"))
                 .relative()
                 .w(px(RAIL))
                 .h(px(42.))
@@ -663,15 +740,29 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .map(|s| match p.path {
-                            Some(_) => s.child(face(
+                        .map(|s| match (&p.path, &p.icon_drawn) {
+                            // Its own picture, on a tile tinted like the folder's.
+                            (Some(_), Some(drawn)) => s
+                                .rounded(px(9.))
+                                .bg(Hsla::from(rgb(hue)).opacity(if active { 0.24 } else { 0.10 }))
+                                .when(!active, |s| s.group_hover("project", move |s| s.bg(Hsla::from(rgb(hue)).opacity(0.2))))
+                                .child(
+                                    img(drawn.clone())
+                                        .size(px(24.))
+                                        .rounded(px(5.))
+                                        .object_fit(ObjectFit::Contain)
+                                        // Stale projects fade to grey, as their initials do.
+                                        .grayscale(stale)
+                                        .when(stale, |i| i.opacity(0.6)),
+                                ),
+                            (Some(_), None) => s.child(face(
                                 &p.name,
                                 hue,
                                 34.,
                                 if active { 0.24 } else { 0.14 },
                                 (!active).then_some(0.24),
                             )),
-                            None => s
+                            (None, _) => s
                                 .rounded_full()
                                 .border_2()
                                 .border_color(if active { Hsla::from(rgb(colors.blue)) } else { transparent_black() })
@@ -1162,6 +1253,7 @@ impl Workspace {
                 Some((p, i)) => (self.projects[p].threads[i].title.to_string(), "Hand-off".into()),
                 None => ("Thread".into(), String::new()),
             },
+            TabKind::Search => self.search_tab_name(cx),
             TabKind::Subagent(id) => {
                 let tool = self.current_thread().and_then(|t| crate::model::find_subagent(&t.blocks, id));
                 let kind = tool.and_then(|t| t.subagent.as_ref()?.kind.clone());
@@ -1209,6 +1301,10 @@ impl Workspace {
                     TabKind::Commits(root) => format!("Commits · {}", full(root)),
                     TabKind::CommitDiff(root, sha, path) => format!("Commit {} · {}", super::history::short(sha), full(&root.join(path))),
                     TabKind::Thread(_) => format!("Hand-off · {}", self.tab_name(&t.kind, cx).0),
+                    TabKind::Search => {
+                        let (_, query) = self.search_tab_name(cx);
+                        if query.is_empty() { "Search the project".to_string() } else { format!("Search · {query}") }
+                    }
                     TabKind::Subagent(_) => {
                         let (name, kind) = self.tab_name(&t.kind, cx);
                         if kind.is_empty() { format!("Subagent · {name}") } else { format!("{kind} subagent · {name}") }
@@ -1354,7 +1450,7 @@ impl Workspace {
                     "Nothing is unstaged in this file anymore. This diff is out of date."
                 })
             }
-            TabKind::Chat | TabKind::Terminal(_) | TabKind::ServerLog(..) | TabKind::GitOutput(_) | TabKind::Browser(_) | TabKind::Commits(_) | TabKind::CommitDiff(..) | TabKind::Subagent(_) | TabKind::Thread(_) => None,
+            TabKind::Chat | TabKind::Terminal(_) | TabKind::ServerLog(..) | TabKind::GitOutput(_) | TabKind::Browser(_) | TabKind::Commits(_) | TabKind::CommitDiff(..) | TabKind::Subagent(_) | TabKind::Thread(_) | TabKind::Search => None,
         }
     }
 
@@ -1374,6 +1470,7 @@ impl Workspace {
             TabKind::CommitDiff(root, sha, path) => return self.commit_diff_view(root, sha, path, window, cx),
             TabKind::Subagent(id) => return self.subagent_view(id, window, cx),
             TabKind::Thread(row) => return self.child_view(*row, window, cx),
+            TabKind::Search => return self.project_search_view(window, cx),
         };
         // A Git diff that failed to load already says why in its place.
         let explained = match kind {

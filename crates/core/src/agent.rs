@@ -1128,6 +1128,63 @@ fn store_image_in(dir: &Path, bytes: &[u8], ext: &str) -> Option<PathBuf> {
     Some(path)
 }
 
+/// Whether an image link is on the web, to be downloaded before it's drawn.
+pub fn is_remote_image(url: &str) -> bool {
+    let url = url.strip_prefix('<').and_then(|u| u.strip_suffix('>')).unwrap_or(url);
+    url.starts_with("https://") || url.starts_with("http://")
+}
+
+/// A web image downloaded into the images folder, named by its address so it's
+/// fetched once. Blocks while curl runs. `None` when it can't be had or isn't a
+/// picture GPUI draws (web addresses often have no extension, so the bytes decide).
+pub fn fetch_remote_image(url: &str) -> Option<PathBuf> {
+    fetch_remote_image_in(&images_dir().join("web"), url)
+}
+
+fn fetch_remote_image_in(dir: &Path, url: &str) -> Option<PathBuf> {
+    use sha2::Digest;
+    let url = url.strip_prefix('<').and_then(|u| u.strip_suffix('>')).unwrap_or(url);
+    if !is_remote_image(url) {
+        return None;
+    }
+    let name = format!("{:x}", sha2::Sha256::digest(url.as_bytes()));
+    let name = &name[..32];
+    std::fs::create_dir_all(dir).ok()?;
+    if let Some(kept) = std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).find(|p| p.file_stem().is_some_and(|s| s == name)) {
+        return Some(kept);
+    }
+    let part = dir.join(format!("{name}.part"));
+    let ok = std::process::Command::new("curl")
+        .args(["-fsSL", "--max-time", "30", "--max-filesize"])
+        .arg(MAX_KEPT_IMAGE.to_string())
+        .args(["-A", "Mozilla/5.0", "-o"])
+        .arg(&part)
+        .arg("--")
+        .arg(url)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    let bytes = ok.then(|| std::fs::read(&part).ok()).flatten();
+    let ext = bytes.as_deref().and_then(|b| match image::guess_format(b).ok()? {
+        image::ImageFormat::Png => Some("png"),
+        image::ImageFormat::Jpeg => Some("jpg"),
+        image::ImageFormat::Gif => Some("gif"),
+        image::ImageFormat::WebP => Some("webp"),
+        image::ImageFormat::Bmp => Some("bmp"),
+        image::ImageFormat::Tiff => Some("tiff"),
+        _ => None,
+    });
+    let Some(ext) = ext else {
+        let _ = std::fs::remove_file(&part);
+        return None;
+    };
+    let path = dir.join(format!("{name}.{ext}"));
+    std::fs::rename(&part, &path).ok()?;
+    Some(path)
+}
+
 /// Where an image link points on this machine: an absolute path, `~/…` or
 /// `file://…`. Only images GPUI can draw count; other files stay links.
 pub fn local_image(url: &str) -> Option<PathBuf> {
@@ -1144,6 +1201,27 @@ pub fn local_image(url: &str) -> Option<PathBuf> {
 
 /// Images past this size are left where they are rather than copied.
 const MAX_KEPT_IMAGE: u64 = 32 * 1024 * 1024;
+
+/// A copy in the images folder of an image dropped from the temporary folder,
+/// which macOS clears: a screenshot dragged from its floating preview is one.
+/// The copy is still there when the agent reads it, and goes to the agent as
+/// the image itself. Images anywhere else keep their own path.
+pub fn keep_dropped_image(path: &Path) -> Option<PathBuf> {
+    keep_temp_image_in(path, &std::env::temp_dir(), &images_dir())
+}
+
+fn keep_temp_image_in(path: &Path, temp: &Path, dir: &Path) -> Option<PathBuf> {
+    // `/var` is a link to `/private/var`, so compare where both really are.
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    if !is_image(&path.to_string_lossy()) || !real(path).starts_with(real(temp)) {
+        return None;
+    }
+    if !std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() <= MAX_KEPT_IMAGE) {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    store_image_in(dir, &bytes, &path.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase())
+}
 
 /// `text` with the local images it shows copied into the images folder and
 /// pointed at there, so a screenshot an agent left in `/tmp` still shows
@@ -1482,6 +1560,46 @@ mod tests {
                     @/Users/a/Library/Application Support/Chat/images/ab12.png, then \
                     @/Users/a/Library/Application Support/Chat/images/cd34.jpg. Not @/elsewhere/x.png";
         assert_eq!(super::mentioned_images(text, dir), vec![dir.join("ab12.png"), dir.join("cd34.jpg")]);
+    }
+
+    #[test]
+    fn dropped_screenshots_are_kept_in_the_images_folder() {
+        let root = std::env::temp_dir().join(format!("chat-drop-keep-{}", std::process::id()));
+        let (temp, kept, project) = (root.join("T"), root.join("images"), root.join("project"));
+        let shot = temp.join("TemporaryItems/NSIRD_screencaptureui_x/Screenshot 2026-12-04 at 11.03.47 AM.png");
+        std::fs::create_dir_all(shot.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::write(&shot, b"\x89PNGshot").unwrap();
+        std::fs::write(temp.join("notes.txt"), b"text").unwrap();
+        std::fs::write(project.join("hero.png"), b"\x89PNGhero").unwrap();
+
+        let copy = keep_temp_image_in(&shot, &temp, &kept).expect("a screenshot in the temp folder is kept");
+        assert_eq!(copy.parent(), Some(kept.as_path()));
+        std::fs::remove_file(&shot).unwrap();
+        assert_eq!(std::fs::read(&copy).unwrap(), b"\x89PNGshot", "the copy outlives the temp file");
+        // Sent as a mention of the copy, it goes to the agent as the image itself.
+        let text = format!("look @{} please", copy.display());
+        assert_eq!(mentioned_images(&text, &kept), vec![copy.clone()]);
+        assert!(matches!(image_block(&copy), Some(ContentBlock::Image(_))));
+
+        assert_eq!(keep_temp_image_in(&project.join("hero.png"), &temp, &kept), None, "a project image keeps its path");
+        assert_eq!(keep_temp_image_in(&temp.join("notes.txt"), &temp, &kept), None, "only images are copied");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn web_images_are_fetched_once() {
+        use sha2::Digest;
+        let dir = std::env::temp_dir().join(format!("chat-web-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let url = "https://x.invalid/a?fmt=jpeg";
+        let name = format!("{:x}", sha2::Sha256::digest(url.as_bytes()));
+        std::fs::write(dir.join(format!("{}.jpg", &name[..32])), b"jpg").unwrap();
+        assert_eq!(fetch_remote_image_in(&dir, &format!("<{url}>")), Some(dir.join(format!("{}.jpg", &name[..32]))), "kept from before");
+        assert_eq!(fetch_remote_image_in(&dir, "/tmp/a.png"), None, "not on the web");
+        assert_eq!(fetch_remote_image_in(&dir, "https://x.invalid/b.png"), None, "can't be had");
+        assert!(!std::fs::read_dir(&dir).unwrap().flatten().any(|e| e.path().extension().is_some_and(|x| x == "part")));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -1153,11 +1153,15 @@ pub struct Project {
     pub folders: Vec<PathBuf>,
     /// Set when the main folder is another project's too; see [`Project::key`].
     pub own_key: Option<String>,
+    /// The picture it goes by on the rail, if one was picked: the file as
+    /// chosen, and what's drawn for it (a PNG made from an `.ico`, say).
+    pub icon: Option<PathBuf>,
+    pub icon_drawn: Option<PathBuf>,
     pub threads: Vec<Thread>,
 }
 impl Project {
     pub fn chats() -> Self {
-        Self { id: next_project_id(), name: "Chats".into(), path: None, folders: Vec::new(), own_key: None, threads: Vec::new() }
+        Self { id: next_project_id(), name: "Chats".into(), path: None, folders: Vec::new(), own_key: None, icon: None, icon_drawn: None, threads: Vec::new() }
     }
     /// What the project's threads and picks are filed under: its main folder's
     /// path, unless it shares that folder with another project. Empty for chats.
@@ -1175,6 +1179,8 @@ impl Project {
             path: Some(entry.path),
             folders: entry.folders,
             own_key: entry.key,
+            icon_drawn: entry.icon.as_deref().and_then(crate::project_icon::drawable),
+            icon: entry.icon,
             threads: Vec::new(),
         }
     }
@@ -1182,7 +1188,7 @@ impl Project {
     pub fn entry(&self) -> Option<crate::settings::ProjectEntry> {
         let path = self.path.clone()?;
         let name = (self.name != folder_name(&path)).then(|| self.name.clone());
-        Some(crate::settings::ProjectEntry { path, name, folders: self.folders.clone(), key: self.own_key.clone() })
+        Some(crate::settings::ProjectEntry { path, name, folders: self.folders.clone(), key: self.own_key.clone(), icon: self.icon.clone() })
     }
     /// Every folder the project spans, the main one first.
     pub fn roots(&self) -> Vec<PathBuf> {

@@ -133,7 +133,53 @@ pub fn options(spec: &ServerSpec, root: &Path) -> Option<serde_json::Value> {
             map.insert("tsserver".into(), serde_json::json!({ "path": lib }));
         }
     }
+    // rust-analyzer's symbol search finds only types unless told otherwise;
+    // ⌘K's `#` wants functions and constants too. A setting of the user's stays.
+    if spec.name == "rust-analyzer" {
+        let all = options.get_or_insert_with(|| serde_json::json!({}));
+        let search = ["workspace", "symbol", "search"]
+            .iter()
+            .try_fold(&mut *all, |at, key| at.as_object_mut().map(|m| m.entry(*key).or_insert_with(|| serde_json::json!({}))));
+        if let Some(search) = search.and_then(serde_json::Value::as_object_mut) {
+            search.entry("kind").or_insert_with(|| "all_symbols".into());
+        }
+        // It skips the workspace's own `target`, but walks a nested crate's
+        // (an excluded member's, say): gigabytes, and until that walk is done
+        // it knows no symbols at all. A list of the user's stays.
+        let nested = nested_targets(root);
+        if !nested.is_empty()
+            && let Some(map) = all.as_object_mut()
+            && let Some(files) = map.entry("files").or_insert_with(|| serde_json::json!({})).as_object_mut()
+            && !files.contains_key("exclude")
+            && !files.contains_key("excludeDirs")
+        {
+            files.insert("exclude".into(), nested.into());
+        }
+    }
     options
+}
+
+/// The build folders of the Cargo crates below `root`, but not its own, as
+/// paths relative to it. Ignored folders aren't looked in, but a crate's
+/// `target` is found by its `Cargo.toml`, ignored or not.
+fn nested_targets(root: &Path) -> Vec<String> {
+    // What's ignored (dependencies, output) is skipped, git or not. A crate's
+    // build folder is too, ignored or not: it's what's being looked for.
+    let walk = ignore::WalkBuilder::new(root)
+        .max_depth(Some(5))
+        .require_git(false)
+        .filter_entry(|e| !(e.file_name() == "target" && e.path().parent().is_some_and(|p| p.join("Cargo.toml").is_file())))
+        .build();
+    let mut found: Vec<String> = walk
+        .flatten()
+        .filter(|e| e.file_name() == "Cargo.toml" && e.depth() > 1)
+        .filter_map(|e| {
+            let target = e.path().parent()?.join("target");
+            target.is_dir().then(|| target.strip_prefix(root).ok().map(|p| p.to_string_lossy().into_owned()))?
+        })
+        .collect();
+    found.sort();
+    found
 }
 
 /// Chat's folder for the servers it installs.
@@ -337,5 +383,48 @@ mod tests {
         let why = missing(&ts, Some("/nonexistent")).unwrap();
         assert!(why.contains("Node.js"), "{why}");
         assert!(missing(&spec("clangd"), Some("/nonexistent")).unwrap().contains("isn't on your PATH"));
+    }
+}
+
+#[cfg(test)]
+mod symbol_option_tests {
+    use super::*;
+
+    #[test]
+    fn rust_analyzer_searches_every_kind_of_symbol() {
+        let ra = ServerSpec::defaults().into_iter().find(|s| s.name == "rust-analyzer").unwrap();
+        let given = options(&ra, Path::new("/tmp")).unwrap();
+        assert_eq!(given["workspace"]["symbol"]["search"]["kind"], "all_symbols");
+        // The user's own choice, and their other options, are kept.
+        let mut mine = ra.clone();
+        mine.options = Some(serde_json::json!({
+            "cargo": { "features": "all" },
+            "workspace": { "symbol": { "search": { "kind": "only_types", "limit": 50 } } },
+        }));
+        let given = options(&mine, Path::new("/tmp")).unwrap();
+        assert_eq!(given["workspace"]["symbol"]["search"], serde_json::json!({ "kind": "only_types", "limit": 50 }));
+        assert_eq!(given["cargo"]["features"], "all");
+    }
+
+    #[test]
+    fn rust_analyzer_skips_nested_crates_build_folders() {
+        let root = std::env::temp_dir().join(format!("chat-nested-targets-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for dir in ["target", "src", "mobile/bridge/target/debug", "mobile/bridge/src", "crates/a/src"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        for toml in ["Cargo.toml", "mobile/bridge/Cargo.toml", "crates/a/Cargo.toml"] {
+            std::fs::write(root.join(toml), "").unwrap();
+        }
+        // Ignored, as such folders usually are: still found by its crate.
+        std::fs::write(root.join(".gitignore"), "/target/\nmobile/bridge/target/\n").unwrap();
+        let ra = ServerSpec::defaults().into_iter().find(|s| s.name == "rust-analyzer").unwrap();
+        let given = options(&ra, &root).unwrap();
+        assert_eq!(given["files"]["exclude"], serde_json::json!(["mobile/bridge/target"]));
+        // The user's own list is theirs.
+        let mut mine = ra.clone();
+        mine.options = Some(serde_json::json!({ "files": { "exclude": ["vendor"] } }));
+        assert_eq!(options(&mine, &root).unwrap()["files"]["exclude"], serde_json::json!(["vendor"]));
+        std::fs::remove_dir_all(&root).ok();
     }
 }
