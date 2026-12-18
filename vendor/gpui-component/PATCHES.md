@@ -75,3 +75,11 @@ objc2-core-foundation are added (macOS, behind `webview`) for it.
 `actions` is public, so the chat composer (its own text element) can handle
 `SelectLeft`, `SelectRight`, `SelectUp` and `SelectDown`, which the input's
 key bindings dispatch from there.
+
+## `src/title_bar.rs`
+
+On Windows the title bar occludes what's behind it. Otherwise a focusable
+ancestor (the app's root tracks focus) calls `prevent_default` on the press,
+GPUI 0.2.2 then reports WM_NCLBUTTONDOWN as handled, and Windows never starts
+the drag or presses minimize, maximize or close. Clickable things inside the
+bar occlude too (in the app), so they stay clicks rather than drag area.

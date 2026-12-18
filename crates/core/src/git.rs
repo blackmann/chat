@@ -1415,7 +1415,7 @@ fn discard(root: &Path, entries: &[Entry], staged: bool) -> Result<(), String> {
     for path in trash {
         let file = root.join(&path);
         if file.symlink_metadata().is_ok() {
-            crate::trash::trash(&file).map_err(|e| format!("Couldn't move {} to the Trash: {e}", path.display()))?;
+            crate::trash::trash(&file).map_err(|e| format!("Couldn't move {} to the {}: {e}", path.display(), crate::platform::TRASH))?;
         }
     }
     Ok(())

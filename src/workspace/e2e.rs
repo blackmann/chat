@@ -163,7 +163,10 @@ impl Driver<'_> {
     }
 
     fn keys(&mut self, keys: &str) {
-        self.cx.simulate_keystrokes(keys);
+        // The app's shortcuts are bound as `secondary-…`: ⌘ on the Mac, Ctrl
+        // elsewhere. Tests write them as ⌘ and get the platform's key.
+        let keys = if cfg!(target_os = "macos") { keys.to_string() } else { keys.replace("cmd-", "secondary-") };
+        self.cx.simulate_keystrokes(&keys);
         self.settle();
     }
 
@@ -748,7 +751,8 @@ fn finds_in_the_terminal(cx: &mut TestAppContext) {
     });
     d.cx.update(|_, cx| term.update(cx, |t, cx| t.type_text("printf 'needle\\nhay\\nneedle\\n'\n", cx)));
     d.settle();
-    d.keys("cmd-f");
+    // Off the Mac Ctrl F belongs to the shell; the terminal finds on Ctrl Shift F.
+    d.keys(if cfg!(target_os = "macos") { "cmd-f" } else { "ctrl-shift-f" });
     d.settle();
     assert!(!d.read(|s| s.thread_find_open), "⌘ F in the terminal opened the thread's find");
     assert!(d.cx.update(|_, cx| term.read(cx).find_state().is_some()), "the terminal's find didn't open");
@@ -829,7 +833,7 @@ fn offers_other_editors(cx: &mut TestAppContext) {
     d.settle();
     assert_eq!(d.read(|s| s.popup_anchor), Some(super::panes::OPEN_WITH));
     let (items, _) = labels(&mut d).expect("a list of editors");
-    assert_eq!(items, ["Coder [img]", "Jotter", "Reveal in Finder"]);
+    assert_eq!(items, ["Coder [img]", "Jotter", chat_core::platform::REVEAL]);
     d.keys("escape");
     assert!(d.read(|s| s.popup.is_none()));
 
@@ -852,7 +856,7 @@ fn offers_other_editors(cx: &mut TestAppContext) {
     };
     let at = right_click(&mut d, "notes.go");
     let (items, _) = labels(&mut d).expect("a menu on the file");
-    assert_eq!(items, ["New file…", "New folder…", "Open with", "Reveal in Finder", "Open in new window", "Copy link", "Copy permalink", "Move to Trash"]);
+    assert_eq!(items, ["New file…", "New folder…", "Open with", chat_core::platform::REVEAL, "Open in new window", "Copy link", "Copy permalink", chat_core::text!("Move to {TRASH}")]);
     hover_first(&mut d, at);
     let (_, sub) = labels(&mut d).unwrap();
     assert_eq!(sub.expect("the submenu opens"), ["Coder [img]", "Jotter"]);
@@ -1585,7 +1589,7 @@ fn composer_chips_edit_as_one_piece(cx: &mut TestAppContext) {
     assert_eq!(state(&mut d), ("see # now".to_string(), 1));
 
     // Word moves treat the chip as a word.
-    d.keys("cmd-right alt-left alt-left alt-shift-right");
+    d.keys(if cfg!(target_os = "macos") { "cmd-right alt-left alt-left alt-shift-right" } else { "end ctrl-left ctrl-left ctrl-shift-right" });
     let selected = d.cx.update(|_, cx| composer.read(cx).selected());
     assert_eq!((selected.text.as_str(), selected.chips.len()), (super::composer::doc::OBJ_STR, 1), "the chip alone is selected");
 
@@ -2967,7 +2971,7 @@ fn trashes_files_from_the_files_page(cx: &mut TestAppContext) {
     d.settle();
     assert!(notes.is_file(), "Cancel keeps it");
     d.keys("cmd-backspace");
-    d.cx.simulate_prompt_answer("Move to Trash");
+    d.cx.simulate_prompt_answer(chat_core::text!("Move to {TRASH}"));
     d.settle();
     assert!(!notes.exists(), "the file is gone");
     assert!(d.read(|s| !s.tabs.iter().any(|t| t.kind == TabKind::File(notes.clone())) && !s.files.contains_key(&notes)), "and its tab");
@@ -2993,6 +2997,66 @@ fn trashes_files_from_the_files_page(cx: &mut TestAppContext) {
     d.cx.update(|window, cx| ws.update(cx, |s, cx| s.confirm_trash(root, window, cx)));
     assert!(!d.cx.has_pending_prompt());
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
+/// A file tab can be pinned from the Files page: it moves up beside the chat,
+/// survives closing, and can still go to a window of its own.
+#[gpui::test]
+fn pins_files(cx: &mut TestAppContext) {
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    let (notes, main) = (project.join("notes.go"), project.join("src/main.rs"));
+    let (first, second) = (notes.clone(), main.clone());
+    d.act(move |s, cx| {
+        s.open(TabKind::File(first), cx);
+        s.open(TabKind::File(second), cx);
+    });
+    d.settle();
+    let place = |d: &mut Driver, path: &PathBuf| {
+        let kind = TabKind::File(path.clone());
+        d.read(move |s| s.tabs.iter().position(|t| t.kind == kind))
+    };
+
+    // Pinning from the Files page moves the tab up beside the chat, and it stays shown.
+    let pin = main.clone();
+    d.act(move |s, cx| s.toggle_pin_file(pin, cx));
+    d.settle();
+    assert_eq!(place(&mut d, &main), Some(1), "pinned right after the chat");
+    assert!(d.read(|s| s.file_pinned(&main) && !s.file_pinned(&notes)));
+    assert_eq!(d.read(|s| s.active), 1, "the tab that was showing still is");
+
+    // A pinned tab isn't closed with the rest, or on its own.
+    d.act(|s, cx| s.close_others(0, cx));
+    d.settle();
+    assert_eq!(place(&mut d, &notes), None);
+    assert_eq!(place(&mut d, &main), Some(1), "close others keeps it");
+    d.act(|s, cx| s.close(1, cx));
+    assert_eq!(place(&mut d, &main), Some(1), "close leaves it be");
+
+    // A file that isn't open opens pinned.
+    let pin = notes.clone();
+    d.act(move |s, cx| s.toggle_pin_file(pin, cx));
+    d.settle();
+    assert_eq!(place(&mut d, &notes), Some(2), "it joins the end of the pinned run");
+    assert!(d.read(|s| s.file_pinned(&notes)));
+
+    // Unpinning lets it close again.
+    let unpin = main.clone();
+    d.act(move |s, cx| s.toggle_pin_file(unpin, cx));
+    d.settle();
+    assert!(d.read(|s| !s.file_pinned(&main)));
+    let at = place(&mut d, &main).unwrap();
+    d.act(move |s, cx| s.close(at, cx));
+    d.settle();
+    assert_eq!(place(&mut d, &main), None);
+
+    // A pinned file can still move to a window of its own.
+    let at = place(&mut d, &notes).unwrap();
+    d.act(move |s, cx| s.detach(at, cx));
+    d.settle();
+    assert_eq!(place(&mut d, &notes), None, "its tab goes");
+    assert!(d.read(|s| s.in_popout(&notes)), "into a window");
 }
 
 /// The rail's plus opens a popover beside it. The first folder picked names
@@ -3398,7 +3462,8 @@ fn launches_from_command_k(cx: &mut TestAppContext) {
     assert!(d.read(|s| !s.launcher.open));
     assert!(matches!(d.active(), TabKind::Terminal(_)), "{:?}", d.active());
 
-    d.keys("cmd-k");
+    // From a terminal: off the Mac, Ctrl K is the shell's and Ctrl Shift K opens it.
+    d.keys(if cfg!(target_os = "macos") { "cmd-k" } else { "ctrl-shift-k" });
     assert!(d.read(|s| s.launcher.open));
     d.keys("escape");
     assert!(d.read(|s| !s.launcher.open));
@@ -3864,6 +3929,7 @@ fn interrupt_stops_the_turn(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }
 
+#[cfg(unix)]
 /// An agent named `name` whose command is a file called `file`, so Chat takes
 /// it for the adapter of that name, but which runs the stand-in agent.
 fn stand_in(d: &mut Driver, project: &Path, name: &str, file: &str) -> usize {
@@ -3948,6 +4014,7 @@ fn creates_several_threads_at_once(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }
 
+#[cfg(unix)]
 #[gpui::test]
 fn a_launched_thread_on_another_agent_starts_on_its_picks(cx: &mut TestAppContext) {
     use crate::model::{Block, Message};
@@ -4012,6 +4079,7 @@ fn launch_with_brief_context_carries_the_callers_digest(cx: &mut TestAppContext)
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }
 
+#[cfg(unix)]
 #[gpui::test]
 fn picks_for_created_threads_are_not_saved_to_codex(cx: &mut TestAppContext) {
     use crate::model::{Block, Message};
@@ -4574,6 +4642,7 @@ fn a_parent_row_says_how_many_children_run(cx: &mut TestAppContext) {
 
 // ── From the review ─────────────────────────────────────────────────────────
 
+#[cfg(unix)]
 /// A thread with no session is ranked by the mode it would reopen in: the one
 /// in its picks. With nothing to go on, only a full-access caller may touch it.
 #[gpui::test]
@@ -4613,6 +4682,7 @@ fn a_thread_without_a_session_is_ranked_by_the_mode_it_reopens_in(cx: &mut TestA
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }
 
+#[cfg(unix)]
 /// A child whose agent doesn't offer the mode Chat chose for it never runs.
 #[gpui::test]
 fn a_child_whose_agent_lacks_its_mode_never_runs(cx: &mut TestAppContext) {
