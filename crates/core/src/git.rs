@@ -1651,6 +1651,64 @@ pub fn remote_link(file: &Path, lines: Option<(usize, usize)>, permalink: bool) 
     Ok(web_url(&base, &reference, commit, &relative, lines))
 }
 
+/// Where a pushed branch can be proposed for merging into its remote's main one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PullRequest {
+    /// The branch, as the remote names it.
+    pub branch: String,
+    /// The host's page for opening one, filled in with the two branches.
+    pub url: String,
+    /// GitLab calls it a merge request.
+    pub merge_request: bool,
+}
+
+/// The page that opens a pull request for `branch` into `target`, as each host spells it.
+fn pull_request_url(base: &str, target: &str, branch: &str) -> String {
+    let host = base.trim_start_matches("https://").split('/').next().unwrap_or_default();
+    let (target, branch) = (encode_path(target), encode_path(branch));
+    if host.contains("gitlab") {
+        format!("{base}/-/merge_requests/new?merge_request%5Bsource_branch%5D={branch}&merge_request%5Btarget_branch%5D={target}")
+    } else if host.contains("bitbucket") {
+        format!("{base}/pull-requests/new?source={branch}&dest={target}")
+    } else if host.contains("codeberg") || host.contains("gitea") || host.contains("forgejo") {
+        format!("{base}/compare/{target}...{branch}")
+    } else {
+        // GitHub, and the many hosts that copy its layout.
+        format!("{base}/compare/{target}...{branch}?expand=1")
+    }
+}
+
+/// The branch a remote's own `HEAD` names, as of the clone or the last
+/// `remote set-head`; else `main` or `master`, whichever it has.
+fn default_branch(root: &Path, remote: &str) -> Option<String> {
+    let head = run(root, &["symbolic-ref", "--short", &format!("refs/remotes/{remote}/HEAD")]).ok();
+    let head = head.map(|out| String::from_utf8_lossy(&out).trim().to_owned());
+    if let Some(branch) = head.as_deref().and_then(|h| h.strip_prefix(&format!("{remote}/"))).filter(|b| !b.is_empty()) {
+        return Some(branch.to_owned());
+    }
+    let has = |branch: &&str| run(root, &["rev-parse", "--verify", "--quiet", &format!("refs/remotes/{remote}/{branch}")]).is_ok();
+    ["main", "master"].into_iter().find(has).map(str::to_owned)
+}
+
+/// A pull request to offer for the branch checked out in `root`: `None` on
+/// the remote's main branch, on a branch that isn't on a remote with a web
+/// home, or when it has nothing the main branch lacks.
+pub fn pull_request(root: &Path) -> Option<PullRequest> {
+    let text = |args: &[&str]| run(root, args).ok().map(|out| String::from_utf8_lossy(&out).trim().to_owned()).filter(|t| !t.is_empty());
+    // `origin/feature/x`: the remote, then its name for the branch.
+    let upstream = text(&["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"])?;
+    let remotes = text(&["remote"])?;
+    let remote = remotes.lines().filter(|r| upstream.starts_with(&format!("{r}/"))).max_by_key(|r| r.len())?;
+    let branch = &upstream[remote.len() + 1..];
+    let target = default_branch(root, remote)?;
+    if branch == target || text(&["rev-list", "--count", &format!("{remote}/{target}..HEAD")]).is_some_and(|n| n == "0") {
+        return None;
+    }
+    let base = web_base(&text(&["remote", "get-url", remote])?)?;
+    let url = pull_request_url(&base, &target, branch);
+    Some(PullRequest { branch: branch.to_owned(), merge_request: url.contains("/-/merge_requests/"), url })
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -2258,6 +2316,44 @@ mod tests {
         operate(&other.0, Operation::Push).unwrap();
         drop(other);
         (r, remote)
+    }
+    #[test]
+    fn pull_request_pages() {
+        assert_eq!(pull_request_url("https://github.com/o/r", "main", "feat/a b"), "https://github.com/o/r/compare/main...feat/a%20b?expand=1");
+        assert_eq!(
+            pull_request_url("https://gitlab.com/o/r", "main", "feat/x"),
+            "https://gitlab.com/o/r/-/merge_requests/new?merge_request%5Bsource_branch%5D=feat/x&merge_request%5Btarget_branch%5D=main"
+        );
+        assert_eq!(pull_request_url("https://bitbucket.org/o/r", "main", "x"), "https://bitbucket.org/o/r/pull-requests/new?source=x&dest=main");
+        assert_eq!(pull_request_url("https://codeberg.org/o/r", "main", "x"), "https://codeberg.org/o/r/compare/main...x");
+    }
+    #[test]
+    fn offers_a_pull_request_off_the_main_branch() {
+        let (r, remote) = (Repo::new(), Repo::new());
+        run(&remote.0, &["config", "receive.denyCurrentBranch", "ignore"]).unwrap();
+        r.write("a", "base\n");
+        r.stage("a");
+        r.commit();
+        run(&r.0, &["branch", "-M", "main"]).unwrap();
+        // A web home to link to, and a folder that takes the pushes.
+        run(&r.0, &["remote", "add", "origin", "git@github.com:o/r.git"]).unwrap();
+        run(&r.0, &["remote", "set-url", "--push", "origin", remote.0.to_str().unwrap()]).unwrap();
+        assert_eq!(pull_request(&r.0), None, "nothing is pushed yet");
+        operate(&r.0, Operation::Push).unwrap();
+        assert_eq!(pull_request(&r.0), None, "the main branch has nowhere to go");
+        operate(&r.0, Operation::CreateBranch("feat/x".into())).unwrap();
+        operate(&r.0, Operation::Push).unwrap();
+        assert_eq!(pull_request(&r.0), None, "a branch with nothing new has nothing to propose");
+        r.write("b", "more\n");
+        r.stage("b");
+        r.commit();
+        operate(&r.0, Operation::Push).unwrap();
+        let offered = pull_request(&r.0).unwrap();
+        assert_eq!((offered.branch.as_str(), offered.merge_request), ("feat/x", false));
+        assert_eq!(offered.url, "https://github.com/o/r/compare/main...feat/x?expand=1");
+        // The remote's own choice of main branch wins over the usual names.
+        run(&r.0, &["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/feat/x"]).unwrap();
+        assert_eq!(pull_request(&r.0), None);
     }
     #[test]
     fn pulls_what_a_fetch_found() {

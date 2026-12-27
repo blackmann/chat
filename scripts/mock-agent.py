@@ -71,6 +71,7 @@ def options():
         select("mode", "Mode", "mode", state["mode"], [
             ("ask", "Ask first", "Confirms each edit"),
             ("auto", "Auto review", "Edits freely, you review after"),
+            ("agent", "Agent", "Codex's name for auto review, for threads handed to a stand-in Codex"),
         ]),
         select("model", "Model", "model", state["model"], [
             ("large", "Mock Large", "Slow and thorough"),

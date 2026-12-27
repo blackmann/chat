@@ -113,6 +113,7 @@ impl Workspace {
             ThreadCall::Delegate(d) => return self.delegate(caller, d, answer, cx),
             ThreadCall::TaskStatus { task } => self.task_status(caller, task),
             ThreadCall::TaskCancel { task, .. } => self.task_cancel(caller, task),
+            ThreadCall::AddProject { folders, name } => self.add_project_for_agent(folders, name.as_deref().unwrap_or_default(), cx),
             ThreadCall::Create { threads } => Ok(json!({
                 "threads": threads.iter().map(|spec| self.launch(caller, spec, cx).unwrap_or_else(|why| json!({"error": why}))).collect::<Vec<_>>(),
             })),

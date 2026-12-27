@@ -111,7 +111,7 @@ pub fn branch_chip(colors: Palette, text: impl Into<SharedString>) -> Div {
         .mono_font()
         .text_size(px(crate::theme::scaled_mono(11.5)))
         .child(icon(crate::icons::Glyph::Branch).size(px(11.)))
-        .child(div().min_w_0().truncate().child(text.into()))
+        .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis_middle().child(text.into()))
 }
 /// One line of text that ends in an ellipsis when it runs out of room. GPUI's
 /// own truncation keeps whatever width the text was first measured at, which in

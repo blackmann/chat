@@ -3,7 +3,8 @@
 //! and read threads (`thread_list`, `thread_search`, `thread_read`), message one
 //! and wait for its reply (`thread_send`, `thread_wait`), stop one
 //! (`thread_interrupt`), and hand a task to a child thread that wakes the caller
-//! when it's done (`delegate_task`, `task_status`, `task_cancel`).
+//! when it's done (`delegate_task`, `task_status`, `task_cancel`). One tool
+//! reaches past the project: `project_add` puts another project on the rail.
 //!
 //! This file only describes the tools and checks their arguments; the calls go
 //! to the running app over the same socket as the other tools
@@ -136,6 +137,8 @@ pub enum ThreadCall {
     Delegate(Delegate),
     TaskStatus { task: i64 },
     TaskCancel { task: i64, reason: Option<String> },
+    /// A project to put on the rail, based in the first folder.
+    AddProject { folders: Vec<std::path::PathBuf>, name: Option<String> },
 }
 
 fn text(args: &Value, key: &str) -> Option<String> {
@@ -230,6 +233,16 @@ pub fn parse(name: &str, args: &Value) -> Option<Result<ThreadCall, String>> {
         })(),
         "task_status" => id(args, "taskId").map(|task| ThreadCall::TaskStatus { task }),
         "task_cancel" => id(args, "taskId").map(|task| ThreadCall::TaskCancel { task, reason: text(args, "reason") }),
+        "project_add" => (|| {
+            let list: Vec<&str> = args["folders"].as_array().map(|a| a.iter().filter_map(Value::as_str).map(str::trim).filter(|f| !f.is_empty()).collect()).unwrap_or_default();
+            if list.is_empty() || list.len() > 20 {
+                return Err("`folders` takes 1 to 20 folders.".to_owned());
+            }
+            if let Some(relative) = list.iter().find(|f| !std::path::Path::new(f).is_absolute()) {
+                return Err(format!("`folders` must be absolute paths, not {relative:?}."));
+            }
+            Ok(ThreadCall::AddProject { folders: list.iter().map(std::path::PathBuf::from).collect(), name: text(args, "name") })
+        })(),
         _ => return None,
     };
     Some(call)
@@ -291,6 +304,10 @@ pub fn describe() -> Vec<Value> {
         tool("task_cancel", "Stop a hand-off: its child, the child's own hand-offs and queued messages. A result already in is kept.", json!({
             "taskId": {"type": "integer"}, "reason": {"type": "string"}
         }), &["taskId"]),
+        tool("project_add", "Add a project to the user's app, only when the user asks for one: a new entry in their project list, where they can start threads. The user stays in this project. A project with exactly these folders is left as it is.", json!({
+            "folders": {"type": "array", "items": {"type": "string"}, "description": "Absolute paths of the folders the project spans (1 to 20). The first is its main folder, where its agents start."},
+            "name": {"type": "string", "description": "Defaults to the main folder's name."}
+        }), &["folders"]),
     ]
 }
 
@@ -306,7 +323,7 @@ mod tests {
             names,
             [
                 "thread_list", "thread_search", "thread_read", "thread_send", "thread_wait", "thread_interrupt",
-                "thread_launch", "create_threads", "delegate_task", "task_status", "task_cancel"
+                "thread_launch", "create_threads", "delegate_task", "task_status", "task_cancel", "project_add"
             ]
         );
         for tool in describe() {
@@ -345,6 +362,8 @@ mod tests {
         assert!(err("delegate_task", json!({"task": "x", "role": "boss"})).contains("role"));
         assert!(err("delegate_task", json!({"task": "  "})).contains("`task`"));
         assert!(err("thread_send", json!({"threadId": 4, "message": "hi", "mode": "shout"})).contains("mode"));
+        assert!(err("project_add", json!({"folders": []})).contains("1 to 20"));
+        assert!(err("project_add", json!({"folders": ["code/app"]})).contains("absolute"));
         assert!(parse("not_a_thread_tool", &json!({})).is_none());
     }
 

@@ -1608,6 +1608,10 @@ fn submodule_opens_from_its_row(cx: &mut TestAppContext) {
     });
     d.wait("the parent's state", 10, |d| d.read(|s| s.git_snapshot().is_some_and(|g| !g.submodules.is_empty())));
     let row = d.cx.debug_bounds("git-submodule kit").expect("the submodule has a row");
+    // The long branch gives way here too: the counts and the stash button stay on the row.
+    let (summary, switcher, stash) = (d.cx.debug_bounds("git-summary").unwrap(), d.cx.debug_bounds("git-branch-switcher").unwrap(), d.cx.debug_bounds("stash-button").unwrap());
+    assert!(stash.right() <= summary.right() && switcher.right() <= stash.left(), "the branch pushes the row's end out: {summary:?} {switcher:?} {stash:?}");
+    assert!(switcher.size.width >= px(60.), "the branch is squeezed to nothing: {switcher:?}");
     let summary = d.read(|s| s.git_snapshot().unwrap().entries.iter().find_map(|e| e.submodule.as_ref().map(|m| m.summary())));
     assert_eq!(summary.as_deref(), Some("1 new commit"));
     // One project folder, but a submodule: the repository menu shows.
@@ -1962,6 +1966,45 @@ fn syncs_and_settles_conflicts(cx: &mut TestAppContext) {
     press(&mut d, "git-sync");
     d.wait("the push", 30, |d| git_is(d, &|g| (g.ahead, g.behind) == (0, 0)));
     assert!(d.read(|s| s.git_errors.len() == 1), "only the stopped pull left output behind");
+    let _ = std::fs::remove_dir_all(base);
+}
+
+/// A push off the main branch offers the page that opens a pull request for
+/// it; a push of the main branch offers nothing.
+#[gpui::test]
+fn offers_a_pull_request_after_a_push(cx: &mut TestAppContext) {
+    use crate::git::Operation;
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let base = project.parent().unwrap().to_path_buf();
+    let git = |dir: &Path, args: &[&str]| {
+        let mut all = vec!["git", "-c", "user.name=t", "-c", "user.email=t@t"];
+        all.extend(args);
+        sh(dir, &all)
+    };
+    // A remote with a web home to link to, and a folder that takes the pushes.
+    git(&base, &["init", "-q", "--bare", "remote.git"]);
+    git(&project, &["branch", "-M", "main"]);
+    git(&project, &["remote", "add", "origin", "https://github.invalid/o/r.git"]);
+    git(&project, &["remote", "set-url", "--push", "origin", base.join("remote.git").to_str().unwrap()]);
+
+    let mut d = boot(cx, &config);
+    d.settle();
+    d.act(|s, cx| s.refresh_git(cx));
+    let git_is = |d: &mut Driver, f: &dyn Fn(&crate::git::Snapshot) -> bool| d.read(|s| !s.git_busy && s.git_snapshot().is_some_and(f));
+    d.wait("the repository", 30, |d| git_is(d, &|g| g.branch == "main"));
+    d.act(|s, cx| s.git_operation(Operation::Push, cx));
+    d.wait("the first push", 30, |d| git_is(d, &|g| g.upstream.is_some()));
+    assert!(d.read(|s| s.toast.is_none()), "nothing to propose from the main branch");
+
+    d.act(|s, cx| s.git_operation(Operation::CreateBranch("feat/x".into()), cx));
+    d.wait("the branch", 30, |d| git_is(d, &|g| g.branch == "feat/x"));
+    git(&project, &["commit", "-qam", "more"]);
+    d.act(|s, cx| s.git_operation(Operation::Push, cx));
+    d.wait("the push", 30, |d| git_is(d, &|g| g.branch == "feat/x" && g.upstream.is_some() && g.ahead == 0));
+    let offered = d.read(|s| s.offered_pull_request().cloned()).expect("a pull request is offered");
+    assert_eq!(offered.url, "https://github.invalid/o/r/compare/main...feat/x?expand=1");
+    assert!(d.cx.debug_bounds("toast").is_some(), "the toast is drawn");
     let _ = std::fs::remove_dir_all(base);
 }
 
@@ -4075,6 +4118,41 @@ fn launches_a_thread_in_the_sidebar(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }
 
+/// `project_add`: the project joins the rail and is saved, the person stays
+/// in the project they were in, and the same folders again add nothing.
+#[gpui::test]
+fn an_agent_adds_a_project(cx: &mut TestAppContext) {
+    use crate::model::{Block, Message};
+    use crate::thread_tool::ThreadCall;
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let alpha = add_thread(&mut d, "Alpha", vec![Block::User(Message::now("add the api project"))]);
+    let (count, showing) = d.read(|s| (s.projects.len(), s.project));
+    let api = project.parent().unwrap().join("api");
+    let shared = project.parent().unwrap().join("shared");
+    std::fs::create_dir_all(&api).unwrap();
+    std::fs::create_dir_all(&shared).unwrap();
+    let (api, shared) = (dunce::canonicalize(&api).unwrap(), dunce::canonicalize(&shared).unwrap());
+    let add = |name: Option<&str>| ThreadCall::AddProject { folders: vec![api.clone(), shared.clone()], name: name.map(str::to_owned) };
+    let (ok, out) = call_threads(&mut d, alpha, add(Some("Backend")), 5);
+    assert!(ok, "{out}");
+    assert_eq!((out["project"].as_str(), out["added"].as_bool()), (Some("Backend"), Some(true)), "{out}");
+    let (now, still, last) = d.read(|s| (s.projects.len(), s.project, s.projects.last().map(|p| (p.name.clone(), p.path.clone(), p.folders.clone())).unwrap()));
+    assert_eq!((now, still), (count + 1, showing), "added, without leaving the project that shows");
+    assert_eq!(last, ("Backend".to_string(), Some(api.clone()), vec![shared.clone()]));
+    assert!(d.read(|s| s.settings.projects.iter().any(|p| p.path == api)), "it is saved with the rail");
+    let (ok, out) = call_threads(&mut d, alpha, add(None), 5);
+    assert!(ok, "{out}");
+    assert_eq!(out["added"].as_bool(), Some(false), "{out}");
+    assert_eq!(d.read(|s| s.projects.len()), count + 1, "the same folders are the same project");
+    let missing = ThreadCall::AddProject { folders: vec![api.join("nowhere")], name: None };
+    let (ok, why) = call_threads(&mut d, alpha, missing, 5);
+    assert!(!ok && why.as_str().is_some_and(|w| w.contains("not a folder")), "{why}");
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
 #[gpui::test]
 fn creates_several_threads_at_once(cx: &mut TestAppContext) {
     use crate::model::{Block, Message};
@@ -4118,7 +4196,7 @@ fn a_launched_thread_on_another_agent_starts_on_its_picks(cx: &mut TestAppContex
     });
     mid_turn(&mut d, alpha);
     let on_codex = |mode: Option<&str>| NewThread { title: Some("Review".into()), message: Some("review the parser".into()), agent: Some("codex".into()), mode: mode.map(Into::into), ..Default::default() };
-    let (ok, why) = call_threads(&mut d, alpha, ThreadCall::Launch(on_codex(Some("full-access"))), 5);
+    let (ok, why) = call_threads(&mut d, alpha, ThreadCall::Launch(on_codex(Some("agent-full-access"))), 5);
     assert!(!ok && why.as_str().unwrap().contains("mode_escalation_denied"), "{why}");
     let (ok, out) = call_threads(&mut d, alpha, ThreadCall::Launch(on_codex(None)), 5);
     assert!(ok, "{out}");
@@ -4126,8 +4204,8 @@ fn a_launched_thread_on_another_agent_starts_on_its_picks(cx: &mut TestAppContex
     let (agent, picks, mode) = by_row(&mut d, row, |t| (t.agent, t.picks.clone(), t.last_mode.clone()));
     assert_eq!(agent, codex);
     assert!(picks.contains(&("model".into(), "gpt-5".into())), "{picks:?}");
-    assert_eq!(mode.as_deref(), Some("read-only"), "acceptEdits steps down to Codex's read-only");
-    assert_eq!(out["mode"], "read-only");
+    assert_eq!(mode.as_deref(), Some("workspace-write"), "acceptEdits lands on Codex's workspace-write");
+    assert_eq!(out["mode"], "workspace-write");
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }
 
@@ -4179,13 +4257,13 @@ fn picks_for_created_threads_are_not_saved_to_codex(cx: &mut TestAppContext) {
     });
     mid_turn(&mut d, alpha);
     let before = d.read(|s| (s.settings.project_picks.clone(), s.settings.base_picks.clone()));
-    let launch = NewThread { title: Some("Fix".into()), message: Some("explain the parser".into()), agent: Some("Codex".into()), mode: Some("auto".into()), ..Default::default() };
+    let launch = NewThread { title: Some("Fix".into()), message: Some("explain the parser".into()), agent: Some("Codex".into()), mode: Some("agent".into()), ..Default::default() };
     let (ok, out) = call_threads(&mut d, alpha, ThreadCall::Launch(launch), 5);
     assert!(ok, "{out}");
     let row = out["threadId"].as_i64().unwrap();
     let mode_now = |t: &crate::model::Thread| t.settings.iter().find(|s| s.role == crate::agent::Role::Mode).map(|s| s.current.clone());
     wait_row(&mut d, row, 30, |t| t.ready);
-    assert_eq!(by_row(&mut d, row, mode_now).as_deref(), Some("auto"), "the asked-for mode is put on the session");
+    assert_eq!(by_row(&mut d, row, mode_now).as_deref(), Some("agent"), "the asked-for mode is put on the session");
     wait_row(&mut d, row, 30, |t| !t.state.busy());
     let after = d.read(|s| (s.settings.project_picks.clone(), s.settings.base_picks.clone()));
     assert_eq!(before, after, "a created thread's picks aren't saved as anyone's defaults");
@@ -4789,7 +4867,7 @@ fn a_child_whose_agent_lacks_its_mode_never_runs(cx: &mut TestAppContext) {
     wait_task(&mut d, task, 30);
     let k = task_of(&mut d, task);
     assert_eq!(k.status, TaskStatus::Failed);
-    assert!(k.result.as_deref().is_some_and(|r| r.contains("doesn't offer mode read-only")), "{:?}", k.result);
+    assert!(k.result.as_deref().is_some_and(|r| r.contains("doesn't offer mode workspace-write")), "{:?}", k.result);
     assert!(by_row(&mut d, child, |t| !t.blocks.iter().any(|b| matches!(b, Block::Text(_)))), "the agent never answered");
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }

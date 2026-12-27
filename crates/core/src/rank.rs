@@ -4,6 +4,8 @@
 //! auto-accept-edits, then auto, then full-access. Chat has no mode of its own
 //! above the agents', so each agent's own modes are read through a table for
 //! the agents Chat ships; a mode not in it can't be compared with anything.
+//! The ids are the adapters' own (claude-agent-acp's `buildAvailableModes`,
+//! codex-acp's `AgentMode`), so the table has to follow them when they change.
 
 use crate::agent::AgentSpec;
 
@@ -23,14 +25,19 @@ pub fn rank(agent: &AgentSpec, mode: &str) -> Option<Rank> {
         match mode {
             "default" | "plan" => Some(Rank::ApprovalRequired),
             "acceptEdits" => Some(Rank::AutoAcceptEdits),
+            "auto" => Some(Rank::Auto),
             "bypassPermissions" => Some(Rank::FullAccess),
             _ => None,
         }
     } else if agent.uses_codex_adapter() {
         match mode {
             "read-only" => Some(Rank::ApprovalRequired),
-            "auto" => Some(Rank::Auto),
-            "full-access" => Some(Rank::FullAccess),
+            // Edits and runs commands inside the workspace sandbox, and asks
+            // for anything past it.
+            "workspace-write" => Some(Rank::AutoAcceptEdits),
+            "agent" => Some(Rank::Auto),
+            "agent-full-access" => Some(Rank::FullAccess),
+            // "external-sandbox" leans on a sandbox Chat can't see: unranked.
             _ => None,
         }
     } else {
@@ -42,9 +49,9 @@ pub fn rank(agent: &AgentSpec, mode: &str) -> Option<Rank> {
 /// a session has said: nothing for other agents.
 pub fn known_modes(agent: &AgentSpec) -> Vec<String> {
     let modes: &[&str] = if agent.uses_claude_adapter() {
-        &["default", "acceptEdits", "plan", "bypassPermissions"]
+        &["default", "acceptEdits", "plan", "auto", "bypassPermissions"]
     } else if agent.uses_codex_adapter() {
-        &["read-only", "auto", "full-access"]
+        &["read-only", "workspace-write", "agent", "agent-full-access"]
     } else {
         &[]
     };
@@ -139,17 +146,25 @@ mod tests {
         assert_eq!(rank(&claude(), "default"), Some(Rank::ApprovalRequired));
         assert_eq!(rank(&claude(), "plan"), Some(Rank::ApprovalRequired));
         assert_eq!(rank(&claude(), "acceptEdits"), Some(Rank::AutoAcceptEdits));
+        assert_eq!(rank(&claude(), "auto"), Some(Rank::Auto));
         assert_eq!(rank(&claude(), "bypassPermissions"), Some(Rank::FullAccess));
         assert_eq!(rank(&codex(), "read-only"), Some(Rank::ApprovalRequired));
-        assert_eq!(rank(&codex(), "auto"), Some(Rank::Auto));
-        assert_eq!(rank(&codex(), "full-access"), Some(Rank::FullAccess));
+        assert_eq!(rank(&codex(), "workspace-write"), Some(Rank::AutoAcceptEdits));
+        assert_eq!(rank(&codex(), "agent"), Some(Rank::Auto));
+        assert_eq!(rank(&codex(), "agent-full-access"), Some(Rank::FullAccess));
+        assert_eq!(rank(&codex(), "external-sandbox"), None);
         assert_eq!(rank(&custom(), "default"), None);
     }
 
     #[test]
     fn the_shipped_agents_modes_are_known_before_they_connect() {
-        assert_eq!(known_modes(&claude()), ["default", "acceptEdits", "plan", "bypassPermissions"]);
-        assert_eq!(known_modes(&codex()), ["read-only", "auto", "full-access"]);
+        assert_eq!(known_modes(&claude()), ["default", "acceptEdits", "plan", "auto", "bypassPermissions"]);
+        assert_eq!(known_modes(&codex()), ["read-only", "workspace-write", "agent", "agent-full-access"]);
+        for agent in [claude(), codex()] {
+            for mode in known_modes(&agent) {
+                assert!(rank(&agent, &mode).is_some(), "{} {mode}", agent.name);
+            }
+        }
         assert!(known_modes(&custom()).is_empty());
     }
 
@@ -169,10 +184,17 @@ mod tests {
 
     #[test]
     fn an_inherited_mode_steps_down_on_another_agent() {
-        let codex_modes = modes(&["read-only", "auto", "full-access"]);
-        assert_eq!(child_mode((&claude(), "acceptEdits"), &codex(), &codex_modes, None), Ok("read-only".into()));
-        assert!(child_mode((&claude(), "acceptEdits"), &codex(), &codex_modes, Some("auto")).is_err());
-        assert_eq!(child_mode((&claude(), "bypassPermissions"), &codex(), &codex_modes, None), Ok("full-access".into()));
+        let codex_modes = modes(&["read-only", "workspace-write", "agent", "agent-full-access"]);
+        assert_eq!(child_mode((&claude(), "default"), &codex(), &codex_modes, None), Ok("read-only".into()));
+        assert_eq!(child_mode((&claude(), "acceptEdits"), &codex(), &codex_modes, None), Ok("workspace-write".into()));
+        assert!(child_mode((&claude(), "acceptEdits"), &codex(), &codex_modes, Some("agent")).is_err());
+        assert_eq!(child_mode((&claude(), "auto"), &codex(), &codex_modes, None), Ok("agent".into()));
+        assert!(child_mode((&claude(), "auto"), &codex(), &codex_modes, Some("agent-full-access")).is_err());
+        assert_eq!(child_mode((&claude(), "bypassPermissions"), &codex(), &codex_modes, None), Ok("agent-full-access".into()));
+        let claude_modes = modes(&["default", "acceptEdits", "plan", "auto", "bypassPermissions"]);
+        assert_eq!(child_mode((&codex(), "agent"), &claude(), &claude_modes, None), Ok("auto".into()));
+        // An account without auto mode: the next one down.
+        assert_eq!(child_mode((&codex(), "agent"), &claude(), &modes(&["default", "acceptEdits", "plan"]), None), Ok("acceptEdits".into()));
     }
 
     #[test]
@@ -196,7 +218,9 @@ mod tests {
     fn a_thread_above_the_caller_cannot_be_touched() {
         assert!(!may_touch((&claude(), "default"), (&claude(), "bypassPermissions")));
         assert!(may_touch((&claude(), "acceptEdits"), (&claude(), "acceptEdits")));
-        assert!(may_touch((&claude(), "bypassPermissions"), (&codex(), "auto")));
+        assert!(may_touch((&claude(), "bypassPermissions"), (&codex(), "agent")));
+        assert!(may_touch((&claude(), "auto"), (&codex(), "agent")));
+        assert!(!may_touch((&claude(), "auto"), (&codex(), "agent-full-access")));
         assert!(!may_touch((&claude(), "default"), (&custom(), "anything")));
         assert!(may_touch((&custom(), "same"), (&custom(), "same")));
     }

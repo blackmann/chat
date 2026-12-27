@@ -118,15 +118,44 @@ impl Workspace {
     }
 
     /// Select the project with exactly these folders, or put a new one on the
-    /// rail based in the first. `typed_name` is used when it differs from the
-    /// first folder's own name.
+    /// rail based in the first and select that. `typed_name` is used when it
+    /// differs from the first folder's own name.
     fn add_or_select_project(&mut self, mut folders: Vec<PathBuf>, typed_name: &str, cx: &mut Context<Self>) {
+        let Some((index, added)) = self.ensure_project(folders, typed_name, cx) else { return };
+        self.select_project(index, cx);
+        if added {
+            self.refresh_git(cx);
+        }
+    }
+
+    /// `project_add`: an agent puts a project on the rail, or finds the one
+    /// with exactly these folders already there. The person stays where they are.
+    pub(super) fn add_project_for_agent(&mut self, folders: Vec<PathBuf>, name: &str, cx: &mut Context<Self>) -> Result<serde_json::Value, String> {
+        let mut found: Vec<PathBuf> = Vec::new();
+        for folder in folders {
+            if !folder.is_dir() {
+                return Err(format!("{} is not a folder.", folder.display()));
+            }
+            // Canonical, as `chat <folder>` makes it, so one folder is one project.
+            let folder = dunce::canonicalize(&folder).unwrap_or(folder);
+            if !found.contains(&folder) {
+                found.push(folder);
+            }
+        }
+        let (index, added) = self.ensure_project(found, name, cx).ok_or("`folders` takes 1 to 20 folders.")?;
+        let project = &self.projects[index];
+        let folders: Vec<String> = project.path.iter().chain(&project.folders).map(|f| f.display().to_string()).collect();
+        Ok(serde_json::json!({"project": project.name, "folders": folders, "added": added}))
+    }
+
+    /// Where the project with exactly these folders is on the rail, put there
+    /// (based in the first) if it wasn't, which the flag says. Nothing is selected.
+    fn ensure_project(&mut self, mut folders: Vec<PathBuf>, typed_name: &str, cx: &mut Context<Self>) -> Option<(usize, bool)> {
         if folders.is_empty() {
-            return;
+            return None;
         }
         if let Some(existing) = self.same_project(&folders) {
-            self.select_project(existing, cx);
-            return;
+            return Some((existing, false));
         }
         let path = folders.remove(0);
         let name = (!typed_name.is_empty() && typed_name != crate::model::folder_name(&path)).then(|| typed_name.to_string());
@@ -140,10 +169,9 @@ impl Workspace {
             project.threads = store.load(&project, &self.settings.agents, self.settings.agent, &mut self.next_thread);
         }
         self.projects.push(project);
-        self.select_project(self.projects.len() - 1, cx);
         self.save_projects();
-        self.refresh_git(cx);
         self.find_own_repo(cx);
+        Some((self.projects.len() - 1, true))
     }
 
     pub(super) fn close_new_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {

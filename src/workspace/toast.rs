@@ -27,12 +27,16 @@ pub(super) struct Toast {
 pub(super) enum ToastAction {
     /// Open the Git output tab for this folder.
     GitOutput(PathBuf),
+    /// Open the host's page for proposing the branch that was just pushed.
+    PullRequest(crate::git::PullRequest),
 }
 
 impl ToastAction {
     fn label(&self) -> &'static str {
         match self {
             ToastAction::GitOutput(_) => "View output",
+            ToastAction::PullRequest(pr) if pr.merge_request => "Create merge request",
+            ToastAction::PullRequest(_) => "Create pull request",
         }
     }
 }
@@ -91,6 +95,15 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The pull request the toast on show offers to open.
+    #[cfg(test)]
+    pub(super) fn offered_pull_request(&self) -> Option<&crate::git::PullRequest> {
+        match self.toast.as_ref()?.action.as_ref()? {
+            ToastAction::PullRequest(pr) => Some(pr),
+            _ => None,
+        }
+    }
+
     pub(super) fn dismiss_toast(&mut self, cx: &mut Context<Self>) {
         if self.toast.take().is_some() {
             cx.notify();
@@ -101,6 +114,7 @@ impl Workspace {
         self.toast = None;
         match action {
             ToastAction::GitOutput(folder) => self.open(TabKind::GitOutput(folder), cx),
+            ToastAction::PullRequest(pr) => cx.open_url(&pr.url),
         }
         cx.notify();
     }
@@ -109,6 +123,11 @@ impl Workspace {
         let toast = self.toast.as_ref()?;
         let colors = palette(cx);
         let action = toast.action.clone();
+        // An offer after something went well, not a failure to look into.
+        let (mark, tint) = match action {
+            Some(ToastAction::PullRequest(_)) => (IconName::CircleCheck, colors.green),
+            _ => (IconName::CircleX, colors.red),
+        };
         let body = card(colors)
             .id("toast")
             .debug_selector(|| "toast".into())
@@ -129,7 +148,7 @@ impl Workspace {
                     .pl_3()
                     .pr_1()
                     .py_2()
-                    .child(icon(IconName::CircleX).size(px(14.)).mt(px(2.)).flex_shrink_0().text_color(rgb(colors.red)))
+                    .child(icon(mark).size(px(14.)).mt(px(2.)).flex_shrink_0().text_color(rgb(tint)))
                     .child(
                         col()
                             .flex_1()

@@ -667,12 +667,14 @@ impl Workspace {
             .then(|| self.git_snapshot().and_then(|s| s.last_commit.as_ref()).map(|c| c.message.clone()))
             .flatten();
         cx.spawn(async move |this, cx| {
-            let (result, conflicts) = cx
+            let (result, conflicts, offer) = cx
                 .background_executor()
                 .spawn(async move {
                     let result = git::operate(&root, operation);
                     let conflicts = if stops && result.is_err() { git::conflicted(&root) } else { 0 };
-                    (result, conflicts)
+                    // Off the main branch, what was pushed can be proposed for it.
+                    let offer = if pushing && result.is_ok() { git::pull_request(&root) } else { None };
+                    (result, conflicts, offer)
                 })
                 .await;
             let _ = this.update(cx, |s, cx| {
@@ -691,6 +693,9 @@ impl Workspace {
                         s.restore_commit_message = undone;
                         if pushing {
                             s.throw_confetti(cx);
+                        }
+                        if let Some(offer) = offer {
+                            s.show_toast(format!("Pushed {}", offer.branch), None, Some(super::toast::ToastAction::PullRequest(offer)), cx);
                         }
                     }
                 }
@@ -1144,6 +1149,9 @@ impl Workspace {
             }
             out
         }, cx)
+        // A long name gives way to the counts beside it, rather than pushing them off the row.
+        .flex_shrink(1.)
+        .min_w_0()
     }
 
     /// Puts changes aside: all of them, untracked files included, or only what is staged.
@@ -1151,6 +1159,7 @@ impl Workspace {
         let enabled = any && !self.git_busy;
         let trigger = row()
             .id("stash-button")
+            .debug_selector(|| "stash-button".into())
             .size(px(22.))
             .flex_shrink_0()
             .justify_center()
@@ -2068,6 +2077,7 @@ impl Workspace {
         });
         // The branch and what changed on it, pinned over the commit message.
         let summary = row()
+            .debug_selector(|| "git-summary".into())
             .flex_shrink_0()
             .h(px(30.))
             .px_3()
@@ -2077,7 +2087,7 @@ impl Workspace {
             .child(self.branch_switcher(colors, snapshot, cx))
             .child(div().flex_1())
             .when(!visible.is_empty(), |s| {
-                s.child(label(colors, format!("{} change{}", visible.len(), if visible.len() == 1 { "" } else { "s" })))
+                s.child(label(colors, format!("{} change{}", visible.len(), if visible.len() == 1 { "" } else { "s" })).flex_shrink_0().whitespace_nowrap())
                     .child(stat(colors, adds, dels))
             })
             .child(self.stash_button(colors, !visible.is_empty() && !conflicted, staged > 0, cx));
