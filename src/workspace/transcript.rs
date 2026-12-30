@@ -891,6 +891,7 @@ impl Workspace {
                     .track_scroll(&self.subagent_scroll)
                     .child(list.mx_auto()),
             )
+            .children(scroll_fades(colors.background, PAGE_FADE, &self.subagent_scroll))
             .vertical_scrollbar(&self.subagent_scroll)
             .into_any_element()
     }

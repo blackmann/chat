@@ -1791,6 +1791,7 @@ impl Workspace {
                 .flex_1()
                 .min_h_0()
                 .child(div().id("git-changes-list").size_full().overflow_y_scroll().map(own_axis).track_scroll(&self.git_changes_scroll).child(list))
+                .children(scroll_fades(colors.chrome, LIST_FADE, &self.git_changes_scroll))
                 .vertical_scrollbar(&self.git_changes_scroll),
         );
 

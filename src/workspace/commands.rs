@@ -188,7 +188,7 @@ impl Workspace {
                         .mb_2()
                         .w_full()
                         .max_w(px(460.))
-                        .child(menu.child(rows)),
+                        .child(menu.child(div().relative().child(rows).children(scroll_fades(colors.popover, LIST_FADE, &self.command_scroll)))),
                 )
                 .with_priority(1),
             )

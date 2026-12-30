@@ -59,6 +59,21 @@ pub fn fade(page: u32, edge: Placement, size: f32, hidden: Pixels) -> Div {
         .child(ramp.size_full())
 }
 
+/// How tall a list's fade is where it scrolls out of view.
+pub const LIST_FADE: f32 = 24.;
+/// The same for a page of reading, a thread or the dashboard: longer, as there's more to it.
+pub const PAGE_FADE: f32 = 48.;
+
+/// The fades at the top and bottom of what `scroll` moves up and down, for
+/// laying over it in a `relative` box on a `page` of that color, `size` tall.
+/// Each comes in only while something is out of view past its edge, so a list
+/// that fits, or sits at an end, shows that end whole.
+pub fn scroll_fades(page: u32, size: f32, scroll: &ScrollHandle) -> [Div; 2] {
+    let max = scroll.max_offset().y.max(px(0.));
+    let above = (-scroll.offset().y).clamp(px(0.), max);
+    [fade(page, Placement::Top, size, above), fade(page, Placement::Bottom, size, max - above)]
+}
+
 pub fn row() -> Div {
     div().flex().items_center()
 }

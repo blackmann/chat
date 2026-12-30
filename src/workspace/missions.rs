@@ -231,12 +231,11 @@ impl Workspace {
             .id("mission-button")
             .debug_selector(|| "mission-button".into())
             .relative()
-            .w(px(28.))
-            .h(px(26.))
+            .size(px(28.))
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(7.))
+            .rounded_full()
             .when(open, |s| s.bg(rgb(colors.hover)))
             .map(|s| match mission {
                 Some(_) => s

@@ -356,6 +356,8 @@ pub struct Workspace {
     thread_scroll: ScrollHandle,
     /// The right panel's page (context or files) and the Git changes list.
     side_scroll: ScrollHandle,
+    /// The rail's projects, when there are more than fit.
+    rail_scroll: ScrollHandle,
     plan_folded: bool,
     files_folded: bool,
     /// The Files page's list of open tabs, scrolled apart from the tree.
@@ -740,6 +742,7 @@ impl Workspace {
             command_scroll: ScrollHandle::new(),
             thread_scroll: ScrollHandle::new(),
             side_scroll: ScrollHandle::new(),
+            rail_scroll: ScrollHandle::new(),
             plan_folded: false,
             files_folded: false,
             open_tabs_scroll: ScrollHandle::new(),

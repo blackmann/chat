@@ -489,6 +489,7 @@ impl Workspace {
             .relative()
             .min_h_0()
             .child(div().id("launcher-items").min_h_0().overflow_y_scroll().map(own_axis).track_scroll(&self.launcher.scroll).child(list))
+            .children(scroll_fades(colors.popover, LIST_FADE, &self.launcher.scroll))
             .vertical_scrollbar(&self.launcher.scroll)
             .into_any_element();
         self.launcher_frame(list, colors, cx)
@@ -816,7 +817,15 @@ impl Workspace {
         .map(own_axis)
         .py_1()
         .size_full();
-        div().relative().flex_shrink_0().h(px(height)).child(list).vertical_scrollbar(&symbols.scroll).into_any_element()
+        let base = symbols.scroll.0.borrow().base_handle.clone();
+        div()
+            .relative()
+            .flex_shrink_0()
+            .h(px(height))
+            .child(list)
+            .children(scroll_fades(colors.popover, LIST_FADE, &base))
+            .vertical_scrollbar(&symbols.scroll)
+            .into_any_element()
     }
 
 }

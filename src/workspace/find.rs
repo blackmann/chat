@@ -502,6 +502,7 @@ impl Workspace {
             .flex_1()
             .min_h_0()
             .child(div().id("found-files").size_full().overflow_y_scroll().map(own_axis).track_scroll(&self.file_find_scroll).child(list))
+            .children(scroll_fades(colors.chrome, LIST_FADE, &self.file_find_scroll))
             .vertical_scrollbar(&self.file_find_scroll)
             .into_any_element()
     }

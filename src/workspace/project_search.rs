@@ -767,7 +767,9 @@ impl Workspace {
         )
         .size_full()
         .track_scroll(&search.scroll.clone());
-        div().flex_1().min_h_0().child(list).into_any_element()
+        let base = search.scroll.0.borrow().base_handle.clone();
+        let colors = palette(cx);
+        div().relative().flex_1().min_h_0().child(list).children(scroll_fades(colors.background, LIST_FADE, &base)).into_any_element()
     }
 }
 

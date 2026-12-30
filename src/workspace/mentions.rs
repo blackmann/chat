@@ -520,7 +520,7 @@ impl Workspace {
             .rounded(px(10.))
             .shadow_lg()
             .text_color(rgb(colors.text))
-            .child(rows);
+            .child(div().relative().child(rows).children(scroll_fades(colors.popover, LIST_FADE, &self.mention_scroll)));
         composer
             .relative()
             .capture_action(cx.listener(move |s, _: &MoveDown, _, cx| {

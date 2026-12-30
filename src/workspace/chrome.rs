@@ -1,5 +1,6 @@
 //! The frame around a thread: title bar, project rail, thread list and
 //! open tabs.
+use super::layout::{CURVE, RIM, WINDOW_BUTTONS};
 use super::ui::*;
 use super::*;
 use gpui_component::Placement;
@@ -14,10 +15,11 @@ use gpui_component::{
     tooltip::Tooltip,
 };
 
-/// How tall the fade is where the rail's projects meet the pill below.
-const RAIL_FADE: f32 = 24.;
 /// How wide the tabs' fade is where they scroll out of the title.
 const TABS_FADE: f32 = 28.;
+/// The project's mark before the tabs: a square, a little shorter than a tab
+/// so it doesn't read as one.
+const TITLE_MARK: f32 = 22.;
 
 /// One end of the pill at the foot of the rail (`top` or bottom), lit in blue
 /// when `lit`, with a count in the corner when `count` isn't zero.
@@ -683,12 +685,13 @@ impl Workspace {
         let project = self.current_project();
         let dashboard = self.dashboard_open();
         let hue = project.path.as_deref().map_or(colors.muted, |p| project_hue(colors, p));
-        let [left, right] = layout.controls();
+        // The dashboard is one sheet from the rail to the rim, whichever panels are open.
+        let [left, right] = if dashboard { [dashboard::TITLE_CONTROLS, 0.] } else { layout.controls() };
         // Where the title stands taller than the workspace beside it, an
         // inward curve joins the two: a square of the workspace's color with
         // the title bar's laid over it, rounded off at that corner.
         let joint = |curve: f32| div().absolute().bottom_0().size(px(curve)).bg(rgb(colors.background));
-        let [curve_left, curve_right] = layout.curves();
+        let [curve_left, curve_right] = if dashboard { dashboard::sheet_curves() } else { layout.curves() };
         // "Chat" opens the dashboard, and closes it again.
         let brand = row()
             .id("open-dashboard")
@@ -736,17 +739,22 @@ impl Workspace {
             .min_w_0()
             .h(px(42.))
             .mt(px(6.))
-            .pl(px(if dashboard { 16. } else { layout.title_inset() }))
+            .pl(px(if dashboard { dashboard::title_inset(layout.width) } else { layout.title_inset() }))
             .pr_2()
             .gap_1()
-            .rounded_t(px(12.))
-            .when(dashboard, |s| s.child("Overview"))
+            .rounded_t(px(CURVE))
+            .bg(rgb(colors.background))
+            .child(joint(curve_left).left(px(-curve_left)).child(div().size_full().rounded_br(px(curve_left)).bg(rgb(colors.chrome))))
+            .child(joint(curve_right).right(px(-curve_right)).child(div().size_full().rounded_bl(px(curve_right)).bg(rgb(colors.chrome))))
+            // The sheet stops at the rim, short of the window's edge.
+            .when(dashboard, |s| s.mr(px(WINDOW_BUTTONS.max(RIM) - WINDOW_BUTTONS)).child(div().font_weight(FontWeight::MEDIUM).child("Overview")))
             .when(!dashboard, |s| {
-                s.bg(rgb(colors.background))
-                    .child(joint(curve_left).left(px(-curve_left)).child(div().size_full().rounded_br(px(curve_left)).bg(rgb(colors.chrome))))
-                    .child(joint(curve_right).right(px(-curve_right)).child(div().size_full().rounded_bl(px(curve_right)).bg(rgb(colors.chrome))))
-                    .child(row().id("title-project").mr_1().tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx)).size(px(17.)).flex_shrink_0().justify_center().rounded(px(4.)).bg(Hsla::from(rgb(hue)).opacity(0.15))
-                    .text_size(px(9.)).text_color(rgb(hue)).font_weight(FontWeight::SEMIBOLD).child(initials(&project.name)))
+                // The project as the rail shows it, kept square.
+                s.child(row().id("title-project").mr_1().tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx)).size(px(TITLE_MARK)).min_w(px(TITLE_MARK)).flex_none().justify_center().map(|s| match (&project.path, &project.icon_drawn) {
+                    (Some(_), Some(drawn)) => s.rounded(px(6.)).bg(Hsla::from(rgb(hue)).opacity(0.24)).child(img(drawn.clone()).size(px(TITLE_MARK)).rounded(px(6.)).object_fit(ObjectFit::Cover)),
+                    (Some(_), None) => s.child(face(&project.name, hue, TITLE_MARK, 0.24, None)),
+                    (None, _) => s.rounded_full().bg(Hsla::from(rgb(hue)).opacity(0.24)).text_color(rgb(hue)).child(icon(Glyph::Message).size(px(12.))),
+                }))
                     .child(self.tabs_view(cx))
             });
         TitleBar::new()
@@ -1093,6 +1101,7 @@ impl Workspace {
                             .id("rail-list")
                             .size_full()
                             .overflow_y_scroll().map(own_axis)
+                            .track_scroll(&self.rail_scroll)
                             // Dropped anywhere on the rail, even between two projects:
                             // it lands in the gap the dash showed.
                             .on_drop(cx.listener(|s, d: &DraggedProject, _, cx| {
@@ -1102,17 +1111,11 @@ impl Workspace {
                                 }
                                 cx.notify();
                             }))
-                            .child(list.pb(px(RAIL_FADE))),
+                            .child(list),
                     )
-                    // The list fades into the rail's foot rather than being
-                    // cut off by the pill below it.
-                    .child(
-                        div().absolute().left_0().right_0().bottom_0().h(px(RAIL_FADE)).bg(linear_gradient(
-                            180.,
-                            linear_color_stop(rgba(colors.chrome << 8), 0.),
-                            linear_color_stop(rgb(colors.chrome), 1.),
-                        )),
-                    ),
+                    // The list fades where it scrolls under the title and
+                    // into the rail's foot rather than being cut off.
+                    .children(scroll_fades(colors.chrome, LIST_FADE, &self.rail_scroll)),
             )
             .child(
                 col().flex_shrink_0().items_center().gap(px(8.)).pb(px(12.)).child(self.rail_status(cx)).child(
@@ -1335,6 +1338,7 @@ impl Workspace {
                     .flex_1()
                     .min_h_0()
                     .child(div().id("thread-list").size_full().overflow_y_scroll().map(own_axis).track_scroll(&self.thread_scroll).child(list))
+                    .children(scroll_fades(colors.chrome, LIST_FADE, &self.thread_scroll))
                     .vertical_scrollbar(&self.thread_scroll),
             )
             .into_any_element()
@@ -1765,13 +1769,15 @@ impl Workspace {
                 row()
                     .id("rate-limit")
                     .debug_selector(|| "rate-limit".into())
-                    .h(px(26.))
-                    .min_w(px(28.))
+                    .relative()
+                    .size(px(30.))
+                    .flex_shrink_0()
                     .justify_center()
-                    .rounded(px(7.))
+                    .rounded_full()
                     .cursor_pointer()
-                    .text_size(px(crate::theme::scaled_ui(11.)))
+                    .text_size(px(crate::theme::scaled_ui(9.5)))
                     .text_color(rgb(tint))
+                    .child(usage_ring(tint, if limit.status == LimitStatus::Rejected { 1. } else { (limit.used.unwrap_or(0.) / 100.) as f32 }))
                     .hover(|s| s.bg(rgb(colors.hover)))
                     .when(open, |s| s.bg(rgb(colors.hover)))
                     .map(|s| match used {
@@ -1785,6 +1791,42 @@ impl Workspace {
             .into_any_element(),
         )
     }
+}
+
+/// A ring round the usage figure: the whole circle faint, the share used
+/// stronger, running clockwise from the top.
+fn usage_ring(tint: u32, used: f32) -> impl IntoElement {
+    const STROKE: f32 = 2.;
+    let used = used.clamp(0., 1.);
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let c = bounds.center();
+            let r = f32::from(bounds.size.width.min(bounds.size.height)) / 2. - STROKE / 2.;
+            let arc = |to: f32, color: Rgba, window: &mut Window| {
+                // In short straight pieces, fine enough to read as a curve.
+                let steps = ((to * 64.).ceil() as usize).max(1);
+                let at = |t: f32| {
+                    let a = t * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
+                    point(c.x + px(r * a.cos()), c.y + px(r * a.sin()))
+                };
+                let mut p = PathBuilder::stroke(px(STROKE));
+                p.move_to(at(0.));
+                for n in 1..=steps {
+                    p.line_to(at(to * n as f32 / steps as f32));
+                }
+                if let Ok(path) = p.build() {
+                    window.paint_path(path, color);
+                }
+            };
+            arc(1., Rgba { a: 0.22, ..rgb(tint) }, window);
+            if used > 0.005 {
+                arc(used, Rgba { a: 0.9, ..rgb(tint) }, window);
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
 }
 
 /// The apps `path` can be opened in, then the file manager's Reveal.

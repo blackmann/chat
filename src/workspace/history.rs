@@ -61,6 +61,8 @@ pub(super) struct History {
     /// Scroll the selected commit into view once the log is there.
     reveal: bool,
     scroll: UniformListScrollHandle,
+    /// The selected commit's files.
+    files_scroll: ScrollHandle,
     /// Each commit's detail once read; absent while reading.
     details: HashMap<String, Result<Arc<git::CommitDetail>, String>>,
     pub(super) diffs: HashMap<(String, PathBuf), Result<git::Diff, String>>,
@@ -79,6 +81,7 @@ impl History {
             file: None,
             reveal: false,
             scroll: UniformListScrollHandle::new(),
+            files_scroll: ScrollHandle::new(),
             details: HashMap::new(),
             diffs: HashMap::new(),
         }
@@ -680,7 +683,12 @@ impl Workspace {
         .track_scroll(&history.scroll.clone())
         .map(own_axis)
         .size_full();
-        col().size_full().child(header).child(div().flex_1().min_h_0().child(list)).into_any_element()
+        let base = history.scroll.0.borrow().base_handle.clone();
+        col()
+            .size_full()
+            .child(header)
+            .child(div().relative().flex_1().min_h_0().child(list).children(scroll_fades(colors.background, LIST_FADE, &base)))
+            .into_any_element()
     }
 
     /// A hash that copies itself on a click.
@@ -850,7 +858,14 @@ impl Workspace {
                     .child(div().flex_1())
                     .child(stat(colors, adds, dels)),
             )
-            .child(div().id("commit-files").flex_1().min_h_0().overflow_y_scroll().map(own_axis).child(col().pb_2().children(rows)))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(div().id("commit-files").size_full().overflow_y_scroll().map(own_axis).track_scroll(&history.files_scroll).child(col().pb_2().children(rows)))
+                    .children(scroll_fades(colors.background, LIST_FADE, &history.files_scroll)),
+            )
             .into_any_element()
     }
 

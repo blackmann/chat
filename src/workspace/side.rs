@@ -790,6 +790,7 @@ impl Workspace {
                 .flex_1()
                 .min_h_0()
                 .child(div().id("side-page").size_full().overflow_y_scroll().map(own_axis).track_scroll(&self.side_scroll).child(page))
+                .children(scroll_fades(colors.chrome, LIST_FADE, &self.side_scroll))
                 .vertical_scrollbar(&self.side_scroll);
             // Files open in tabs sit above the tree, scrolling on their own;
             // the divider between the two sets how tall the list is.
@@ -806,6 +807,7 @@ impl Workspace {
                                     .flex_1()
                                     .min_h_0()
                                     .child(div().id("open-tabs").size_full().overflow_y_scroll().map(own_axis).track_scroll(&self.open_tabs_scroll).child(list))
+                                    .children(scroll_fades(colors.chrome, LIST_FADE, &self.open_tabs_scroll))
                                     .vertical_scrollbar(&self.open_tabs_scroll),
                             );
                         let project = col().size_full().child(section(colors, "Project", None).flex_shrink_0()).child(tree);

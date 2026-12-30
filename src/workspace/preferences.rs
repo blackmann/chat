@@ -948,7 +948,7 @@ impl Workspace {
             .mr(px(end - WINDOW_BUTTONS))
             .pl(px((side + margin + INSET - start).max(16.)))
             .pr(px((margin - (end - RIM)).max(8.)))
-            .rounded_t(px(12.))
+            .rounded_t(px(CURVE))
             .bg(rgb(colors.background))
             .child(joint(left).left(px(-left)).child(div().size_full().rounded_br(px(left)).bg(rgb(colors.chrome))))
             .child(joint(right).right(px(-right)).child(div().size_full().rounded_bl(px(right)).bg(rgb(colors.chrome))))
@@ -991,10 +991,11 @@ impl Workspace {
                 .child(title),
         );
         let main = div()
+            .relative()
             .flex_1()
             .min_w_0()
             .h_full()
-            .rounded_b(px(12.))
+            .rounded_b(px(CURVE))
             .rounded_tl(px(left))
             .rounded_tr(px(right))
             .mr(px(RIM))
@@ -1010,7 +1011,8 @@ impl Workspace {
                     .pt_1()
                     .pb(px(32.))
                     .child(body),
-            );
+            )
+            .children(scroll_fades(colors.background, PAGE_FADE, &self.prefs_page_scroll));
         col()
             .size_full()
             .child(bar)

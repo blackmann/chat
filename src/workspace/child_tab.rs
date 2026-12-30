@@ -229,12 +229,19 @@ impl Workspace {
             .size_full()
             .child(
                 div()
-                    .id(SharedString::from(format!("child-{child_row}")))
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&scroll)
-                    .child(list.mx_auto()),
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("child-{child_row}")))
+                            .size_full()
+                            .overflow_y_scroll()
+                            .map(own_axis)
+                            .track_scroll(&scroll)
+                            .child(list.mx_auto()),
+                    )
+                    .children(scroll_fades(colors.background, PAGE_FADE, &scroll)),
             )
             .children(composer)
             .into_any_element()

@@ -2,15 +2,38 @@
 //! It opens from "Chat" in the title bar, in place of the threads and tabs.
 //! Its numbers come from the turns kept in the database (see `crate::stats`);
 //! this only lays them out.
+use super::layout::{CURVE, RIM, TITLE_PADDING, WINDOW_BUTTONS};
 use super::ui::*;
 use super::*;
 use crate::stats::{History, Range, Stats, Unit};
+use gpui_component::Placement;
 use gpui_component::tooltip::Tooltip;
 use chrono::Datelike;
 use std::f32::consts::TAU;
 
 /// Widest the page grows; past this it centres.
 const PAGE: f32 = 1120.;
+/// The room either side of the page's text.
+const MARGIN: f32 = 40.;
+/// How far the page dissolves into the sheet where it scrolls out of view.
+const FADE: f32 = 48.;
+/// The room the title bar's controls take before the sheet's title: the
+/// buttons, then "Chat".
+pub(super) const TITLE_CONTROLS: f32 = 166.;
+
+/// The radius of the curves joining the title and the sheet on each side, as
+/// in the workspace with both of its panels folded.
+pub(super) fn sheet_curves() -> [f32; 2] {
+    [TITLE_PADDING + TITLE_CONTROLS - RAIL, WINDOW_BUTTONS.max(RIM) - RIM].map(|step| (step / 2.).min(CURVE))
+}
+
+/// The space before the title, so it starts where the page's text does once
+/// the window is wide enough for the page to clear the controls.
+pub(super) fn title_inset(width: f32) -> f32 {
+    let sheet = width - RAIL - RIM;
+    let text = RAIL + (sheet - PAGE).max(0.) / 2. + MARGIN;
+    (text - TITLE_PADDING - TITLE_CONTROLS).max(16.)
+}
 const CLOCK: f32 = 212.;
 const SPEND_H: f32 = 210.;
 const TRIO_H: f32 = 104.;
@@ -110,7 +133,7 @@ impl Workspace {
     pub(super) fn dashboard_view(&self, cx: &mut Context<Self>) -> AnyElement {
         let colors = palette(cx);
         let Some(d) = &self.dashboard else { return div().into_any_element() };
-        let page = col().w_full().max_w(px(PAGE)).px(px(40.)).pt(px(32.)).pb(px(48.));
+        let page = col().w_full().max_w(px(PAGE)).px(px(MARGIN)).pt(px(28.)).pb(px(48.));
         let page = match (&d.stats, &d.failed) {
             (_, Some(why)) => page.child(notice(colors, "Nothing to show", why.clone())),
             (None, None) => page.child(row().gap_2().text_color(rgb(colors.muted)).child(spinner(colors)).child("Reading usage…")),
@@ -142,32 +165,55 @@ impl Workspace {
                 .child(trio(colors, s))
                 .child(self.bests_section(colors, s, cx)),
         };
-        div()
+        let scroller = div()
             .id("dashboard")
             .debug_selector(|| "dashboard".into())
             .size_full()
             .overflow_y_scroll().map(own_axis)
             .track_scroll(&d.scroll)
-            .bg(rgb(colors.background))
-            .child(row().w_full().justify_center().child(page))
+            .child(row().w_full().justify_center().child(page));
+        // How much of the page is out of view at either end.
+        let above = -d.scroll.offset().y;
+        let below = d.scroll.max_offset().y - above;
+        let [left, right] = sheet_curves();
+        // A sheet on the window's chrome, as the workspace is, with the same
+        // rim around it.
+        div()
+            .size_full()
+            .pr(px(RIM))
+            .pb(px(RIM))
+            .child(
+                div()
+                    .relative()
+                    .size_full()
+                    .rounded_b(px(CURVE))
+                    .rounded_tl(px(left))
+                    .rounded_tr(px(right))
+                    .overflow_hidden()
+                    .bg(rgb(colors.background))
+                    .child(scroller)
+                    .child(fade(colors.background, Placement::Top, FADE, above))
+                    .child(fade(colors.background, Placement::Bottom, FADE, below)),
+            )
             .into_any_element()
     }
 
     fn dash_header(&self, s: &Stats, cx: &mut Context<Self>) -> Div {
         let colors = palette(cx);
         let current = s.range;
-        let ranges = row().flex_shrink_0().border_1().border_color(rgb(colors.border)).rounded(px(6.)).overflow_hidden().children(
+        // A strip of pills, as the title bar's switcher is.
+        let ranges = row().flex_shrink_0().p(px(3.)).gap(px(2.)).rounded(px(12.)).bg(rgb(colors.hover)).children(
             Range::ALL.iter().enumerate().map(|(i, &range)| {
                 let on = range == current;
-                div()
+                row()
                     .id(("dash-range", i))
+                    .h(px(27.))
                     .px(px(11.))
-                    .py(px(3.))
+                    .rounded(px(8.))
                     .text_size(px(crate::theme::scaled_ui(12.)))
                     .text_color(rgb(if on { colors.text } else { colors.muted }))
-                    .when(i > 0, |s| s.border_l_1().border_color(rgb(colors.border)))
                     .when(on, |s| s.bg(rgb(colors.selected)))
-                    .when(!on, |s| s.hover(|s| s.bg(rgb(colors.hover))).cursor_pointer())
+                    .when(!on, |s| s.hover(|s| s.bg(rgb(colors.selected)).text_color(rgb(colors.text))).cursor_pointer())
                     .on_click(cx.listener(move |s, _, _, cx| s.set_range(range, cx)))
                     .child(range.label())
             }),

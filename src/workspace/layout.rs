@@ -23,7 +23,7 @@ pub(super) const WINDOW_BUTTONS: f32 = if cfg!(target_os = "macos") { 0. } else 
 const CONTROLS: [f32; 2] = [100., 118.];
 /// The gap between the workspace and the window's edge once the inspector folds.
 pub(super) const RIM: f32 = 6.;
-pub(super) const CURVE: f32 = 12.;
+pub(super) const CURVE: f32 = 16.;
 
 pub(super) struct Layout {
     /// Where the messages' text starts, whichever tab shows.
@@ -31,6 +31,8 @@ pub(super) struct Layout {
     /// From 0 to 1 as the title turns into a row of tabs.
     pub tabbed: f32,
     rim: f32,
+    /// The window's width.
+    pub width: f32,
     pub left: f32,
     pub right: f32,
     pub inset_left: f32,
@@ -66,6 +68,7 @@ impl Layout {
             column: start + ((room - chat::COLUMN) / 2.).max(0.) + 20.,
             tabbed: 0.,
             rim,
+            width,
             left: left * progress[0],
             right: right * progress[1],
             inset_left: if chat { inset_left } else { 0. },
@@ -172,10 +175,11 @@ impl Workspace {
         };
         let [curve_left, curve_right] = layout.curves();
         let center = div()
+            .relative()
             .flex_1()
             .min_w_0()
             .h_full()
-            .rounded_b(px(12.))
+            .rounded_b(px(CURVE))
             .rounded_tl(px(curve_left))
             .rounded_tr(px(curve_right))
             .mr(px(layout.rim))
@@ -183,7 +187,34 @@ impl Workspace {
             .bg(rgb(colors.background))
             .pl(px(layout.inset_left))
             .pr(px(layout.inset_right))
-            .child(self.content(window, cx));
+            .child(self.content(window, cx))
+            // A tab that paints its own ground, as the terminal or a picture
+            // does, isn't cut to the corners: clipping is square. So what lies
+            // outside each corner's curve is painted over, in the chrome's color.
+            .children([(curve_left, true, true), (curve_right, true, false), (CURVE, false, true), (CURVE, false, false)].into_iter().filter(|c| c.0 > 0.).map(|(curve, top, left)| {
+                let chrome = colors.chrome;
+                canvas(
+                    |_, _, _| {},
+                    move |b, _, window, _| {
+                        let r = px(curve);
+                        let corner = point(if left { b.left() } else { b.right() }, if top { b.top() } else { b.bottom() });
+                        let along = point(corner.x + if left { r } else { -r }, corner.y);
+                        let down = point(corner.x, corner.y + if top { r } else { -r });
+                        let mut path = PathBuilder::fill();
+                        path.move_to(corner);
+                        path.line_to(along);
+                        path.arc_to(point(r, r), px(0.), false, top != left, down);
+                        path.close();
+                        if let Ok(path) = path.build() {
+                            window.paint_path(path, rgb(chrome));
+                        }
+                    },
+                )
+                .absolute()
+                .size(px(curve))
+                .map(|s| if top { s.top_0() } else { s.bottom_0() })
+                .map(|s| if left { s.left_0() } else { s.right_0() })
+            }));
         ui::row()
             .size_full()
             .pb(px(RIM))
