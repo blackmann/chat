@@ -360,12 +360,11 @@ impl Workspace {
     #[allow(clippy::too_many_arguments)]
     fn user_block(&self, colors: Palette, thread: usize, block: usize, message: &crate::model::Message, now: chrono::DateTime<chrono::Local>, on_link: &md::OnLink, cx: &mut Context<Self>) -> Div {
         let bubble = div()
-            .px_3()
-            .py(px(9.))
-            .rounded(px(8.))
-            .border_1()
-            .border_color(rgb(colors.border))
-            .bg(rgb(colors.panel))
+            .max_w(relative(0.94))
+            .px(px(15.))
+            .py(px(10.))
+            .rounded(px(16.))
+            .bg(rgb(if colors.dark { colors.panel } else { colors.chrome }))
             .child(md::render(
                 SharedString::from(format!("user-{thread}-{block}")),
                 &message.text,
@@ -377,6 +376,7 @@ impl Workspace {
                 Some(on_link.clone()),
             ));
         col()
+            .items_end()
             .mt_2()
             .gap_1()
             .when_some(self.sender_row(colors, thread, block, &message.from, cx), |s, from| s.child(from))
@@ -899,8 +899,8 @@ impl Workspace {
     /// it in a code block, so it can be copied.
     fn sign_in_block(&self, colors: Palette, thread: usize, index: usize, agent: &str, command: Option<&str>) -> Div {
         let steps = match command {
-            Some(_) => chat_core::text!("Run this in a terminal ({}), finish signing in in your browser, then send your message again.", keys("ctrl-`")),
-            None => "Sign in with its own command-line tool, then send your message again.",
+            Some(_) => chat_core::text!("Run this in a terminal ({}), finish signing in in your browser, then try again.", keys("ctrl-`")),
+            None => "Sign in with its own command-line tool, then try again.",
         };
         row()
             .items_start()

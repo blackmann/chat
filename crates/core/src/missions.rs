@@ -1,5 +1,5 @@
 //! Missions: tiny games that arrive now and then while agents work, from the
-//! mail icon in the status bar. They belong to the app, not a thread.
+//! mail icon in the rail. They belong to the app, not a thread.
 //!
 //! The PIN mission is the first: it's offered, and once accepted its digits
 //! show for a moment, then hide. A few turns later (agent turns ending,

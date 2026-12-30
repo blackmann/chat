@@ -96,7 +96,7 @@ impl Palette {
                 red: 0xe06c75,
                 pink: 0xf472b6,
                 rose: 0xfb7185,
-                selected: 0x2f3d52,
+                selected: 0x3a3e47,
                 hover: 0x33373f,
                 primary_text: 0x1e2127,
                 blue_tint: 0x2a3647,
@@ -117,14 +117,14 @@ impl Palette {
             Self {
                 dark: false,
                 code: 0x383a42,
-                background: 0xfcfcfc,
-                chrome: 0xf3f3f4,
-                panel: 0xf6f6f7,
+                background: 0xfefefe,
+                chrome: 0xf1f1f3,
+                panel: 0xf5f5f7,
                 border: 0xe0e0e3,
                 row_border: 0xededef,
-                text: 0x404249,
-                muted: 0x76787f,
-                quiet: 0xa2a4aa,
+                text: 0x26262b,
+                muted: 0x6b6b76,
+                quiet: 0x92929e,
                 blue: 0x2f6fde,
                 green: 0x3b7d3e,
                 amber: 0xa86a00,
@@ -132,8 +132,8 @@ impl Palette {
                 red: 0xc2414b,
                 pink: 0xdb2777,
                 rose: 0xe11d48,
-                selected: 0xe2e8f1,
-                hover: 0xebebed,
+                selected: 0xe0e0e3,
+                hover: 0xe9e9ec,
                 primary_text: 0xffffff,
                 blue_tint: 0xe7effc,
                 green_tint: 0xe8f3e9,
@@ -318,4 +318,6 @@ fn apply(appearance: WindowAppearance, cx: &mut App) {
     t.scrollbar_thumb_hover = c(p.quiet).opacity(0.7);
     // The file editor colours code as the read-only views do.
     t.highlight_theme = crate::syntax::editor_theme(p.dark);
+    // The line numbers sit on the page, not on the dark theme's input fill.
+    std::sync::Arc::make_mut(&mut t.highlight_theme).style.editor_gutter_background = Some(c(p.background));
 }

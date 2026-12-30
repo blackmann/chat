@@ -1,4 +1,4 @@
-//! The mission card, opened from the mail icon at the left of the status bar.
+//! The mission card, opened from the mail icon at the foot of the rail.
 //! It never opens by itself: the icon gets a dot when a mission waits on you,
 //! and clicking anywhere else puts the card away again.
 //!
@@ -231,11 +231,12 @@ impl Workspace {
             .id("mission-button")
             .debug_selector(|| "mission-button".into())
             .relative()
-            .size(px(22.))
+            .w(px(28.))
+            .h(px(26.))
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(5.))
+            .rounded(px(7.))
             .when(open, |s| s.bg(rgb(colors.hover)))
             .map(|s| match mission {
                 Some(_) => s

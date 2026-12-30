@@ -1,4 +1,4 @@
-//! The usage widget: opens from the status bar's limit item. The weekly limit is
+//! The usage widget: opens from the rail's limit item. The weekly limit is
 //! a bar across the week, and the five-hour one a wedge on a clock face, so how
 //! much is used reads against how much time has gone.
 use super::ui::*;

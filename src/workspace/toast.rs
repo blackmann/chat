@@ -1,4 +1,4 @@
-//! Short notices that float above the status bar and go away on their own,
+//! Short notices that float at the foot of the window and go away on their own,
 //! with an optional action, and the Git output tab their failures open.
 
 use super::ui::*;
@@ -184,7 +184,7 @@ impl Workspace {
                             .on_click(cx.listener(|s, _, _, cx| s.dismiss_toast(cx))),
                     ),
             );
-        Some(deferred(div().absolute().right(px(12.)).bottom(px(40.)).child(body)).with_priority(1))
+        Some(deferred(div().absolute().right(px(12.)).bottom(px(16.)).child(body)).with_priority(1))
     }
 
     /// The Git output tab: what the last failed Git command in a folder printed.

@@ -153,35 +153,11 @@ impl Workspace {
                 .hover(|s| s.bg(rgb(colors.hover))),
             );
         }
-        Some(
-            col()
-                .child(
-                    row()
-                        .h(px(30.))
-                        .pl_3()
-                        .pr_1()
-                        .gap_2()
-                        .text_size(px(crate::theme::scaled_ui(12.)))
-                        .text_color(rgb(colors.muted))
-                        .child("Folders")
-                        .child(count_badge(colors, roots.len()))
-                        .child(div().flex_1().h(px(1.)).bg(rgb(colors.row_border)))
-                        .child(
-                            icon_button("add-folder", Glyph::FolderPlus, "Add a folder to this project")
-                                .xsmall()
-                                .on_click(cx.listener(move |s, _, window, cx| s.add_folders(index, window, cx))),
-                        ),
-                )
-                .child(rows),
-        )
+        Some(rows)
     }
 
-    fn context_page(&self, cx: &mut Context<Self>) -> Div {
-        let colors = palette(cx);
-        let Some(thread) = self.current_thread() else {
-            return col();
-        };
-        let project = self.current_project();
+    fn context_meter(&self, colors: Palette) -> Option<Div> {
+        let thread = self.current_thread()?;
         let meter = match thread.usage {
             Some((used, size)) if size > 0 => {
                 let share = (used as f32 / size as f32).min(1.);
@@ -200,14 +176,14 @@ impl Workspace {
                             .items_end()
                             .gap(px(6.))
                             .pb_2()
-                            .child(div().text_size(px(crate::theme::scaled_ui(20.))).line_height(relative(1.1)).font_weight(FontWeight::MEDIUM).child(tokens(used)))
+                            .child(div().text_size(px(crate::theme::scaled_ui(17.))).line_height(relative(1.1)).font_weight(FontWeight::MEDIUM).child(tokens(used)))
                             .child(label(colors, format!("of {} tokens", tokens(size))))
                             .child(div().flex_1())
                             .child(label(colors, format!("{:.0}%", share * 100.))),
                     )
                     .child(
                         div()
-                            .h(px(6.))
+                            .h(px(5.))
                             .rounded(px(3.))
                             .overflow_hidden()
                             .bg(rgb(colors.hover))
@@ -224,8 +200,17 @@ impl Workspace {
                             .when_some(thread.cost.as_ref(), |s, (amount, currency)| s.child(money(*amount, currency))),
                     )
             }
-            _ => col(),
+            _ => return None,
         };
+        Some(meter.flex_shrink_0().px_4().py_3())
+    }
+
+    fn context_page(&self, cx: &mut Context<Self>) -> Div {
+        let colors = palette(cx);
+        let Some(thread) = self.current_thread() else {
+            return col();
+        };
+        let project = self.current_project();
         let mut plan = col();
         for (step, text) in &thread.plan {
             plan = plan.child(
@@ -396,13 +381,21 @@ impl Workspace {
         col()
             .pb_3()
             .children(folders)
-            .when(thread.usage.is_some_and(|(_, size)| size > 0), |s| {
-                s.child(col().px_3().pt_3().pb_2().child(meter))
-            })
             .when(!thread.plan.is_empty(), |s| {
                 let total = thread.plan.len();
                 let done = thread.plan.iter().filter(|(step, _)| *step == Step::Done).count();
-                s.child(section(colors, format!("Plan · {done} of {total} done"), None)).child(plan)
+                s.child(
+                    section(colors, "Plan", None)
+                        .id("toggle-plan")
+                        .mt_3()
+                        .cursor_pointer()
+                        .child(label(colors, format!("{done} / {total}")).rounded(px(4.)).px_1().bg(rgb(colors.hover)))
+                        .child(icon(if self.plan_folded { IconName::ChevronRight } else { IconName::ChevronDown }).size(px(11.)))
+                        .on_click(cx.listener(|s, _, _, cx| {
+                            s.plan_folded = !s.plan_folded;
+                            cx.notify();
+                        })),
+                ).when(!self.plan_folded, |s| s.child(plan))
             })
             .when(!subagents.is_empty(), |s| {
                 let title = if working > 0 { format!("Subagents · {working} working") } else { "Subagents".to_string() };
@@ -410,7 +403,19 @@ impl Workspace {
             })
             .when(!servers.is_empty(), |s| s.child(section(colors, "Servers", Some(servers.len()))).child(server_rows))
             .when(!prototypes.is_empty(), |s| s.child(section(colors, "Prototypes", Some(prototypes.len()))).child(prototype_rows))
-            .when(!files.is_empty(), |s| s.child(section(colors, "Files", Some(files.len()))).child(file_rows))
+            .when(!files.is_empty(), |s| {
+                s.child(
+                    section(colors, "Files", Some(files.len()))
+                        .id("toggle-context-files")
+                        .mt_3()
+                        .cursor_pointer()
+                        .child(icon(if self.files_folded { IconName::ChevronRight } else { IconName::ChevronDown }).size(px(11.)))
+                        .on_click(cx.listener(|s, _, _, cx| {
+                            s.files_folded = !s.files_folded;
+                            cx.notify();
+                        })),
+                ).when(!self.files_folded, |s| s.child(file_rows))
+            })
             .when(!found.is_empty(), |s| s.child(section(colors, "Instructions", Some(found.len()))).child(instructions))
     }
 
@@ -469,6 +474,7 @@ impl Workspace {
             list = list.child(
                 row()
                     .id(("open-tab", id))
+                    .debug_selector(move || format!("open-tab-{index}"))
                     .group(group.clone())
                     .h(px(26.))
                     .mx_1()
@@ -515,7 +521,6 @@ impl Workspace {
         }
         Some((count, list))
     }
-
 
     fn files_page(&self, cx: &mut Context<Self>) -> Div {
         let colors = palette(cx);
@@ -702,50 +707,58 @@ impl Workspace {
             }))
     }
 
-    pub(super) fn side_view(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn side_switcher(&self, cx: &mut Context<Self>) -> Div {
         let colors = palette(cx);
         let has_changes = self.git_snapshot().is_some_and(|s| !s.entries.is_empty());
-        let mut strip = row().h(px(BAR)).flex_shrink_0().bg(rgb(colors.chrome));
+        let mut strip = row().occlude().p(px(3.)).gap(px(2.)).rounded(px(12.)).bg(rgb(colors.hover));
         for (i, side) in Side::ALL.into_iter().enumerate() {
-            let active = self.side == side;
+            let active = self.side_open && self.side == side;
             let tip = format!("{} · {}", side.title(), chat_core::platform::keys(&format!("secondary-{}", i + 1)));
             strip = strip.child(
                 row()
                     .id(("side-tab", i))
+                    .debug_selector(move || format!("side-tab-{i}"))
                     .relative()
-                    .w(px(40.))
-                    .h_full()
+                    .w(px(30.))
+                    .h(px(27.))
+                    .rounded(px(8.))
                     .justify_center()
-                    .border_r_1()
-                    .border_color(rgb(colors.border))
                     .cursor_pointer()
+                    .text_color(rgb(colors.muted))
                     .map(|s| {
                         if active {
-                            s.bg(rgb(colors.background)).text_color(rgb(colors.blue))
+                            s.bg(rgb(colors.selected)).text_color(rgb(colors.text))
                         } else {
-                            s.border_b_1().text_color(rgb(colors.muted)).hover(|s| s.text_color(rgb(colors.text)))
+                            s.hover(|s| s.bg(rgb(colors.selected)).text_color(rgb(colors.text)))
                         }
                     })
                     .child(icon(side_glyph(side)))
                     .when(side == Side::Changes && has_changes, |s| {
-                        // The repository has staged or unstaged changes.
-                        s.child(div().absolute().top(px(8.)).right(px(9.)).size(px(5.)).rounded_full().bg(rgb(colors.amber)))
+                        s.child(div().absolute().top(px(4.)).right(px(5.)).size(px(5.)).rounded_full().bg(rgb(colors.amber)))
                     })
                     .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-                    .on_click(cx.listener(move |s, _, _, cx| {
-                        s.side = side;
-                        cx.notify();
-                    })),
+                    .on_click(cx.listener(move |s, _, _, cx| s.show_side(side, cx))),
             );
         }
-        strip = strip.child(
-            row()
-                .flex_1()
-                .h_full()
-                .px_3()
-                .border_b_1()
-                .border_color(rgb(colors.border))
-                .child(label(colors, self.side.title()).flex_1())
+        strip
+    }
+
+    pub(super) fn side_view(&self, cx: &mut Context<Self>) -> AnyElement {
+        let colors = palette(cx);
+        let index = self.project;
+        let heading = row()
+                .h(px(32.))
+                .flex_shrink_0()
+                .pl_4()
+                .pr_2()
+                .gap_2()
+                .child(icon(side_glyph(self.side)).text_color(rgb(colors.muted)))
+                .child(div().font_weight(FontWeight::SEMIBOLD).flex_1().child(self.side.title()))
+                .when(self.side == Side::Changes, |s| s.children(self.folder_picker(colors, cx)))
+                .when(self.side == Side::Context && self.current_project().path.is_some(), |s| {
+                    s.child(icon_button("add-folder", Glyph::FolderPlus, "Add a folder to this project")
+                        .on_click(cx.listener(move |s, _, window, cx| s.add_folders(index, window, cx))))
+                })
                 .when(self.side == Side::Files && !self.current_project().roots().is_empty(), |s| {
                     s.child(
                         icon_button("new-file", IconName::Plus, "New file")
@@ -756,17 +769,10 @@ impl Workspace {
                         icon_button("find-in-files", IconName::Search, chat_core::text!("Go to file · {}", keys("secondary-shift-o")))
                             .on_click(cx.listener(|s, _, window, cx| s.open_file_find(window, cx))),
                     )
-                }),
-        );
+                });
+        let panel = col().size_full().bg(rgb(colors.chrome)).child(heading);
         if self.side == Side::Changes {
-            return col()
-                .size_full()
-                .bg(rgb(colors.chrome))
-                .border_l_1()
-                .border_color(rgb(colors.border))
-                .child(strip)
-                .child(self.changes_page(cx))
-                .into_any_element();
+            return panel.child(self.changes_page(cx)).into_any_element();
         }
         let finding = self.side == Side::Files && self.file_find_open;
         // With something typed in the search box, the files it matches take the
@@ -776,7 +782,7 @@ impl Workspace {
         } else {
             let page = match self.side {
                 Side::Context => self.context_page(cx),
-                Side::Changes => self.changes_page(cx),
+                Side::Changes => unreachable!(),
                 Side::Files => self.files_page(cx),
             };
             let tree = div()
@@ -818,14 +824,10 @@ impl Workspace {
                 _ => tree.into_any_element(),
             }
         };
-        col()
-            .size_full()
-            .bg(rgb(colors.chrome))
-            .border_l_1()
-            .border_color(rgb(colors.border))
-            .child(strip)
+        panel
             .when(finding, |s| s.child(self.file_find_box(colors, cx)))
             .child(body)
+            .when(self.side == Side::Context, |s| s.children(self.context_meter(colors)))
             .into_any_element()
     }
 }

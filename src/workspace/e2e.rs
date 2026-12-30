@@ -456,7 +456,7 @@ fn drives_code_review_with_rust_analyzer(cx: &mut TestAppContext) {
     d.click(3, 22, cmd());
     d.wait("a jump to the moved definition", 30, |d| d.active() == TabKind::File(util_rs.clone()) && d.picked() == Some(("twice".into(), 2)));
 
-    // ── The bolt in the status bar: logs, memory, restart and stop. ─────────
+    // ── The bolt in the rail: logs, memory, restart and stop. ─────────
     let ra = |s: &Workspace| s.servers.all.iter().find(|(_, srv)| srv.spec.name == "rust-analyzer").map(|(id, srv)| (*id, srv.status.clone()));
     let open_menu = |d: &mut Driver| {
         // A click on a trigger just after its menu closed counts as closing it;
@@ -800,7 +800,13 @@ fn keeps_a_terminal_per_folder(cx: &mut TestAppContext) {
     assert_eq!(d.read(|s| s.terminals.len()), 2);
     let shown = project.clone();
     assert!(d.read(move |s| s.tabs[s.active].kind == TabKind::Terminal(shown)));
+    // Terminals open pinned, which keeps them from closing.
     d.act(|s, cx| s.close(s.active, cx));
+    assert_eq!(d.read(terminals), 2);
+    d.act(|s, cx| {
+        s.toggle_pin(s.active, cx);
+        s.close(s.active, cx);
+    });
     assert_eq!(d.read(terminals), 1);
     let kept = other.clone();
     assert!(d.read(move |s| s.terminals.contains_key(&kept) && s.terminals.len() == 1));
@@ -2353,6 +2359,19 @@ fn threads_keep_their_scroll_place(cx: &mut TestAppContext) {
     let (project, config) = fixture();
     let mut d = boot(cx, &config);
     d.settle();
+    // One that fits has nothing out of view, so neither edge fades.
+    d.act(|s, cx| {
+        s.start_thread(cx);
+        s.current_thread_mut().unwrap().blocks.push(Block::User(Message { text: "Hello".into(), at: None, from: Default::default() }));
+        s.follow = true;
+        s.transcript.scroll_to_bottom();
+        cx.notify();
+    });
+    d.settle();
+    d.read(|s| {
+        s.transcript.scroll_to_bottom();
+        assert_eq!(s.transcript.hidden(), (px(0.), px(0.)));
+    });
     let fill = |s: &mut Workspace, title: &str| {
         let thread = s.current_thread_mut().unwrap();
         thread.title = title.to_string().into();
@@ -2389,6 +2408,7 @@ fn threads_keep_their_scroll_place(cx: &mut TestAppContext) {
     d.settle();
     let top = d.read(|s| s.transcript.0.logical_scroll_top().item_ix);
     assert!(top == 100 && laid_out(&mut d, 100) && !laid_out(&mut d, 299), "scrolled back from the end");
+    assert!(d.read(|s| s.transcript.hidden().0 > px(0.) && s.transcript.hidden().1 > px(0.)), "both edges fade");
 
     // Away and back: the same place, not the end.
     d.act(|s, cx| s.select_thread(second, cx));
@@ -2712,6 +2732,33 @@ fn searches_and_closes_settings(cx: &mut TestAppContext) {
     // The matching row drew, from another section; the others didn't.
     assert!(prefs.debug_bounds("pref-row:Indent guides").is_some());
     assert!(prefs.debug_bounds("pref-row:Tab width").is_none());
+
+    // Folded, the sidebar is its icons, which still pick a section; the
+    // search's opens it again with the box taking the keys.
+    let still = |prefs: &mut VisualTestContext| {
+        for _ in 0..8 {
+            prefs.executor().advance_clock(Duration::from_millis(60));
+            prefs.update(|window, _| window.refresh());
+            prefs.run_until_parked();
+        }
+    };
+    let hit = |prefs: &mut VisualTestContext, id: &'static str| {
+        let at = prefs.debug_bounds(id).unwrap_or_else(|| panic!("missing {id}")).center();
+        prefs.simulate_click(at, Modifiers::none());
+        still(prefs);
+    };
+    prefs.simulate_keystrokes("cmd-b");
+    still(&mut prefs);
+    assert!(d.read(|s| s.settings.settings_folded));
+    let nav = prefs.debug_bounds("prefs-section-Editor").unwrap();
+    assert!(nav.right() <= px(super::ui::RAIL), "{nav:?} is wider than the rail");
+    hit(&mut prefs, "prefs-section-Editor");
+    assert!(d.read(|s| s.prefs_section == super::preferences::Section::Editor));
+    hit(&mut prefs, "pref-tab-width-2");
+    assert_eq!(d.read(|s| s.settings.tab_width), Some(8));
+    hit(&mut prefs, "prefs-search");
+    assert!(d.read(|s| !s.settings.settings_folded));
+    assert!(prefs.update(|window, cx| gpui::Focusable::focus_handle(search.read(cx), cx).is_focused(window)));
     prefs.simulate_keystrokes("escape");
     prefs.run_until_parked();
     d.settle();
@@ -2720,7 +2767,7 @@ fn searches_and_closes_settings(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }
 
-/// The limit in the status bar opens the usage widget, with the week's bar and
+/// The limit in the rail opens the usage widget, with the week's bar and
 /// the five-hour clock; a second click, Escape or a click away closes it.
 #[gpui::test]
 fn opens_the_usage_widget(cx: &mut TestAppContext) {
@@ -2748,7 +2795,7 @@ fn opens_the_usage_widget(cx: &mut TestAppContext) {
     assert!(d.read(|s| s.usage_open()), "a click opens the widget");
     let pop = d.cx.debug_bounds("usage-popover").expect("the widget is drawn");
     let item = d.cx.debug_bounds("rate-limit").unwrap();
-    assert!(pop.bottom() <= item.top(), "it opens above the status bar");
+    assert!(pop.left() >= item.right(), "it opens beside the rail");
     click(&mut d);
     assert!(!d.read(|s| s.usage_open()), "a second click closes it");
     click(&mut d);
@@ -2802,16 +2849,16 @@ fn counts_turns_on_the_dashboard(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }
 
-/// A PIN mission from the status bar: offered, accepted, hidden, asked for
+/// A PIN mission from the rail: offered, accepted, hidden, asked for
 /// after turns end, missed twice, and put away by clicking elsewhere.
 #[gpui::test]
-fn plays_a_pin_mission_from_the_status_bar(cx: &mut TestAppContext) {
+fn plays_a_pin_mission_from_the_rail(cx: &mut TestAppContext) {
     use crate::missions::Phase;
     let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
     let (project, config) = fixture();
     let mut d = boot(cx, &config);
     d.settle();
-    let mail = d.cx.debug_bounds("mission-button").expect("the mail icon is in the status bar");
+    let mail = d.cx.debug_bounds("mission-button").expect("the mail icon is in the rail");
     d.cx.simulate_click(mail.center(), Modifiers::none());
     d.settle();
     assert!(d.read(|s| !s.mission_ui.open), "with no mission it does nothing");
@@ -3718,7 +3765,7 @@ fn working_threads_list_on_hover(cx: &mut TestAppContext) {
     d.settle();
     assert!(d.read(|s| s.working.open), "resting on it opens the list");
     let pop = d.cx.debug_bounds("working-popover").expect("the list is drawn");
-    assert!(pop.bottom() <= trigger.top(), "it opens above the status bar");
+    assert!(pop.left() >= trigger.right(), "it opens beside the rail");
     let busy = d.cx.debug_bounds(format!("working-thread-{}", ids[0]).leak()).expect("the running thread is listed");
     let asking = d.cx.debug_bounds(format!("working-thread-{}", ids[1]).leak()).expect("the waiting thread is listed");
     assert!(asking.top() < busy.top(), "waiting threads come first");
@@ -3736,8 +3783,7 @@ fn working_threads_list_on_hover(cx: &mut TestAppContext) {
     assert_eq!(d.read(|s| s.current_thread().map(|t| t.id)), Some(ids[0]));
     assert!(!d.read(|s| s.working.open), "picking a thread closes the list");
 
-    // Open again, then move away: it closes after a moment. The item has
-    // moved with the status bar's text for the thread now showing.
+    // Open again, then move away: it closes after a moment.
     let trigger = d.cx.debug_bounds("working-threads").unwrap();
     d.cx.simulate_mouse_move(trigger.center(), None, Modifiers::none());
     d.settle();
@@ -5262,5 +5308,142 @@ fn commit_button_breathes_while_writing(cx: &mut TestAppContext) {
         d.cx.run_until_parked();
     }
     assert!((20..=40).contains(&frames.get()), "{} frames in a second while writing", frames.get());
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
+/// Tabs live in the title: they hold still as the inspector changes page,
+/// stay when it folds, close from their icon, and scroll when they run out of room.
+#[gpui::test]
+fn workspace_tabs_live_in_the_title(cx: &mut TestAppContext) {
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.cx.simulate_resize(gpui::size(px(1312.), px(792.)));
+    let file = project.join("src/main.rs");
+    d.act(|s, cx| s.open(TabKind::File(file.clone()), cx));
+    let still = |d: &mut Driver| {
+        d.cx.executor().advance_clock(Duration::from_millis(400));
+        d.settle();
+    };
+    still(&mut d);
+    let hit = |d: &mut Driver, id: &'static str| {
+        let at = d.cx.debug_bounds(id).unwrap_or_else(|| panic!("missing {id}")).center();
+        d.cx.simulate_click(at, Modifiers::none());
+        d.settle();
+    };
+    let chat = d.cx.debug_bounds("workspace-tab-0").unwrap();
+    let editor = d.cx.debug_bounds("workspace-tab-1").unwrap();
+    assert!(chat.right() <= editor.left() && editor.bottom() <= px(48.), "side by side in the title bar");
+    for id in ["side-tab-1", "side-tab-2", "side-tab-0"] {
+        hit(&mut d, id);
+        assert_eq!(d.cx.debug_bounds("workspace-tab-0"), Some(chat));
+        assert_eq!(d.cx.debug_bounds("workspace-tab-1"), Some(editor));
+    }
+    hit(&mut d, "workspace-tab-0");
+    assert_eq!(d.active(), TabKind::Chat);
+    let composer = d.cx.debug_bounds("composer").unwrap();
+    hit(&mut d, "side-tab-0");
+    still(&mut d);
+    assert_eq!(d.cx.debug_bounds("composer"), Some(composer));
+    hit(&mut d, "workspace-tab-1");
+    assert_eq!(d.active(), TabKind::File(file.clone()), "still there with the inspector folded");
+
+    // More than fit: the one opened is scrolled to, and the wheel brings back the rest.
+    for n in 0..12 {
+        let path = project.join(format!("src/a_rather_long_name_{n}.rs"));
+        std::fs::write(&path, "").unwrap();
+        d.act(|s, cx| s.open(TabKind::File(path), cx));
+    }
+    d.settle();
+    let strip = d.cx.debug_bounds("workspace-tabs").unwrap();
+    let last = d.cx.debug_bounds("workspace-tab-13").unwrap();
+    let switcher = d.cx.debug_bounds("side-tab-0").unwrap();
+    assert!(strip.right() <= switcher.left() && switcher.right() <= px(1312.), "the title keeps its width: {strip:?}, {switcher:?}");
+    assert!(last.left() >= strip.left() && last.right() <= strip.right(), "{last:?} is out of {strip:?}");
+    // Opening the inspector narrows the strip; the tab stays in view.
+    hit(&mut d, "side-tab-0");
+    for _ in 0..8 {
+        d.cx.executor().advance_clock(Duration::from_millis(60));
+        d.settle();
+    }
+    let narrow = d.cx.debug_bounds("workspace-tabs").unwrap();
+    let last = d.cx.debug_bounds("workspace-tab-13").unwrap();
+    assert!(narrow.size.width < strip.size.width, "{narrow:?} is no narrower than {strip:?}");
+    assert!(last.left() >= narrow.left() && last.right() <= narrow.right(), "{last:?} is out of {narrow:?}");
+    // Over a tab, as the pointer always is.
+    d.cx.simulate_mouse_move(last.center(), None, Modifiers::none());
+    d.cx.simulate_event(gpui::ScrollEvent {
+        position: last.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(5000.))),
+        ..Default::default()
+    });
+    d.settle();
+    let first = d.cx.debug_bounds("workspace-tab-1").unwrap();
+    assert!(first.left() >= narrow.left() && first.right() <= narrow.right(), "{first:?} didn't scroll back into {narrow:?}");
+    hit(&mut d, "workspace-tab-1");
+    assert_eq!(d.active(), TabKind::File(file.clone()));
+
+    // The Files page lists them too, above the tree.
+    hit(&mut d, "side-tab-2");
+    hit(&mut d, "open-tab-2");
+    assert_eq!(d.read(|s| s.active), 2);
+    hit(&mut d, "open-tab-1");
+    assert_eq!(d.active(), TabKind::File(file.clone()));
+
+    let shown = d.cx.debug_bounds("workspace-tab-1").unwrap();
+    d.cx.simulate_mouse_move(shown.center(), None, Modifiers::none());
+    hit(&mut d, "close-tab-1");
+    assert!(d.read(|s| s.tabs.iter().all(|t| t.kind != TabKind::File(file.clone()))));
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
+/// ⌘ K lists more than its panel holds: the wheel reaches the rest.
+#[gpui::test]
+fn the_launcher_scrolls(cx: &mut TestAppContext) {
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let ws = d.ws.clone();
+    d.cx.update(|window, cx| ws.update(cx, |s, cx| s.open_launcher(window, cx)));
+    d.settle();
+    let panel = d.cx.debug_bounds("launcher").unwrap();
+    let room = d.read(|s| s.launcher.scroll.max_offset().y);
+    assert!(room > px(0.), "nothing to scroll in {panel:?}");
+    d.cx.simulate_mouse_move(panel.center(), None, Modifiers::none());
+    d.cx.simulate_event(gpui::ScrollEvent {
+        position: panel.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-60.))),
+        ..Default::default()
+    });
+    d.settle();
+    assert_eq!(d.read(|s| s.launcher.scroll.offset().y), -px(60.).min(room));
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
+/// A failed turn offers to try again: from its button, and from the empty composer.
+#[gpui::test]
+fn a_failed_turn_is_tried_again(cx: &mut TestAppContext) {
+    use crate::model::{Block, ThreadState};
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let ws = d.ws.clone();
+    d.cx.update(|window, cx| {
+        ws.update(cx, |s, cx| {
+            s.composer.update(cx, |c, cx| c.set_value("sign in", window, cx));
+            s.submit(&super::Submit, window, cx);
+        })
+    });
+    let asked = |s: &Workspace| s.current_thread().unwrap().blocks.iter().filter(|b| matches!(b, Block::User(m) if m.text == "sign in")).count();
+    let failed = |s: &Workspace, times: usize| s.current_thread().is_some_and(|t| t.state == ThreadState::Failed) && asked(s) == times;
+    d.wait("the turn to fail", 30, |d| d.read(|s| failed(s, 1)));
+    d.settle();
+    let button = d.cx.debug_bounds("retry-resend").expect("a way to try again");
+    d.cx.simulate_click(button.center(), Modifiers::default());
+    d.wait("the second try", 30, |d| d.read(|s| failed(s, 2)));
+    d.cx.update(|window, cx| ws.update(cx, |s, cx| s.submit(&super::Submit, window, cx)));
+    d.wait("the third try", 30, |d| d.read(|s| failed(s, 3)));
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }

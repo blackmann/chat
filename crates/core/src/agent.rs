@@ -454,7 +454,7 @@ impl RateLimit {
         }
     }
 
-    /// A short name for the status bar: `5h`, `Week`, `Opus week`, …
+    /// A short name for a limit: `5h`, `Week`, `Opus week`, …
     pub fn short_name(&self) -> String {
         match self.window.as_str() {
             "five_hour" => "5h".into(),

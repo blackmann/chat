@@ -569,7 +569,7 @@ impl Workspace {
                 }),
             ),
             Status::Failed(why) => (format!("{name} crashed"), true, Some(why.clone())),
-            Status::Stopped => (format!("{name} stopped"), false, Some("Restart it from the ⚡ menu in the status bar.".to_string())),
+            Status::Stopped => (format!("{name} stopped"), false, Some("Restart it from the ⚡ menu in the project rail.".to_string())),
         };
         Some(Badge { text: text.into(), warn, tooltip: tooltip.map(Into::into) })
     }

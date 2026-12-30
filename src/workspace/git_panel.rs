@@ -747,7 +747,7 @@ impl Workspace {
     }
 
     /// With several folders, which one the Changes page shows.
-    fn folder_picker(&self, colors: Palette, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn folder_picker(&self, colors: Palette, cx: &mut Context<Self>) -> Option<Div> {
         let repos = self.git_repos();
         if repos.len() < 2 && repos.iter().all(|(_, subs)| subs.is_empty()) {
             return None;
@@ -1082,7 +1082,7 @@ impl Workspace {
             return div().min_w_0().child(trigger);
         }
         let root = snapshot.root.clone();
-        self.popover_trigger(BRANCH_SWITCHER, trigger, Anchor::BottomLeft, 300., Some("Switch to or create a branch…"), move |s, weak, _| {
+        self.popover_trigger(BRANCH_SWITCHER, trigger, Anchor::TopLeft, 300., Some("Switch to or create a branch…"), move |s, weak, _| {
             use crate::menu::{Entry, Item};
             let Some(snapshot) = s.git_snapshot().filter(|snap| snap.root == root) else { return vec![] };
             let act = |operation: Operation| {
@@ -1580,10 +1580,9 @@ impl Workspace {
         };
         let tree = self.git_tree_for(&folder);
         let snapshot = match self.git_snapshots.get(&tree) {
-            None => return page.child(row().h(px(34.)).pl_3().pr_1().children(self.folder_picker(colors, cx))).child(label(colors, "Loading Git changes…").p_3()),
+            None => return page.child(label(colors, "Loading Git changes…").p_3()),
             Some(Err(error)) => {
                 return page
-                    .child(row().h(px(34.)).pl_3().pr_1().children(self.folder_picker(colors, cx)))
                     .child(empty(colors, Glyph::Branch, "Git unavailable", error.clone()).when(error.contains("not a git repository"), |s| {
                         let busy = self.git_busy;
                         s.child(
@@ -1603,19 +1602,22 @@ impl Workspace {
             .flat_map(|e| [e.staged_stat, e.unstaged_stat])
             .flatten()
             .fold((0, 0), |(a, d), (x, y)| (a + x, d + y));
+        let conflicted = !Section::Conflicts.entries(snapshot).is_empty();
+        let any_staged = !Section::Staged.entries(snapshot).is_empty();
+        // The branch, the checkout when there's more than one, and what changed.
         page = page.child(
             row()
+                .debug_selector(|| "git-summary".into())
                 .flex_shrink_0()
-                .h(px(34.))
+                .h(px(30.))
                 .pl_3()
-                .pr_1()
+                .pr_2()
                 .gap_2()
-                .border_b_1()
-                .border_color(rgb(colors.row_border))
-                .children(self.folder_picker(colors, cx))
+                .child(self.branch_switcher(colors, snapshot, cx))
+                .when(snapshot.worktrees.len() > 1, |s| s.child(self.worktree_picker(colors, &folder, snapshot, cx).flex_shrink(1.).min_w_0()))
                 .child(div().flex_1())
-                // A long worktree name gives way to the folder beside it.
-                .child(self.worktree_picker(colors, &folder, snapshot, cx).flex_shrink(1.).min_w_0()),
+                .child(stat(colors, adds, dels))
+                .child(self.stash_button(colors, !visible.is_empty() && !conflicted, any_staged, cx)),
         );
 
         let sections = Section::ALL.map(|section| (section, section.entries(snapshot)));
@@ -1655,7 +1657,7 @@ impl Workspace {
                     })
                     .child(div().text_size(px(crate::theme::scaled_ui(12.))).font_weight(FontWeight::MEDIUM).text_color(rgb(if conflicts { colors.red } else { colors.muted })).child(title))
                     .child(count_badge(colors, entries.len()))
-                    .child(div().flex_1().h(px(1.)).bg(rgb(colors.row_border)))
+                    .child(div().flex_1())
                     .when(!conflicts, |s| {
                         s.child(stat(colors, adds, dels))
                             .child(self.discard_button(("discard-section", n), section, cx))
@@ -1835,10 +1837,10 @@ impl Workspace {
         let pushed = snapshot.pushed();
         let commit_box = col()
             .id("commit-box")
+            .mx_2()
+            .rounded(px(10.))
             .relative()
             .flex_shrink_0()
-            .border_t_1()
-            .border_color(rgb(colors.border))
             .bg(rgb(colors.background))
             .min_h(px(crate::settings::COMMIT_BOX_MIN))
             .when_some(height, |s, h| s.h(px(h)))
@@ -2015,9 +2017,6 @@ impl Workspace {
                 .pl(px(6.))
                 .pr(px(8.))
                 .gap(px(4.))
-                .border_t_1()
-                .border_color(rgb(colors.border))
-                .bg(rgb(colors.panel))
                 .child(
                     Button::new("show-history")
                         .icon(icon(Glyph::Graph).text_color(rgb(colors.muted)))
@@ -2075,23 +2074,7 @@ impl Workspace {
                         .on_click(cx.listener(|s, _, _, cx| s.git_operation(Operation::UndoCommit, cx))),
                 )
         });
-        // The branch and what changed on it, pinned over the commit message.
-        let summary = row()
-            .debug_selector(|| "git-summary".into())
-            .flex_shrink_0()
-            .h(px(30.))
-            .px_3()
-            .gap_2()
-            .border_t_1()
-            .border_color(rgb(colors.row_border))
-            .child(self.branch_switcher(colors, snapshot, cx))
-            .child(div().flex_1())
-            .when(!visible.is_empty(), |s| {
-                s.child(label(colors, format!("{} change{}", visible.len(), if visible.len() == 1 { "" } else { "s" })).flex_shrink_0().whitespace_nowrap())
-                    .child(stat(colors, adds, dels))
-            })
-            .child(self.stash_button(colors, !visible.is_empty() && !conflicted, staged > 0, cx));
-        page.children(self.detached_warning(colors, snapshot, cx)).child(summary).child(commit_box).children(footer)
+        page.children(self.detached_warning(colors, snapshot, cx)).child(commit_box).children(footer)
     }
 
     /// Over the commit box when `HEAD` is detached, as a submodule usually is:
@@ -2102,7 +2085,7 @@ impl Workspace {
             return None;
         }
         let branch = snapshot.head_branches.first().cloned();
-        let text = if branch.is_some() { "Detached HEAD: commits here won't be on a branch" } else { "Detached HEAD: switch to a branch below before committing" };
+        let text = if branch.is_some() { "Detached HEAD: commits here won't be on a branch" } else { "Detached HEAD: switch to a branch above before committing" };
         Some(
             row()
                 .flex_shrink_0()

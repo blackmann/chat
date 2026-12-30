@@ -2,7 +2,7 @@
 use crate::theme::{MonoText, Palette};
 use gpui::{prelude::FluentBuilder, *};
 use gpui_component::{
-    Icon, Sizable,
+    Icon, Placement, Sizable,
     button::{Button, ButtonVariants},
     spinner::Spinner,
 };
@@ -17,6 +17,46 @@ pub const RAIL: f32 = 52.;
 pub fn own_axis<E: Styled>(mut e: E) -> E {
     e.style().restrict_scroll_to_axis = Some(true);
     e
+}
+
+/// What scrolls dissolving into the `page` behind it along one edge, over `size`.
+/// It comes in with the distance `hidden` past that edge, so the content's own
+/// ends stay clear. Eased at both ends: a straight ramp stops short, which shows
+/// as a line across anything darker or lighter than the page.
+pub fn fade(page: u32, edge: Placement, size: f32, hidden: Pixels) -> Div {
+    // gpui's gradients have two stops, so the curve is drawn in short pieces.
+    const PIECES: usize = 12;
+    let ramp = canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            // `t` runs from the edge inwards.
+            let color = |t: f32| Rgba { a: 1. - t * t * (3. - 2. * t), ..rgb(page) };
+            // On whole device pixels, so the pieces meet without a seam.
+            let scale = window.scale_factor();
+            let snap = |at: Pixels| px((f32::from(at) * scale).round() / scale);
+            for n in 0..PIECES {
+                let (from, to) = (n as f32 / PIECES as f32, (n + 1) as f32 / PIECES as f32);
+                let (near, far) = (px(size * from), px(size * to));
+                let (angle, piece) = match edge {
+                    Placement::Top => (0., Bounds::from_corners(point(bounds.left(), snap(bounds.top() + near)), point(bounds.right(), snap(bounds.top() + far)))),
+                    Placement::Bottom => (180., Bounds::from_corners(point(bounds.left(), snap(bounds.bottom() - far)), point(bounds.right(), snap(bounds.bottom() - near)))),
+                    Placement::Left => (270., Bounds::from_corners(point(snap(bounds.left() + near), bounds.top()), point(snap(bounds.left() + far), bounds.bottom()))),
+                    Placement::Right => (90., Bounds::from_corners(point(snap(bounds.right() - far), bounds.top()), point(snap(bounds.right() - near), bounds.bottom()))),
+                };
+                window.paint_quad(fill(piece, linear_gradient(angle, linear_color_stop(color(to), 0.), linear_color_stop(color(from), 1.))));
+            }
+        },
+    );
+    div()
+        .absolute()
+        .map(|s| match edge {
+            Placement::Top => s.top_0().left_0().right_0().h(px(size)),
+            Placement::Bottom => s.bottom_0().left_0().right_0().h(px(size)),
+            Placement::Left => s.left_0().top_0().bottom_0().w(px(size)),
+            Placement::Right => s.right_0().top_0().bottom_0().w(px(size)),
+        })
+        .opacity((f32::from(hidden) / size).clamp(0., 1.))
+        .child(ramp.size_full())
 }
 
 pub fn row() -> Div {
@@ -38,7 +78,7 @@ pub fn icon_button(id: impl Into<ElementId>, name: impl Into<Icon>, tip: &'stati
     Button::new(id).icon(name).ghost().small().tooltip(tip)
 }
 /// An icon toggle that reads as "on" through color. A plain 22px square with
-/// a 14px icon, the same as the status bar's other icon buttons; a `Button`
+/// a 14px icon, the same as other small icon buttons; a `Button`
 /// would shrink the icon to its own size scale.
 pub fn toggle(colors: Palette, id: &'static str, name: impl Into<Icon>, tip: &'static str, on: bool) -> Stateful<Div> {
     div()
@@ -106,8 +146,8 @@ pub fn branch_chip(colors: Palette, text: impl Into<SharedString>) -> Div {
         .items_center()
         .gap(px(4.))
         .rounded(px(4.))
-        .bg(rgb(colors.blue_tint))
-        .text_color(rgb(colors.blue))
+        .bg(rgb(colors.hover))
+        .text_color(rgb(colors.muted))
         .mono_font()
         .text_size(px(crate::theme::scaled_mono(11.5)))
         .child(icon(crate::icons::Glyph::Branch).size(px(11.)))
@@ -211,7 +251,7 @@ pub fn empty(colors: Palette, glyph: impl Into<Icon>, title: impl Into<SharedStr
         )
 }
 
-/// A quiet heading inside a side panel, with a rule running to the edge.
+/// A quiet heading inside a side panel.
 pub fn section(colors: Palette, title: impl Into<SharedString>, count: Option<usize>) -> Div {
     row()
         .h(px(30.))
@@ -221,7 +261,6 @@ pub fn section(colors: Palette, title: impl Into<SharedString>, count: Option<us
         .text_color(rgb(colors.muted))
         .child(title.into())
         .when_some(count, |s, n| s.child(count_badge(colors, n)))
-        .child(div().flex_1().h(px(1.)).bg(rgb(colors.row_border)))
 }
 pub fn card(colors: Palette) -> Div {
     col()

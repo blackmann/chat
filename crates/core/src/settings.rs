@@ -165,12 +165,15 @@ pub struct Settings {
     pub save_delay_ms: Option<u64>,
     /// The commit box's height, once dragged; unset means it grows with its text.
     pub commit_box_height: Option<f32>,
-    /// Whether missions (tiny games from the status bar) are offered; unset means they are.
+    /// Whether missions (tiny games from the rail) are offered; unset means they are.
     pub missions: Option<bool>,
     /// Whether a push that lands throws confetti, and where.
     pub confetti: Confetti,
     /// Whether an image's change shows before above after rather than beside it.
     pub image_diff_stacked: bool,
+    /// Whether the settings window's sidebar is folded to its icons.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub settings_folded: bool,
     /// Language servers beside or instead of the defaults, matched by name.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub language_servers: Vec<crate::lsp::ServerSpec>,

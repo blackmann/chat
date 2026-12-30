@@ -1,13 +1,14 @@
-//! The frame around a thread: title bar, project rail, thread list, tab strip
-//! and status bar.
+//! The frame around a thread: title bar, project rail, thread list and
+//! open tabs.
 use super::ui::*;
 use super::*;
+use gpui_component::Placement;
 use crate::icons::Glyph;
 use gpui::{Animation, AnimationExt};
 use std::time::Duration;
 use gpui_component::{
     Icon, IconName, Sizable, TitleBar,
-    button::{Button, ButtonVariants},
+    Disableable,
     input::Input,
     scroll::ScrollableElement,
     tooltip::Tooltip,
@@ -15,6 +16,8 @@ use gpui_component::{
 
 /// How tall the fade is where the rail's projects meet the pill below.
 const RAIL_FADE: f32 = 24.;
+/// How wide the tabs' fade is where they scroll out of the title.
+const TABS_FADE: f32 = 28.;
 
 /// One end of the pill at the foot of the rail (`top` or bottom), lit in blue
 /// when `lit`, with a count in the corner when `count` isn't zero.
@@ -183,9 +186,6 @@ fn state_mark(colors: Palette, state: ThreadState, unread: bool) -> AnyElement {
             .into_any_element(),
     }
 }
-
-/// The widest a tab's label grows before it ends in an ellipsis.
-const TAB_LABEL: f32 = 200.;
 
 /// A project's avatar letters: the first letter of each of its first two words
 /// when its name has several (split on spaces, dashes and underscores), or
@@ -678,65 +678,111 @@ impl Workspace {
         }
     }
 
-    pub(super) fn title(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn title(&self, layout: &super::layout::Layout, cx: &mut Context<Self>) -> AnyElement {
         let colors = palette(cx);
         let project = self.current_project();
         let dashboard = self.dashboard_open();
+        let hue = project.path.as_deref().map_or(colors.muted, |p| project_hue(colors, p));
+        let [left, right] = layout.controls();
+        // Where the title stands taller than the workspace beside it, an
+        // inward curve joins the two: a square of the workspace's color with
+        // the title bar's laid over it, rounded off at that corner.
+        let joint = |curve: f32| div().absolute().bottom_0().size(px(curve)).bg(rgb(colors.background));
+        let [curve_left, curve_right] = layout.curves();
+        // "Chat" opens the dashboard, and closes it again.
+        let brand = row()
+            .id("open-dashboard")
+            .debug_selector(|| "open-dashboard".into())
+            .gap(px(6.))
+            .px(px(5.))
+            .ml(px(-5.))
+            .py(px(1.))
+            .rounded(px(5.))
+            .when(dashboard, |s| s.bg(rgb(colors.hover)))
+            // A click, not part of the title bar Windows drags by.
+            .occlude()
+            .hover(|s| s.bg(rgb(colors.hover)))
+            .on_click(cx.listener(|s, _, window, cx| {
+                // Occluded, the click doesn't reach the workspace to focus it.
+                s.focus.focus(window, cx);
+                s.toggle_dashboard(cx)
+            }))
+            .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(if dashboard { "Back to threads" } else { "Usage dashboard" }).build(w, cx))
+            .child(icon(Glyph::Sparkle).text_color(rgb(colors.blue)))
+            .child(div().font_weight(FontWeight::MEDIUM).child("Chat"));
+        let controls = row()
+            .w(px(left))
+            .flex_shrink_0()
+            .gap(px(3.))
+            .child(
+                toggle(colors, "toggle-threads", IconName::PanelLeft, chat_core::text!("Toggle threads · {}", keys("secondary-b")), false)
+                    .occlude()
+                    .size(px(28.))
+                    .when(!self.threads_open, |s| s.bg(rgb(colors.hover)))
+                    .on_click(cx.listener(|s, _, _, cx| {
+                        s.threads_open = !s.threads_open;
+                        cx.notify();
+                    })),
+            )
+            .child(div().occlude().child(icon_button("back", IconName::ChevronLeft, "Go back")
+                .disabled(self.servers.back.is_empty()).on_click(cx.listener(|s, _, _, cx| s.go_back(cx)))))
+            .child(div().occlude().child(icon_button("forward", IconName::ChevronRight, "Go forward")
+                .disabled(self.servers.forward.is_empty()).on_click(cx.listener(|s, _, _, cx| s.go_forward(cx)))))
+            .when(left >= 166. || dashboard, |s| s.child(div().ml_3().child(brand)));
+        let tip = SharedString::from(project.name.clone());
+        let crumb = row()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .h(px(42.))
+            .mt(px(6.))
+            .pl(px(if dashboard { 16. } else { layout.title_inset() }))
+            .pr_2()
+            .gap_1()
+            .rounded_t(px(12.))
+            .when(dashboard, |s| s.child("Overview"))
+            .when(!dashboard, |s| {
+                s.bg(rgb(colors.background))
+                    .child(joint(curve_left).left(px(-curve_left)).child(div().size_full().rounded_br(px(curve_left)).bg(rgb(colors.chrome))))
+                    .child(joint(curve_right).right(px(-curve_right)).child(div().size_full().rounded_bl(px(curve_right)).bg(rgb(colors.chrome))))
+                    .child(row().id("title-project").mr_1().tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx)).size(px(17.)).flex_shrink_0().justify_center().rounded(px(4.)).bg(Hsla::from(rgb(hue)).opacity(0.15))
+                    .text_size(px(9.)).text_color(rgb(hue)).font_weight(FontWeight::SEMIBOLD).child(initials(&project.name)))
+                    .child(self.tabs_view(cx))
+            });
         TitleBar::new()
+            .h(px(48.))
             .bg(rgb(colors.chrome))
-            .border_b_1()
-            .border_color(rgb(colors.border))
+            .border_0()
             .child(
                 row()
                     .w_full()
                     .min_w_0()
-                    .pr_2()
-                    .gap(px(6.))
                     .text_size(px(crate::theme::scaled_ui(13.)))
-                    .child(
-                        // "Chat" opens the dashboard, and closes it again.
-                        row()
-                            .id("open-dashboard")
-                            .debug_selector(|| "open-dashboard".into())
-                            .gap(px(6.))
-                            .px(px(5.))
-                            .ml(px(-5.))
-                            .py(px(1.))
-                            .rounded(px(5.))
-                            .when(dashboard, |s| s.bg(rgb(colors.hover)))
-                            // A click, not part of the title bar Windows drags by.
-                            .occlude()
-                            .hover(|s| s.bg(rgb(colors.hover)))
-                            .on_click(cx.listener(|s, _, window, cx| {
-                                // Occluded, the click doesn't reach the workspace to focus it.
-                                s.focus.focus(window, cx);
-                                s.toggle_dashboard(cx)
-                            }))
-                            .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(if dashboard { "Back to threads" } else { "Usage dashboard" }).build(w, cx))
-                            .child(icon(Glyph::Sparkle).text_color(rgb(colors.blue)))
-                            .child(div().font_weight(FontWeight::MEDIUM).child("Chat")),
-                    )
-                    .child(div().text_color(rgb(colors.quiet)).child("/"))
-                    .when(dashboard, |s| s.child(div().text_color(rgb(colors.muted)).child("Overview")))
-                    .when(!dashboard, |s| s.child(div().text_color(rgb(colors.muted)).child(project.name.clone())))
-                    .when_some(self.current_thread().filter(|_| !dashboard), |s, t| {
-                        s.child(div().text_color(rgb(colors.quiet)).child("/"))
-                            .child(div().min_w_0().truncate().child(t.title.clone()))
-                    })
-                    .child(div().flex_1())
-                    .child(
-                        // A click, not part of the title bar Windows drags by.
-                        div().occlude().child(
-                            toggle(colors, "toggle-side", IconName::PanelRight, chat_core::text!("Toggle side panel · {}", keys("secondary-alt-b")), self.side_open)
-                                .on_click(cx.listener(|s, _, window, cx| {
-                                    s.focus.focus(window, cx);
-                                    s.side_open = !s.side_open;
-                                    cx.notify();
-                                })),
-                        ),
-                    ),
+                    .child(controls)
+                    .child(crumb)
+                    .when(!dashboard, |s| s.child(row().w(px(right)).flex_shrink_0().justify_end().pr_3().child(self.side_switcher(cx)))),
             )
             .into_any_element()
+    }
+
+    /// The order tabs are listed in: the chat, pinned tabs, then the rest.
+    fn tab_order(&self) -> Vec<usize> {
+        let (mut order, rest): (Vec<usize>, Vec<usize>) = (0..self.tabs.len()).partition(|i| self.tabs[*i].fixed());
+        order.extend(rest);
+        order
+    }
+
+    /// A tab's icon and its color.
+    fn tab_mark(&self, kind: &TabKind, colors: Palette, cx: &App) -> (Icon, u32) {
+        match kind {
+            TabKind::File(path) => {
+                let (path, tint) = super::file_kind::file_kind(path);
+                (Icon::empty().path(path), tint.color(colors))
+            }
+            TabKind::Browser(id) => (self.browser_glyph(*id, cx).into(), colors.muted),
+            TabKind::Diff(_) | TabKind::GitDiff(..) | TabKind::CommitDiff(..) => (tab_glyph(kind), colors.amber),
+            _ => (tab_glyph(kind), colors.muted),
+        }
     }
 
     /// Which projects fold away at the foot of the rail, by index: stale ones
@@ -815,7 +861,7 @@ impl Workspace {
                             .w(px(3.))
                             .h(px(20.))
                             .rounded(px(2.))
-                            .bg(rgb(colors.blue)),
+                            .bg(rgb(colors.muted)),
                     )
                 })
                 .child(
@@ -1037,8 +1083,6 @@ impl Workspace {
             .h_full()
             .flex_shrink_0()
             .bg(rgb(colors.chrome))
-            .border_r_1()
-            .border_color(rgb(colors.border))
             .child(
                 div()
                     .relative()
@@ -1071,7 +1115,7 @@ impl Workspace {
                     ),
             )
             .child(
-                col().flex_shrink_0().items_center().pb(px(8.)).child(
+                col().flex_shrink_0().items_center().gap(px(8.)).pb(px(12.)).child(self.rail_status(cx)).child(
                     // Install-and-restart (in Chat's own repository), remote
                     // devices and Settings: one pill split by hairlines.
                     col()
@@ -1189,7 +1233,7 @@ impl Workspace {
                     .mx_1()
                     .px_2()
                     .gap_2()
-                    .rounded(px(5.))
+                    .rounded(px(7.))
                     .cursor_pointer()
                     .when(active, |s| s.bg(rgb(colors.selected)))
                     .when(!active, |s| s.hover(|s| s.bg(rgb(colors.hover))))
@@ -1259,17 +1303,18 @@ impl Workspace {
         col()
             .size_full()
             .bg(rgb(colors.chrome))
-            .border_r_1()
-            .border_color(rgb(colors.border))
             .child(
                 row()
-                    .h(px(BAR))
+                    .h(px(34.))
                     .flex_shrink_0()
-                    .pl(px(6.))
+                    .mx_2()
+                    .mt_1()
+                    .mb_2()
+                    .pl_2()
                     .pr_1()
                     .gap(px(2.))
-                    .border_b_1()
-                    .border_color(rgb(colors.border))
+                    .rounded(px(11.))
+                    .bg(rgb(if colors.dark { colors.panel } else { colors.background }))
                     .child(
                         Input::new(&self.thread_search)
                             .flex_1()
@@ -1354,22 +1399,23 @@ impl Workspace {
         }
     }
 
-    pub(super) fn tabs_view(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    /// The tabs, in the title: the chat under its thread's name, always in
+    /// reach, then the others, which scroll when there are more than fit. On
+    /// its own the chat is simply the title.
+    fn tabs_view(&self, cx: &mut Context<Self>) -> AnyElement {
         let colors = palette(cx);
-        // The chat stays put at the start; the other tabs scroll behind it.
-        let mut fixed_tabs = Vec::new();
-        // Fixed heights, not `h_full`: percentages through the scroll strip can
-        // resolve against an indefinite height and collapse the tabs to their content.
-        let mut tabs = row().id("tabs-scroll").h(px(BAR)).overflow_x_scroll().track_scroll(&self.tabs_scroll);
-        // Bring the active tab into view when it changes. Children of the strip
-        // are the unpinned tabs, so count those that come before it.
-        if let Some(active) = self.tabs.get(self.active) {
-            if self.tab_in_view.replace(Some(active.id)) != Some(active.id) && !active.fixed() {
-                let index = self.tabs[..self.active].iter().filter(|t| !t.fixed()).count();
-                self.tabs_scroll.scroll_to_item(index);
+        let several = self.tabs.len() > 1;
+        let names: Vec<String> = self.tabs.iter().map(|t| self.tab_name(&t.kind, cx).0).collect();
+        let mut chat = None;
+        let mut tabs = row().id("title-tabs").absolute().inset_0().gap(px(4.)).overflow_x_scroll().track_scroll(&self.tabs_scroll);
+        // The active tab's place in the scrolling row, which the chat, first in
+        // the order, sits outside of.
+        let mut showing = None;
+        for (index, i) in self.tab_order().into_iter().enumerate() {
+            let t = &self.tabs[i];
+            if self.active == i {
+                showing = Some((t.id, index.checked_sub(1)));
             }
-        }
-        for (i, t) in self.tabs.iter().enumerate() {
             let active = self.active == i;
             let pinned = t.fixed();
             let stale = self.stale(&t.kind).is_some();
@@ -1404,64 +1450,73 @@ impl Workspace {
                 };
                 SharedString::from(if stale { format!("{what}\nOut of date — open it to see why") } else { what })
             };
+            let is_chat = t.kind == TabKind::Chat;
+            let label = match self.current_thread() {
+                Some(thread) if is_chat => thread.title.to_string(),
+                _ => name.clone(),
+            };
+            // Its folder tells a file from another of the same name.
+            let detail = if names.iter().filter(|n| **n == name).count() > 1 { detail } else { String::new() };
+            let (glyph, tint) = self.tab_mark(&t.kind, colors, cx);
+            let mark = icon(glyph).size(px(13.)).text_color(rgb(tint));
             let tab = row()
                     .id(("tab", t.id))
                     .group(group.clone())
-                    .h(px(BAR))
-                    .pl_3()
-                    .pr_1()
+                    .debug_selector(move || format!("workspace-tab-{i}"))
+                    // A click, not part of the title bar Windows drags by; the wheel still
+                    // reaches the row, to scroll it.
+                    .block_mouse_except_scroll()
+                    .h(px(28.))
+                    .px_2()
                     .gap(px(6.))
-                    .flex_shrink_0()
-                    .border_r_1()
-                    .border_color(rgb(colors.border))
+                    .rounded(px(8.))
                     .cursor_pointer()
-                    .map(|s| {
-                        if active {
-                            s.bg(rgb(colors.background)).text_color(rgb(colors.text))
-                        } else {
-                            s.border_b_1()
-                                .text_color(rgb(colors.muted))
-                                .hover(|s| s.text_color(rgb(colors.text)))
-                        }
-                    })
-                    .child(icon(match (&t.kind, self.current_thread()) {
-                        // The chat wears its agent's mark.
-                        (TabKind::Chat, Some(thread)) => self.agent_glyph(thread.agent),
-                        (TabKind::Browser(id), _) => self.browser_glyph(*id, cx).into(),
-                        (kind, _) => tab_glyph(kind),
-                    }).size(px(13.)).text_color(rgb(match (&t.kind, active) {
-                        (TabKind::Diff(_) | TabKind::GitDiff(..) | TabKind::CommitDiff(..), _) => colors.amber,
-                        (_, true) => colors.blue,
-                        _ => colors.muted,
-                    })))
-                    .child({
-                        // Sized to the label, up to a cap past which it ends in an ellipsis.
-                        let shown = if detail.is_empty() { name.clone() } else { format!("{name}  {detail}") };
-                        let width = (text_width(window, &shown, 13.) + px(2.)).min(px(TAB_LABEL));
-                        let detail = (!detail.is_empty()).then(|| (SharedString::from(detail), Hsla::from(rgb(colors.quiet))));
-                        // A stale tab's name is struck through (its text style reaches the label's runs).
-                        line_with_detail(name, detail, 18.).w(width).flex_shrink_0().when(stale, |s| s.line_through())
-                    })
-                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                    .child(if pinned {
-                        // The chat (or a pinned tab) can't be closed: a pin sits where the close button would.
-                        row()
-                            .size(px(22.))
-                            .justify_center()
-                            .child(icon(Glyph::Pin).size(px(11.)).text_color(rgb(colors.quiet)))
-                    } else {
-                        row().when(!active, |s| s.opacity(0.).group_hover(group, |s| s.opacity(1.))).child(
-                            Button::new(("close", t.id))
-                                .icon(icon(IconName::Close))
-                                .ghost()
-                                .xsmall()
-                                .tooltip(chat_core::text!("Close tab · {}", keys("secondary-w")))
-                                .on_click(cx.listener(move |s, _, _, cx| {
-                                    cx.stop_propagation();
-                                    s.close(i, cx);
-                                })),
+                    .text_color(rgb(if active { colors.text } else { colors.muted }))
+                    .when(several && active, |s| s.bg(rgb(colors.border)))
+                    .when(several && !active, |s| s.bg(rgb(colors.panel)).hover(|s| s.bg(rgb(colors.hover)).text_color(rgb(colors.text))))
+                    .when(several || !is_chat, |s| {
+                        // The icon turns into the close button under the pointer, so
+                        // tabs need no room for one.
+                        s.child(
+                            div()
+                                .relative()
+                                .size(px(16.))
+                                .flex_shrink_0()
+                                .child(row().size_full().justify_center().when(!pinned, |s| s.group_hover(group.clone(), |s| s.opacity(0.))).child(mark))
+                                .when(!pinned, |s| {
+                                    s.child(
+                                        row()
+                                            .id(("close", t.id))
+                                            .debug_selector(move || format!("close-tab-{i}"))
+                                            .absolute()
+                                            .inset_0()
+                                            .justify_center()
+                                            .rounded(px(4.))
+                                            .opacity(0.)
+                                            .group_hover(group, |s| s.opacity(1.))
+                                            .hover(|s| s.bg(rgb(colors.popover_border)))
+                                            .child(icon(IconName::Close).size(px(12.)))
+                                            .tooltip(|w, cx| Tooltip::new(chat_core::text!("Close tab · {}", keys("secondary-w"))).build(w, cx))
+                                            .on_click(cx.listener(move |s, _, _, cx| {
+                                                cx.stop_propagation();
+                                                s.close(i, cx);
+                                            })),
+                                    )
+                                }),
                         )
                     })
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .when(!is_chat, |s| s.max_w(px(180.)))
+                            .when(is_chat, |s| s.font_weight(FontWeight::SEMIBOLD))
+                            .when(stale, |s| s.line_through())
+                            .child(label),
+                    )
+                    .when(!detail.is_empty(), |s| s.child(div().max_w(px(100.)).truncate().text_color(rgb(colors.quiet)).child(detail)))
+                    .when(pinned && !is_chat, |s| s.child(icon(Glyph::Pin).size(px(10.)).flex_shrink_0().text_color(rgb(colors.quiet))))
+                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                     // A file's tab drags as the file: to another window, Finder, or any app.
                     .when_some(match &t.kind {
                         TabKind::File(path) => Some(path.clone()),
@@ -1484,50 +1539,80 @@ impl Workspace {
                         s.focus_terminal(cx);
                         cx.notify();
                     }));
-            if pinned {
-                fixed_tabs.push(tab.flex_shrink_0());
+            if is_chat {
+                chat = Some(tab.min_w_0().when(several, |s| s.max_w(relative(0.4))));
             } else {
-                tabs = tabs.child(tab);
+                tabs = tabs.child(tab.flex_shrink_0());
             }
         }
+        // As the row was last laid out: what's scrolled away at either end.
+        let before = -self.tabs_scroll.offset().x;
+        let room = self.tabs_scroll.max_offset().x;
+        // Before the row is placed, now that its width is known.
+        let reveal = {
+            let (scroll, in_view) = (self.tabs_scroll.clone(), self.tab_in_view.clone());
+            canvas(
+                move |bounds, _, _| {
+                    let Some((id, index)) = showing else { return };
+                    let now = Some((id, bounds.size.width));
+                    if in_view.replace(now) != now && let Some(index) = index {
+                        scroll.scroll_to_item(index);
+                    }
+                },
+                |_, _, _, _| {},
+            )
+        };
+        // After it is: the edges were drawn for how it was before.
+        let settle = {
+            let scroll = self.tabs_scroll.clone();
+            canvas(
+                move |_, window, _| {
+                    if (-scroll.offset().x, scroll.max_offset().x) != (before, room) {
+                        window.request_animation_frame();
+                    }
+                },
+                |_, _, _, _| {},
+            )
+        };
         row()
             .id("tab-strip")
-            .h(px(BAR))
-            .flex_shrink_0()
-            .bg(rgb(colors.chrome))
-            // Files let go here open in tabs, out of any window of their own.
+            .debug_selector(|| "workspace-tabs".into())
+            .flex_1()
+            .min_w_0()
+            .gap(px(4.))
+            .rounded(px(8.))
             .drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(rgb(colors.blue_tint)))
             .on_drop(cx.listener(|s, paths: &ExternalPaths, _, cx| s.drop_on_strip(paths.paths(), cx)))
-            .children(fixed_tabs)
-            .child(div().min_w_0().h(px(BAR)).child(tabs))
-            .child(div().flex_1().h_full().border_b_1().border_color(rgb(colors.border)))
+            .children(chat)
             .child(
-                row()
-                    .h_full()
-                    .flex_shrink_0()
-                    .px_1()
-                    .gap(px(2.))
-                    .border_b_1()
-                    .border_color(rgb(colors.border))
-                    .child(self.anchor(
-                        TERMINAL_BUTTON,
-                        icon_button(TERMINAL_BUTTON, Glyph::Terminal, chat_core::text!("Terminal · {}", keys("ctrl-`"))).on_click(cx.listener(|s, _, window, cx| {
-                            // Mouse-down outside already closed the folder picker: the click only closes it.
-                            if s.dismissed.take().is_some_and(|(a, at)| a == TERMINAL_BUTTON && at.elapsed() < Duration::from_millis(400)) {
-                                return;
-                            }
-                            s.open_terminal(window, cx)
-                        })),
-                    ))
-                    .child(icon_button("open-browser", Glyph::Globe, chat_core::text!("Browser · {}", keys("secondary-shift-b"))).on_click(cx.listener(|s, _, window, cx| {
-                        s.open_browser(None, window, cx);
-                    })))
-                    .child(icon_button("new-tab", IconName::Plus, "Open a file").on_click(cx.listener(|s, _, _, cx| {
-                        s.side = Side::Files;
-                        s.side_open = true;
-                        cx.notify();
-                    }))),
+                // The row is laid over this, so tabs that don't fit scroll
+                // instead of widening the title.
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_w_0()
+                    .h(px(28.))
+                    .when(several, |s| {
+                        s.child(reveal.absolute().inset_0())
+                            .child(tabs)
+                            .child(settle.absolute().inset_0())
+                            .child(fade(colors.background, Placement::Left, TABS_FADE, before))
+                            .child(fade(colors.background, Placement::Right, TABS_FADE, room - before))
+                    }),
             )
+            .child(div().occlude().child(self.anchor(
+                TERMINAL_BUTTON,
+                icon_button(TERMINAL_BUTTON, Glyph::Terminal, chat_core::text!("Terminal · {}", keys("ctrl-`"))).on_click(cx.listener(|s, _, window, cx| {
+                    // Mouse-down outside already closed the folder picker: the click only closes it.
+                    if s.dismissed.take().is_some_and(|(a, at)| a == TERMINAL_BUTTON && at.elapsed() < Duration::from_millis(400)) {
+                        return;
+                    }
+                    s.open_terminal(window, cx)
+                })),
+            )))
+            .child(div().occlude().child(icon_button("open-browser", Glyph::Globe, chat_core::text!("Browser · {}", keys("secondary-shift-b"))).on_click(cx.listener(|s, _, window, cx| {
+                s.open_browser(None, window, cx);
+            }))))
             .into_any_element()
     }
 
@@ -1602,30 +1687,14 @@ impl Workspace {
             .into_any_element()
     }
 
-    pub(super) fn status(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// What's going on, over the pill at the foot of the rail: missions,
+    /// language servers, threads at work and the agent's usage limit.
+    fn rail_status(&self, cx: &mut Context<Self>) -> Div {
         let colors = palette(cx);
         let working = self.projects.iter().flat_map(|p| &p.threads).filter(|t| t.state.busy()).count();
-        row()
-            .h(px(28.))
-            .flex_shrink_0()
-            .pl_1()
-            .pr_2()
-            .gap(px(6.))
-            .bg(rgb(colors.chrome))
-            .border_t_1()
-            .border_color(rgb(colors.border))
-            .text_size(px(crate::theme::scaled_ui(12.)))
-            .text_color(rgb(colors.muted))
-            .child(
-                toggle(colors, "toggle-threads", IconName::PanelLeft, chat_core::text!("Toggle threads · {}", keys("secondary-b")), self.threads_open)
-                    .on_click(cx.listener(|s, _, _, cx| {
-                        s.threads_open = !s.threads_open;
-                        cx.notify();
-                    })),
-            )
-            .when_some(self.mission_button(cx), |s, button| s.child(button))
-            .when_some(self.servers_button(cx), |s, button| s.child(button))
-            .child(div().flex_1())
+        col()
+            .items_center()
+            .gap(px(4.))
             .when(working > 0, |s| {
                 s.child(
                     self.anchor(
@@ -1633,31 +1702,28 @@ impl Workspace {
                         row()
                             .id("working-threads")
                             .debug_selector(|| "working-threads".into())
-                            .gap(px(6.))
-                            .px(px(6.))
-                            .mx(px(-6.))
-                            .rounded(px(5.))
+                            .h(px(26.))
+                            .min_w(px(28.))
+                            .justify_center()
+                            .gap(px(4.))
+                            .rounded(px(7.))
+                            .text_size(px(crate::theme::scaled_ui(11.)))
+                            .text_color(rgb(colors.muted))
                             .hover(|s| s.bg(rgb(colors.hover)))
                             .when(self.working.open, |s| s.bg(rgb(colors.hover)).text_color(rgb(colors.text)))
                             .child(spinner(colors))
-                            .child(format!("{working} thread{} working", if working == 1 { "" } else { "s" }))
+                            .when(working > 1, |s| s.child(working.to_string()))
                             .on_hover(cx.listener(|s, hovered: &bool, _, cx| s.working_trigger_hovered(*hovered, cx))),
                     ),
                 )
-                .child(divider(colors))
             })
-            .when_some(self.limit_item(cx), |s, item| s.child(item).child(divider(colors)))
-            .when_some(self.current_thread(), |s, t| {
-                s.child(match self.setting(Role::Model) {
-                    Some(model) => format!("{} · {}", self.agent_name(t), model.current_name()),
-                    None => self.agent_name(t).to_string(),
-                })
-            })
-            .into_any_element()
+            .children(self.limit_item(cx))
+            .children(self.servers_button(cx))
+            .children(self.mission_button(cx))
     }
 
-    /// The current agent's shortest usage limit window (Claude's five-hour one)
-    /// in the status bar, or whichever has run out.
+    /// How much is used of the current agent's shortest limit window (Claude's
+    /// five-hour one), or of whichever has run out. The tooltip says the rest.
     fn limit_item(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         use crate::agent::LimitStatus;
         let colors = palette(cx);
@@ -1677,14 +1743,11 @@ impl Workspace {
             }
         });
         let used = limit.used.map(|u| format!("{}%", u.round() as u32));
-        let (tint, mut text) = match limit.status {
-            LimitStatus::Rejected => (colors.red, format!("{} limit reached", limit.short_name())),
-            LimitStatus::Warning => (colors.amber, format!("{} {}", limit.short_name(), used.clone().unwrap_or_else(|| "near limit".into()))),
-            LimitStatus::Allowed => (colors.muted, format!("{} {}", limit.short_name(), used.clone().unwrap_or_else(|| "OK".into()))),
+        let tint = match limit.status {
+            LimitStatus::Rejected => colors.red,
+            LimitStatus::Warning => colors.amber,
+            LimitStatus::Allowed => colors.muted,
         };
-        if let Some(resets) = &resets {
-            text.push_str(&format!(" · resets {resets}"));
-        }
         let mut tip = limit.long_name();
         match (&used, limit.status) {
             (_, LimitStatus::Rejected) => tip.push_str(" reached"),
@@ -1702,16 +1765,20 @@ impl Workspace {
                 row()
                     .id("rate-limit")
                     .debug_selector(|| "rate-limit".into())
-                    .gap(px(4.))
-                    .px(px(6.))
-                    .mx(px(-6.))
-                    .rounded(px(5.))
+                    .h(px(26.))
+                    .min_w(px(28.))
+                    .justify_center()
+                    .rounded(px(7.))
                     .cursor_pointer()
+                    .text_size(px(crate::theme::scaled_ui(11.)))
                     .text_color(rgb(tint))
                     .hover(|s| s.bg(rgb(colors.hover)))
                     .when(open, |s| s.bg(rgb(colors.hover)))
-                    .when(limit.status != LimitStatus::Allowed, |s| s.child(icon(IconName::TriangleAlert).size(px(12.)).text_color(rgb(tint))))
-                    .child(text)
+                    .map(|s| match used {
+                        _ if limit.status == LimitStatus::Rejected => s.child(icon(IconName::TriangleAlert).size(px(14.)).text_color(rgb(tint))),
+                        Some(used) => s.child(used),
+                        None => s.child(icon(Glyph::Gauge).size(px(14.)).text_color(rgb(tint))),
+                    })
                     .when(!open, |s| s.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx)))
                     .on_click(cx.listener(|s, _, _, cx| s.toggle_usage(cx))),
             )

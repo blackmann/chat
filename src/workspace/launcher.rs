@@ -482,11 +482,13 @@ impl Workspace {
             let note = if symbols { self.launcher.symbols.note.clone() } else { None };
             list = list.child(label(colors, note.unwrap_or("Nothing matches.".into())).px_3().py_2().text_color(rgb(colors.muted)));
         }
-        let list = div()
+        // Shrinks to the room under the panel's tallest, rather than filling
+        // it: a share of a height that's only capped is the list's own height,
+        // cut off with nothing left to scroll.
+        let list = col()
             .relative()
-            .flex_1()
             .min_h_0()
-            .child(div().id("launcher-items").size_full().overflow_y_scroll().map(own_axis).track_scroll(&self.launcher.scroll).child(list))
+            .child(div().id("launcher-items").min_h_0().overflow_y_scroll().map(own_axis).track_scroll(&self.launcher.scroll).child(list))
             .vertical_scrollbar(&self.launcher.scroll)
             .into_any_element();
         self.launcher_frame(list, colors, cx)

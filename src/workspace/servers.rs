@@ -1,4 +1,4 @@
-//! Keeping an eye on language servers: a bolt in the status bar opens a menu
+//! Keeping an eye on language servers: a bolt in the rail opens a menu
 //! of them by project, each with its state, memory, logs, and a restart or
 //! stop; their logs open in a tab of their own.
 use super::ui::*;
@@ -314,7 +314,7 @@ impl Workspace {
         }
     }
 
-    /// The bolt in the status bar, once any server has started: blue while one
+    /// The bolt in the rail, once any server has started: blue while one
     /// is busy, amber when one is missing or has crashed.
     pub(super) fn servers_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if self.servers.all.is_empty() {
@@ -333,11 +333,12 @@ impl Workspace {
         let trigger = div()
             .id("servers-button")
             .debug_selector(|| "servers-button".into())
-            .size(px(22.))
+            .w(px(28.))
+            .h(px(26.))
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(5.))
+            .rounded(px(7.))
             .cursor_pointer()
             .hover(|s| s.bg(rgb(colors.hover)))
             .child(icon(Glyph::Zap).size(px(14.)).text_color(rgb(tint)))

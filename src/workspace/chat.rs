@@ -1,8 +1,10 @@
 //! The pinned chat tab: the thread's transcript above the composer.
 use super::ui::*;
 use super::*;
+use gpui_component::Placement;
 use crate::icons::Glyph;
-use gpui_component::{IconName, scroll::ScrollableElement};
+use crate::model::Retry;
+use gpui_component::{IconName, scroll::ScrollableElement, tooltip::Tooltip};
 
 /// The transcript and composer share one readable column.
 pub(super) const COLUMN: f32 = 760.;
@@ -33,6 +35,13 @@ impl Transcript {
     pub(super) fn max_offset(&self) -> Size<Pixels> {
         let max = self.0.max_offset_for_scrollbar();
         size(max.x, max.y)
+    }
+    /// How much is out of view above and below. Held to the end, the offset
+    /// runs past the last row until it's laid out, even in a thread that fits.
+    pub(super) fn hidden(&self) -> (Pixels, Pixels) {
+        let max = self.max_offset().height.max(px(0.));
+        let above = (-self.offset().y).clamp(px(0.), max);
+        (above, max - above)
     }
     /// Show the end: the list lays out from it upwards on the next frame.
     pub(super) fn scroll_to_bottom(&self) {
@@ -68,6 +77,9 @@ pub(super) struct Shown {
     restore: Option<(usize, ListOffset)>,
 }
 
+/// How tall the fade is where the thread runs under the title or the composer.
+const FADE: f32 = 48.;
+
 impl Workspace {
     /// What a finished turn left behind, with the way into reviewing it.
     fn changes_card(&self, colors: Palette, files: usize, adds: usize, dels: usize, cx: &mut Context<Self>) -> Div {
@@ -100,6 +112,32 @@ impl Workspace {
                         })),
                 ),
         )
+    }
+
+    /// The ways on from a failed turn, one button each.
+    fn retry_row(&self, colors: Palette, retries: &[Retry], cx: &mut Context<Self>) -> Div {
+        row().pt(px(2.)).gap_2().children(retries.iter().map(|&how| {
+            let (id, glyph, name, tip) = match how {
+                Retry::Continue => ("retry-continue", Glyph::Play, "Continue", "Pick up where the agent left off"),
+                Retry::Resend => ("retry-resend", Glyph::RotateCcw, "Try again", "Send your last message again"),
+            };
+            row()
+                .id(id)
+                .debug_selector(move || id.into())
+                .h(px(26.))
+                .px(px(10.))
+                .gap(px(6.))
+                .rounded(px(5.))
+                .border_1()
+                .border_color(rgb(colors.border))
+                .text_size(px(crate::theme::scaled_ui(12.5)))
+                .cursor_pointer()
+                .hover(|s| s.bg(rgb(colors.hover)))
+                .child(icon(glyph).size(px(12.)).text_color(rgb(colors.muted)))
+                .child(name)
+                .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx))
+                .on_click(cx.listener(move |s, _, _, cx| s.retry_turn(how, cx)))
+        }))
     }
 
     pub(super) fn chat_view(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
@@ -196,6 +234,9 @@ impl Workspace {
                 }
                 cx.notify();
             };
+            // How much of the thread is out of view at either end.
+            let (above, below) = self.transcript.hidden();
+            let below = if self.follow { px(0.) } else { below };
             div()
                 .relative()
                 .size_full()
@@ -203,6 +244,8 @@ impl Workspace {
                 .capture_any_mouse_up(cx.listener(move |s, _, _, cx| release(s, cx)))
                 .on_mouse_up_out(MouseButton::Left, cx.listener(move |s, _, _, cx| release(s, cx)))
                 .child(transcript)
+                .child(fade(colors.background, Placement::Top, FADE, above))
+                .child(fade(colors.background, Placement::Bottom, FADE, below))
                 .vertical_scrollbar(&self.transcript.0)
                 .into_any_element()
         };
@@ -239,7 +282,17 @@ impl Workspace {
                 )
             }))
             .children(self.child_requests(colors, thread, cx))
-            .child(div().flex_shrink_0().w_full().child(self.composer_view(colors, thread, window, cx)))
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .w_full()
+                    .max_w(px(COLUMN))
+                    .mx_auto()
+                    .px_5()
+                    .pt_2()
+                    .pb_4()
+                    .child(self.composer_view(colors, thread, window, cx)),
+            )
             .into_any_element()
     }
 
@@ -354,6 +407,10 @@ impl Workspace {
                     .child(row().h(px(19.)).child(icon(IconName::TriangleAlert).size(px(13.)).text_color(rgb(colors.red))))
                     .child(div().flex_1().min_w_0().line_height(relative(1.5)).child(problem.clone())),
             );
+        }
+        let retries = thread.retries();
+        if !retries.is_empty() {
+            items.push(self.retry_row(colors, &retries, cx));
         }
         if thread.state == ThreadState::Done {
             let changes = thread.changes();

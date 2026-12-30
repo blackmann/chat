@@ -557,6 +557,25 @@ pub struct Thread {
     /// Who sent the messages the running turn answers: the first that started
     /// it, then any steered in. What it ends with is owed to each thread here.
     pub turn_senders: Vec<Sender>,
+    /// What started the running turn, kept when it fails so it can be sent
+    /// again. Not saved.
+    last_sent: Option<Sent>,
+}
+
+/// A way to go on from a turn that failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Retry {
+    /// Ask the agent to pick up from where it got to.
+    Continue,
+    /// Send the message that started the turn once more.
+    Resend,
+}
+
+/// The message a turn was started with, as the agent got it.
+struct Sent {
+    from: Sender,
+    shown: SharedString,
+    prompt: String,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -617,6 +636,7 @@ impl Thread {
             last_mode: None,
             last_outcome: None,
             turn_senders: Vec::new(),
+            last_sent: None,
         }
     }
     pub fn send(&self, command: Command) {
@@ -643,6 +663,11 @@ impl Thread {
         if let Sender::Thread { id, title } = &from {
             prompt = format!("{}\n\n{prompt}", sender_line(*id, title));
         }
+        self.start_turn(from, shown.into(), prompt);
+    }
+    /// Send `prompt` just as it is, as a new turn.
+    fn start_turn(&mut self, from: Sender, shown: SharedString, prompt: String) {
+        self.last_sent = Some(Sent { from: from.clone(), shown: shown.clone(), prompt: prompt.clone() });
         self.turn_start = self.blocks.len();
         self.turn_senders = vec![from.clone()];
         self.blocks.push(Block::User(Message::from_now(from, shown)));
@@ -673,6 +698,7 @@ impl Thread {
         self.usage = None;
         self.cost = None;
         self.problem = None;
+        self.last_sent = None;
         if self.state == ThreadState::Failed {
             self.state = ThreadState::Idle;
         }
@@ -702,6 +728,55 @@ impl Thread {
                 .rev()
                 .find(|b| !matches!(b, Block::TurnEnded { .. }))
                 .is_some_and(|b| matches!(b, Block::Notice(n) if n == STOPPED || n == INTERRUPTED))
+    }
+
+    /// The ways to go on from the last turn when it failed, the best first.
+    /// Empty when it didn't fail, or something is already on its way.
+    pub fn retries(&self) -> Vec<Retry> {
+        if self.state != ThreadState::Failed || self.is_active() || !self.queued.is_empty() {
+            return Vec::new();
+        }
+        let last = self.blocks.iter().rev().find(|b| !matches!(b, Block::TurnEnded { .. }));
+        if self.last_sent.is_none() {
+            // Read back from disk, the message as sent is gone. A connection
+            // lost between turns also fails a thread, but cut nothing off.
+            let failed = matches!(last, Some(Block::Notice(_) | Block::SignIn { .. }));
+            let asked = self.blocks.iter().any(|b| matches!(b, Block::User(_)));
+            return if failed && asked { vec![Retry::Continue] } else { Vec::new() };
+        }
+        let turn = self.blocks.get(self.turn_start..).unwrap_or_default();
+        // Agents also report the failure as a reply; that isn't work done.
+        let error = match last {
+            Some(Block::Notice(error)) => error.as_str(),
+            _ => "",
+        };
+        let worked = turn.iter().any(|b| match b {
+            Block::Tool(_) => true,
+            Block::Text(text) => !error.contains(text.trim()),
+            _ => false,
+        });
+        let steered = turn.iter().filter(|b| matches!(b, Block::User(_))).count() > 1;
+        match (worked, steered) {
+            // One message sent again would leave out those steered in.
+            (_, true) => vec![Retry::Continue],
+            (true, false) => vec![Retry::Continue, Retry::Resend],
+            (false, false) => vec![Retry::Resend],
+        }
+    }
+
+    /// Go on from a failed turn in one of the ways `retries` offers.
+    pub fn retry(&mut self, how: Retry) {
+        if !self.retries().contains(&how) {
+            return;
+        }
+        match how {
+            Retry::Continue => self.submit("Continue", "Continue where you left off.".into(), false),
+            Retry::Resend => {
+                if let Some(Sent { from, shown, prompt }) = self.last_sent.take() {
+                    self.start_turn(from, shown, prompt);
+                }
+            }
+        }
     }
 
     pub fn submit(&mut self, shown: impl Into<SharedString>, prompt: String, steer: bool) {
@@ -917,6 +992,9 @@ impl Thread {
             Event::TurnEnded(result) => {
                 self.keep_images();
                 self.dismiss_permissions();
+                if result.is_ok() {
+                    self.last_sent = None;
+                }
                 self.last_outcome = Some(match &result {
                     Ok(Stop::Finished) => TurnOutcome::Finished,
                     Ok(Stop::Cancelled) => TurnOutcome::Stopped,
@@ -1612,6 +1690,52 @@ mod tests {
         t.submit("next", "next".into(), false);
         t.apply(Event::TurnEnded(Ok(Stop::Finished)));
         assert!(!t.interrupted());
+    }
+
+    #[test]
+    fn a_failed_turn_can_be_retried() {
+        let error = "Internal error: API Error: Can't reach the API server: {}";
+        let fail = || Event::TurnEnded(Err(Failure::Other(error.into())));
+        let mut t = Thread::new(1, 0);
+        let mut rx = listen(&mut t);
+        t.ready = true;
+        t.submit("fix [a.rs]", "fix @src/a.rs".into(), false);
+        assert!(t.retries().is_empty(), "still running");
+        // The agent said nothing but the error: the message goes again, whole.
+        t.apply(Event::Text("API Error: Can't reach the API server".into()));
+        t.apply(fail());
+        assert_eq!(t.retries(), [Retry::Resend]);
+        t.retry(Retry::Resend);
+        assert!(t.state == ThreadState::Running && t.retries().is_empty());
+        assert_eq!(prompts(&mut rx), ["fix @src/a.rs", "fix @src/a.rs"]);
+
+        // It got somewhere: better to carry on than to start over.
+        t.apply(edit("1", Status::Done, "hi", "HI"));
+        t.apply(fail());
+        assert_eq!(t.retries(), [Retry::Continue, Retry::Resend]);
+        t.retry(Retry::Continue);
+        assert_eq!(prompts(&mut rx), ["Continue where you left off."]);
+        t.apply(Event::TurnEnded(Ok(Stop::Finished)));
+        assert!(t.retries().is_empty());
+
+        // Losing an idle connection cuts nothing off.
+        t.apply(Event::Closed(Some(Failure::Other("gone".into()))));
+        assert!(t.state == ThreadState::Failed && t.retries().is_empty());
+
+        // Lost mid-turn, there is.
+        let _rx = listen(&mut t);
+        t.submit("next", "next".into(), false);
+        t.apply(Event::Closed(None));
+        assert_eq!(t.retries(), [Retry::Resend]);
+    }
+
+    #[test]
+    fn a_failed_turn_read_back_from_disk_can_be_continued() {
+        let mut t = Thread::new(1, 0);
+        t.blocks = vec![Block::User(Message::now("hi")), Block::Notice("Network gone".into()), Block::TurnEnded { at: 1, worked_ms: 1 }];
+        t.state = ThreadState::Failed;
+        t.settle(None);
+        assert_eq!(t.retries(), [Retry::Continue]);
     }
 
     #[test]

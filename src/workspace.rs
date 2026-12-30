@@ -25,6 +25,7 @@ mod find;
 mod project_search;
 mod launcher;
 mod chrome;
+mod layout;
 use chat_widgets::md;
 mod media;
 mod mentions;
@@ -68,7 +69,7 @@ use crate::{
 };
 use futures::StreamExt;
 use gpui::{prelude::FluentBuilder, *};
-use gpui_component::{input::{InputState, Textarea, TextareaState}, resizable::ResizableState};
+use gpui_component::input::{InputState, Textarea, TextareaState};
 use std::{
     cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
@@ -267,10 +268,11 @@ pub struct Workspace {
     tabs: Vec<Tab>,
     active: usize,
     next_tab: usize,
-    /// The tab strip's scroll, and the tab it last brought into view (by id),
-    /// so a newly active tab scrolls in once without fighting the wheel after.
+    /// The tab strip's scroll, with the tab it last brought into view (by id)
+    /// and how wide it was then: a newly active tab scrolls in once, and again
+    /// when the strip changes width, without fighting the wheel in between.
     tabs_scroll: ScrollHandle,
-    tab_in_view: std::cell::Cell<Option<usize>>,
+    tab_in_view: Rc<std::cell::Cell<Option<(usize, Pixels)>>>,
     side: Side,
     threads_open: bool,
     side_open: bool,
@@ -354,6 +356,8 @@ pub struct Workspace {
     thread_scroll: ScrollHandle,
     /// The right panel's page (context or files) and the Git changes list.
     side_scroll: ScrollHandle,
+    plan_folded: bool,
+    files_folded: bool,
     /// The Files page's list of open tabs, scrolled apart from the tree.
     open_tabs_scroll: ScrollHandle,
     git_changes_scroll: ScrollHandle,
@@ -380,8 +384,7 @@ pub struct Workspace {
     /// While a press is down in the transcript (on its scrollbar, say), where the
     /// view sat when it began. New output waits to pin until it lifts.
     holding_transcript: Option<Pixels>,
-    thread_panels: Entity<ResizableState>,
-    side_panels: Entity<ResizableState>,
+    panel_widths: [f32; 2],
     popup: Option<Entity<Menu>>,
     popup_position: Point<Pixels>,
     /// The popover's corner that sits at `popup_position`: menus low in the window open upward.
@@ -504,7 +507,7 @@ pub struct Workspace {
     effort_open: bool,
     /// The usage widget is open while this redraws it.
     usage_tick: Option<Task<()>>,
-    /// The working threads list over the status bar.
+    /// The working threads list beside the rail.
     working: working::Hover,
     /// The dashboard, while it shows in place of the threads and tabs.
     dashboard: Option<dashboard::Dashboard>,
@@ -617,7 +620,7 @@ enum GitRunning {
 impl Workspace {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let thread_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search threads…"));
-        let composer = cx.new(|cx| composer::Composer::new(window, cx).rows(2, 12).placeholder("Ask for a change, or how something works…"));
+        let composer = cx.new(|cx| composer::Composer::new(window, cx).rows(1, 12).placeholder("Ask anything, @ files, / commands"));
         cx.observe(&thread_search, |s, _, cx| {
             s.search_threads(cx);
             cx.notify();
@@ -733,10 +736,12 @@ impl Workspace {
             composer,
             command_index: 0,
             tabs_scroll: ScrollHandle::new(),
-            tab_in_view: std::cell::Cell::new(None),
+            tab_in_view: Rc::default(),
             command_scroll: ScrollHandle::new(),
             thread_scroll: ScrollHandle::new(),
             side_scroll: ScrollHandle::new(),
+            plan_folded: false,
+            files_folded: false,
             open_tabs_scroll: ScrollHandle::new(),
             git_changes_scroll: ScrollHandle::new(),
             commands_dismissed: false,
@@ -750,8 +755,7 @@ impl Workspace {
             child_scroll: ScrollHandle::new(),
             follow: true,
             holding_transcript: None,
-            thread_panels: cx.new(|_| ResizableState::default()),
-            side_panels: cx.new(|_| ResizableState::default()),
+            panel_widths: [260., 288.],
             popup: None,
             popup_position: Point::default(),
             popup_corner: Anchor::TopLeft,
@@ -1841,6 +1845,10 @@ impl Workspace {
         } else {
             (shown, text)
         };
+        // Nor on a failed one: try again the way its first button does.
+        if text.is_empty() && let Some(how) = thread.retries().first().copied() {
+            return self.retry_turn(how, cx);
+        }
         // The app's own commands: what they stand for goes to the agent, what
         // was typed stays in the transcript.
         // (An agent's own command of the same name is left to the agent.)
@@ -1865,6 +1873,29 @@ impl Workspace {
         self.clear_composer = true;
         self.clear_browser_notes(cx);
         self.active = 0;
+        self.follow = true;
+        self.transcript.scroll_to_bottom();
+        self.save_soon(cx);
+        cx.notify();
+    }
+
+    /// Go on from the current thread's failed turn, reconnecting its agent if
+    /// it's gone. What's typed in the composer stays there.
+    fn retry_turn(&mut self, how: crate::model::Retry, cx: &mut Context<Self>) {
+        let (project, index) = (self.project, self.thread);
+        let Some(thread) = self.current_thread() else { return };
+        // A second click lands after the first has started the turn.
+        if !thread.retries().contains(&how) {
+            return;
+        }
+        let row = thread.stored;
+        if thread.session.is_none() {
+            self.connect(project, index, cx);
+        }
+        self.projects[project].threads[index].retry(how);
+        if let Some(row) = row {
+            self.resume_children(row, cx);
+        }
         self.follow = true;
         self.transcript.scroll_to_bottom();
         self.save_soon(cx);
@@ -2515,7 +2546,6 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        use gpui_component::resizable::{h_resizable, resizable_panel};
         self.pulsing.set(false);
         self.main_window.get_or_insert(window.window_handle());
         if self.main_window == Some(window.window_handle()) {
@@ -2584,45 +2614,16 @@ impl Render for Workspace {
             self.listings.insert(root.clone(), list(&root, false));
         }
         let colors = palette(cx);
-        let center = ui::col()
-            .size_full()
-            .min_w_0()
-            .child(self.tabs_view(window, cx))
-            .child(div().flex_1().min_h_0().child(self.content(window, cx)));
-        let body = if self.side_open {
-            h_resizable("side-panels")
-                .with_state(&self.side_panels)
-                .child(resizable_panel().size_range(px(420.)..Pixels::MAX).child(center))
-                .child(
-                    resizable_panel()
-                        .size(px(300.))
-                        .size_range(px(240.)..px(480.))
-                        .child(self.side_view(cx)),
-                )
-                .into_any_element()
-        } else {
-            center.into_any_element()
-        };
+        let layout = self.layout(window, cx);
         let main = if self.dashboard_open() {
             self.dashboard_view(cx)
-        } else if self.threads_open {
-            h_resizable("thread-panels")
-                .with_state(&self.thread_panels)
-                .child(
-                    resizable_panel()
-                        .size(px(260.))
-                        .size_range(px(200.)..px(400.))
-                        .child(self.threads_view(cx)),
-                )
-                .child(resizable_panel().size_range(px(480.)..Pixels::MAX).child(body))
-                .into_any_element()
         } else {
-            body
+            self.workspace_body(&layout, window, cx)
         };
         let root = ui::col()
             .relative()
             .size_full()
-            .bg(rgb(colors.background))
+            .bg(rgb(colors.chrome))
             .text_color(rgb(colors.text))
             .font_family(crate::theme::ui_font())
             .text_size(px(crate::theme::ui_size()))
@@ -2778,7 +2779,7 @@ impl Render for Workspace {
                     s.stop(cx);
                 }
             }))
-            .child(self.title(cx))
+            .child(self.title(&layout, cx))
             .child(
                 div()
                     .flex()
@@ -2787,7 +2788,6 @@ impl Render for Workspace {
                     .child(self.rail(cx))
                     .child(div().flex_1().min_w_0().child(main)),
             )
-            .child(self.status(cx))
             .when_some(self.effort_open.then(|| self.effort_view(cx)).flatten(), |root, view| {
                 let at = self.anchors.borrow().get("effort").map(|b| b.top_right() - point(px(0.), px(6.)));
                 root.child(
@@ -2815,11 +2815,11 @@ impl Render for Workspace {
                 )
             })
             .when_some(self.working_view(cx), |root, view| {
-                let at = self.anchors.borrow().get(working::ANCHOR).map(|b| b.top_right() + point(px(8.), px(-6.)));
+                let at = self.anchors.borrow().get(working::ANCHOR).map(|b| b.bottom_right() + point(px(6.), px(0.)));
                 root.child(
                     deferred(
                         anchored()
-                            .anchor(Anchor::BottomRight)
+                            .anchor(Anchor::BottomLeft)
                             .position(at.unwrap_or_default())
                             .snap_to_window_with_margin(px(8.))
                             .child(view),
@@ -2828,11 +2828,11 @@ impl Render for Workspace {
                 )
             })
             .when_some(self.usage_open().then(|| self.usage_view(cx)).flatten(), |root, view| {
-                let at = self.anchors.borrow().get("usage").map(|b| b.top_right() - point(px(0.), px(6.)));
+                let at = self.anchors.borrow().get("usage").map(|b| b.bottom_right() + point(px(6.), px(0.)));
                 root.child(
                     deferred(
                         anchored()
-                            .anchor(Anchor::BottomRight)
+                            .anchor(Anchor::BottomLeft)
                             .position(at.unwrap_or_default())
                             .snap_to_window_with_margin(px(8.))
                             .child(view),

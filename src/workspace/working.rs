@@ -1,4 +1,4 @@
-//! The working threads list: hovering "N threads working" in the status bar
+//! The working threads list: hovering the spinner at the foot of the rail
 //! shows every busy thread across projects, the ones waiting on the user
 //! first, and a click goes to one.
 use super::ui::*;
@@ -8,7 +8,7 @@ use crate::icons::Glyph;
 pub(super) const ANCHOR: &str = "working";
 const WIDTH: f32 = 320.;
 /// Resting on the trigger this long opens the list, so passing over the
-/// status bar doesn't flash it.
+/// rail doesn't flash it.
 pub(super) const OPEN_DELAY: Duration = Duration::from_millis(150);
 /// The list waits this long after the pointer leaves, so it can cross the gap
 /// between the trigger and the list.
