@@ -158,50 +158,74 @@ impl Workspace {
 
     fn context_meter(&self, colors: Palette) -> Option<Div> {
         let thread = self.current_thread()?;
-        let meter = match thread.usage {
-            Some((used, size)) if size > 0 => {
-                let share = (used as f32 / size as f32).min(1.);
-                // The bar warms as the window fills: it starts blue and its
-                // leading edge blends toward an orange-red.
-                let hot = if colors.dark { 0xef6a45 } else { 0xd4462a };
-                let edge = blend(colors.blue, hot, share * share);
-                let fill = linear_gradient(
-                    90.,
-                    linear_color_stop(rgb(colors.blue), 0.),
-                    linear_color_stop(rgb(edge), 1.),
-                );
-                col()
-                    .child(
-                        row()
-                            .items_end()
-                            .gap(px(6.))
-                            .pb_2()
-                            .child(div().text_size(px(crate::theme::scaled_ui(17.))).line_height(relative(1.1)).font_weight(FontWeight::MEDIUM).child(tokens(used)))
-                            .child(label(colors, format!("of {} tokens", tokens(size))))
-                            .child(div().flex_1())
-                            .child(label(colors, format!("{:.0}%", share * 100.))),
-                    )
-                    .child(
-                        div()
-                            .h(px(5.))
-                            .rounded(px(3.))
-                            .overflow_hidden()
-                            .bg(rgb(colors.hover))
-                            .child(div().h_full().w(relative(share)).bg(fill)),
-                    )
-                    .child(
-                        row()
-                            .pt_2()
-                            .gap_2()
-                            .text_size(px(crate::theme::scaled_ui(12.)))
-                            .text_color(rgb(colors.muted))
-                            .child(format!("{} left", tokens(size.saturating_sub(used))))
-                            .child(div().flex_1())
-                            .when_some(thread.cost.as_ref(), |s, (amount, currency)| s.child(money(*amount, currency))),
-                    )
-            }
-            _ => return None,
+        let (used, size) = thread.usage.filter(|&(_, size)| size > 0)?;
+        let share = (used as f32 / size as f32).min(1.);
+        // Past this the agent is close to compacting, and the figures warm.
+        let hot = share > 0.85;
+        let warm = if colors.dark { 0xef6a45 } else { 0xd4462a };
+        let split = context_split(&thread.blocks, used);
+        let kinds = [
+            ("System & tools", colors.pink, split[0]),
+            ("Tool results", colors.amber, split[1]),
+            ("Your prompts", colors.blue, split[2]),
+            ("Replies", colors.green, split[3]),
+            ("Free", colors.hover, size.saturating_sub(used)),
+        ];
+        // One tall block per kind, as wide as its share of the window.
+        let bar = row().h(px(18.)).gap(px(3.)).children(kinds.iter().enumerate().filter(|(_, k)| k.2 > 0).map(|(i, &(name, color, n))| {
+            let tip = SharedString::from(format!("{name} · {} tokens{}", tokens(n), if i < 4 { " (estimated)" } else { "" }));
+            div()
+                .id(("context-kind", i))
+                .h_full()
+                .flex_basis(relative(0.))
+                .flex_grow(n as f32)
+                .min_w(px(4.))
+                .rounded(px(4.))
+                .bg(rgb(color))
+                .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+        }));
+        let key = |&(name, color, n): &(&'static str, u32, u64)| {
+            row()
+                .w(relative(0.5))
+                .pr_3()
+                .gap(px(6.))
+                .child(div().w(px(7.)).h(px(11.)).flex_none().rounded(px(2.)).bg(rgb(color)))
+                .child(div().flex_1().min_w_0().truncate().child(name))
+                .child(div().text_color(rgb(colors.text)).child(tokens(n)))
         };
+        let meter = col()
+            .child(
+                row()
+                    .items_end()
+                    .gap(px(6.))
+                    .pb_2()
+                    .child(div().text_size(px(crate::theme::scaled_ui(17.))).line_height(relative(1.1)).font_weight(FontWeight::MEDIUM).child(tokens(used)))
+                    .child(label(colors, format!("of {} tokens", tokens(size))))
+                    .child(div().flex_1())
+                    .child(label(colors, format!("{:.0}%", share * 100.)).when(hot, |s| s.text_color(rgb(warm)))),
+            )
+            .child(bar)
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .pt_3()
+                    .gap_y(px(5.))
+                    .text_size(px(crate::theme::scaled_ui(12.)))
+                    .text_color(rgb(colors.muted))
+                    // Free goes unlisted: the footer already says what's left.
+                    .children(kinds[..4].iter().map(key)),
+            )
+            .child(
+                row()
+                    .pt_2()
+                    .gap_2()
+                    .text_size(px(crate::theme::scaled_ui(12.)))
+                    .text_color(rgb(colors.muted))
+                    .child(div().when(hot, |s| s.text_color(rgb(warm))).child(if hot { "Compacts soon".to_string() } else { format!("{} left", tokens(size.saturating_sub(used))) }))
+                    .child(div().flex_1())
+                    .when_some(thread.cost.as_ref(), |s, (amount, currency)| s.child(money(*amount, currency))),
+            );
         Some(meter.flex_shrink_0().px_4().py_3())
     }
 
@@ -863,13 +887,46 @@ fn over_page<T: 'static>(probe: &FileProbe, single: &Option<PathBuf>, weak: &Wea
     }
 }
 
-/// Mixes two `0xRRGGBB` colors, `t` of the way from `from` to `to`.
-fn blend(from: u32, to: u32, t: f32) -> u32 {
-    let t = t.clamp(0., 1.);
-    let channel = |shift: u32| {
-        let a = ((from >> shift) & 0xff) as f32;
-        let b = ((to >> shift) & 0xff) as f32;
-        ((a + (b - a) * t).round() as u32) << shift
-    };
-    channel(16) | channel(8) | channel(0)
+/// What the context holds, by kind: system prompt and tools, tool results,
+/// the person's prompts and the agent's replies. The agent reports only the
+/// total, so the last three are guessed from the transcript's length (about
+/// four characters a token) since the agent last took over, and the system
+/// prompt and tools get the rest. When the transcript outweighs the total, as
+/// after the agent compacts, the guesses shrink to leave a tenth for the rest.
+fn context_split(blocks: &[Block], used: u64) -> [u64; 4] {
+    let start = blocks.iter().rposition(|b| matches!(b, Block::Handoff { .. })).map_or(0, |i| i + 1);
+    let mut chars = [0usize; 3];
+    for block in &blocks[start..] {
+        match block {
+            Block::Tool(t) => {
+                chars[0] += t.output.len();
+                chars[2] += t.title.len() + t.diffs.iter().map(|d| d.new.len()).sum::<usize>();
+            }
+            Block::User(m) => chars[1] += m.text.len(),
+            Block::Text(text) => chars[2] += text.len(),
+            _ => {}
+        }
+    }
+    let guess = chars.map(|c| c as u64 / 4);
+    let known: u64 = guess.iter().sum();
+    let room = if known <= used { known } else { used - used / 10 };
+    let fit = guess.map(|g| if known == 0 { 0 } else { (g as u128 * room as u128 / known as u128) as u64 });
+    let rest = used - fit.iter().sum::<u64>();
+    [rest, fit[0], fit[1], fit[2]]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::context_split;
+    use crate::model::{Block, Message};
+
+    #[test]
+    fn context_split_guesses_from_the_transcript_and_fits_the_total() {
+        let blocks = vec![Block::User(Message::now("a".repeat(400))), Block::Text("b".repeat(800))];
+        // 100 tokens of prompt and 200 of replies; the rest is the system's.
+        assert_eq!(context_split(&blocks, 1000), [700, 0, 100, 200]);
+        // A transcript longer than the total, as after compacting, shrinks to fit.
+        assert_eq!(context_split(&blocks, 150), [15, 0, 45, 90]);
+        assert_eq!(context_split(&[], 500), [500, 0, 0, 0]);
+    }
 }

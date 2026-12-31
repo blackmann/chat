@@ -103,10 +103,17 @@
   $("zoom-out").onclick = () => zoomCentre(0.8);
   $("zoom").onclick = () => zoomCentre(1 / view.z);
   $("fit").onclick = fit;
-  $("flows-toggle").onclick = () => {
-    flows.classList.toggle("off");
-    $("flows-toggle").classList.toggle("on", !flows.classList.contains("off"));
+  // Every screen's arrows, or (the default, remembered) only the selected
+  // screen's, in and out: all of them get busy on a big board.
+  let allFlows = false;
+  const showFlows = (on) => {
+    allFlows = on;
+    $("flows-toggle").classList.toggle("on", on);
+    try { localStorage.setItem("canvas-flows", on ? "on" : "off"); } catch (_) {}
+    if (board) redraw();
   };
+  try { if (localStorage.getItem("canvas-flows") === "on") showFlows(true); } catch (_) {}
+  $("flows-toggle").onclick = () => showFlows(!allFlows);
   $("problems").onclick = () => {
     const list = $("problem-list");
     list.style.display = list.style.display === "block" ? "none" : "block";
@@ -117,6 +124,7 @@
     selected = id;
     for (const [key, { el }] of boards) el.classList.toggle("selected", key === id);
     showFrame();
+    redraw();
   };
 
   // ── Platform and frames: changes go to the app, which saves canvas.json ──
@@ -189,8 +197,10 @@
   };
   $("done").onclick = leave;
   addEventListener("keydown", (e) => {
+    if (annotating && arrows(e)) return;
     if (e.key === "Escape") {
-      if (annotating && !playing()) { if (picked) closeCard(); else stopAnnotating(); return; }
+      if (picked) { closeCard(); return; }
+      if (annotating) { stopAnnotating(); return; }
       if (playing()) stop();
       leave();
       closeMenu();
@@ -240,8 +250,9 @@
     flows.replaceChildren();
     // One screen pixel, in board units: rings, heads and lines keep their size.
     const unit = 1 / Math.max(view.z, 0.05);
-    for (const { data, links } of boards.values()) {
+    for (const [id, { data, links }] of boards) {
       for (const link of links || []) {
+        if (!allFlows && !(selected && (id === selected || link.to === selected))) continue;
         const target = boards.get(link.to)?.data;
         if (!target) continue;
         const r = link.rect;
@@ -295,11 +306,15 @@
   const make = (data) => {
     const el = document.createElement("div");
     el.className = "artboard";
-    el.innerHTML = `<div class="label"><span class="name"></span><span class="start"></span></div><div class="screen"></div>`;
+    el.innerHTML = `<div class="label"><span class="name"></span><span class="start"></span>
+      <button class="use" title="Click and scroll through this screen (or double-click it)">Interact</button>
+      <button class="whole" title="Comment on this screen as a whole">Comment on screen</button></div><div class="screen"></div>`;
+    el.querySelector(".use").addEventListener("click", (e) => { e.stopPropagation(); enter(el.dataset.id); });
+    el.querySelector(".whole").addEventListener("click", (e) => { e.stopPropagation(); commentOnScreen(el.dataset.id); });
     const iframe = document.createElement("iframe");
     iframe.addEventListener("load", () => {
       redraw();
-      probe(el.dataset.id, iframe);
+      probe(() => el.dataset.id, iframe);
       // Arrows follow the screen as it settles and changes: styles and fonts
       // arriving, content changing size or rewritten by its own scripts,
       // scrolling. Styles the app serves can land after `load`, so look again
@@ -383,17 +398,37 @@
 
   // ── Annotating inside screens ───────────────────────────────────────────
   // Screens report what's under the pointer; the board draws the highlight,
-  // the comment card and the pins at its own size, whatever the zoom.
+  // the comment card and the pins at its own size, whatever the zoom. A pick
+  // is { id, el } and maybe `area` (dragged out, relative to `el`), `whole`
+  // (the screen itself) or `pin` (one already in the message, to change).
   let annotating = false, hover = null, picked = null, nextNote = 1;
-  const notes = [];               // { id, artboard, el, n }
+  let climbed = [], marking = null, marked = false;
+  const notes = [];               // { id, artboard, el, n, comment, area, whole }
   const probed = new WeakSet();   // documents listened to
   const annCard = $("ann-card"), annText = annCard.querySelector("textarea");
-  // Where an element in a screen is in the board's own viewport.
-  const onBoard = (id, el) => {
+  const button = (name) => $("ann-" + name);
+  // Where a screen's document is drawn and at what scale: playing, or on the board.
+  let playScale = 1;
+  const frameOf = (id, doc) => {
+    if (playing() && doc && doc === player.contentDocument) return { box: $("play-frame").getBoundingClientRect(), z: playScale };
     const entry = boards.get(id);
-    if (!entry || !el.isConnected) return null;
-    const box = entry.el.querySelector(".screen").getBoundingClientRect(), r = el.getBoundingClientRect();
-    return { x: box.left + r.left * view.z, y: box.top + r.top * view.z, width: r.width * view.z, height: r.height * view.z, r };
+    return entry && { box: entry.el.querySelector(".screen").getBoundingClientRect(), z: view.z };
+  };
+  // A pick's rect in its screen's own pixels.
+  const rectIn = (p) => {
+    const win = p.el.ownerDocument.defaultView;
+    if (p.whole) return { left: 0, top: 0, width: win.innerWidth, height: win.innerHeight };
+    const r = p.el.getBoundingClientRect();
+    if (p.area) return { left: r.left + p.area.dx, top: r.top + p.area.dy, width: p.area.width, height: p.area.height };
+    return r;
+  };
+  // Where a pick is in the board's own viewport.
+  const onBoard = (p) => {
+    if (!p || !p.el.isConnected) return null;
+    const f = frameOf(p.id, p.el.ownerDocument);
+    if (!f) return null;
+    const r = rectIn(p);
+    return { x: f.box.left + r.left * f.z, y: f.box.top + r.top * f.z, width: r.width * f.z, height: r.height * f.z, r, z: f.z };
   };
   const tagOf = (el) => {
     let s = el.localName;
@@ -402,67 +437,126 @@
     if (cls.length) s += "." + cls.join(".");
     return s;
   };
+  // What a person would call it, as its chip will.
+  const nameOf = (p) => {
+    if (p.whole) return `${boards.get(p.id)?.data.name || "This"} screen`;
+    if (p.area) return "Area";
+    return window.__chat?.name ? window.__chat.name(p.el) : tagOf(p.el);
+  };
   const highlight = () => {
     const target = picked || hover;
-    const at = target && onBoard(target.id, target.el);
-    if (!annotating || !at) { $("ann-box").style.display = $("ann-tag").style.display = "none"; return; }
+    const at = target && onBoard(target);
+    if (!annotating && !picked || !at) { $("ann-box").style.display = $("ann-tag").style.display = "none"; return; }
     Object.assign($("ann-box").style, { display: "block", left: at.x + "px", top: at.y + "px", width: at.width + "px", height: at.height + "px" });
-    $("ann-tag").textContent = `${tagOf(target.el)}  ${Math.round(at.r.width)}×${Math.round(at.r.height)}`;
-    Object.assign($("ann-tag").style, { display: "block", left: Math.max(0, at.x) + "px", top: (at.y > 64 ? at.y - 22 : at.y + at.height + 4) + "px" });
+    const tag = $("ann-tag");
+    tag.textContent = nameOf(target);
+    tag.append(Object.assign(document.createElement("span"), { className: "dim", textContent: `${Math.round(at.r.width)}×${Math.round(at.r.height)}` }));
+    Object.assign(tag.style, { display: "block", left: Math.max(0, at.x) + "px", top: (at.y > 64 ? at.y - 22 : at.y + at.height + 4) + "px" });
   };
   const placeCard = () => {
-    const at = picked && onBoard(picked.id, picked.el);
+    const at = picked && onBoard(picked);
     if (!at) return;
-    const below = at.y + at.height + 150 < innerHeight;
-    Object.assign(annCard.style, {
-      left: Math.min(Math.max(8, at.x), innerWidth - 308) + "px",
-      top: (below ? at.y + at.height + 8 : Math.max(44, at.y - 150)) + "px",
-    });
+    // Below it, else above, else beside it (a whole screen), else over its foot.
+    const H = annCard.offsetHeight || 180, W = 300, gap = 8;
+    let left = Math.min(Math.max(8, at.x), innerWidth - W - 8), top;
+    if (at.y + at.height + gap + H < innerHeight) top = at.y + at.height + gap;
+    else if (at.y - gap - H >= 44) top = at.y - gap - H;
+    else {
+      top = Math.min(Math.max(44, at.y), innerHeight - H - 8);
+      if (at.x + at.width + gap + W < innerWidth) left = at.x + at.width + gap;
+      else if (at.x - gap - W > 0) left = at.x - gap - W;
+      else top = innerHeight - H - 8;
+    }
+    Object.assign(annCard.style, { left: left + "px", top: top + "px" });
   };
-  const openCard = (id, el) => {
-    picked = { id, el };
-    hover = null;
+  // The card's heading and buttons: a new comment's, or a pin's.
+  const showCard = () => {
+    const p = picked, parent = p.el.parentElement;
+    $("ann-what").textContent = nameOf(p);
+    button("up").style.display = p.pin || p.area || p.whole || !parent || parent === p.el.ownerDocument.documentElement ? "none" : "";
+    for (const b of ["add", "send"]) button(b).style.display = p.pin ? "none" : "";
+    for (const b of ["save", "remove"]) button(b).style.display = p.pin ? "" : "none";
     highlight();
     placeCard();
     annCard.style.display = "block";
     $("ann-banner").style.display = "none";
-    annText.value = "";
+  };
+  const openCard = (p) => {
+    picked = p;
+    hover = null;
+    showCard();
+    annText.value = p.pin ? p.pin.comment : "";
     annText.focus();
   };
   const closeCard = () => {
     picked = null;
+    // Escape again then means the next thing, not the hidden box.
+    annText.blur();
     annCard.style.display = "none";
     if (annotating) $("ann-banner").style.display = "block";
     highlight();
   };
+  // ↑: the element around the one picked or pointed at; ↓ goes back.
+  const widen = () => {
+    const p = picked || hover;
+    if (!p || p.pin || p.area || p.whole) return;
+    const parent = p.el.parentElement;
+    if (!parent || parent === p.el.ownerDocument.documentElement) return;
+    climbed.push(p.el);
+    p.el = parent;
+    if (picked) showCard(); else highlight();
+  };
+  const narrow = () => {
+    const p = picked || hover;
+    if (!p || !climbed.length || p.pin || p.area || p.whole) return;
+    p.el = climbed.pop();
+    if (picked) showCard(); else highlight();
+  };
+  $("ann-up").onclick = () => { widen(); annText.focus(); };
   const drawPins = () => {
     const layer = $("pins");
     layer.replaceChildren();
     for (const note of notes) {
       const data = boards.get(note.artboard)?.data;
       if (!note.n || !data || !note.el.isConnected) continue;
-      const r = note.el.getBoundingClientRect();
-      const pin = Object.assign(document.createElement("div"), { className: "pin", textContent: note.n });
+      const r = rectIn(note);
+      const pin = Object.assign(document.createElement("div"), { className: "pin", textContent: note.n, title: note.comment });
       Object.assign(pin.style, { left: data.x + r.left + "px", top: data.y + r.top + "px", transform: `scale(${1 / view.z})` });
+      // Clicked: what was said, to change or take out.
+      pin.addEventListener("pointerdown", (e) => e.stopPropagation());
+      pin.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openCard({ id: note.artboard, el: note.el, area: note.area, whole: note.whole, pin: note });
+      });
       layer.append(pin);
     }
   };
-  const submitNote = () => {
+  // `send`: the message goes as soon as the annotation is in it.
+  const submitNote = (send = false) => {
     const comment = annText.value.trim();
     if (!picked || !comment) { annText.focus(); return; }
-    const { id, el } = picked, data = boards.get(id)?.data, at = onBoard(id, el);
+    // A pin's comment, changed.
+    if (picked.pin) {
+      picked.pin.comment = comment;
+      try { window.ipc.postMessage(JSON.stringify({ kind: "annotation_edit", id: picked.pin.id, comment })); } catch (_) {}
+      closeCard();
+      drawPins();
+      return;
+    }
+    const p = picked, data = boards.get(p.id)?.data, at = onBoard(p);
     if (!data || !at) { closeCard(); return; }
-    const info = window.__chat?.details ? window.__chat.details(el) : {};
-    // What to picture: around the element, within what the board shows.
-    const area = stage.getBoundingClientRect(), pad = 12 * view.z;
+    const info = window.__chat?.details ? window.__chat.details(p.el) : {};
+    // What to picture: around it, within what's showing.
+    const area = (playing() ? $("play-stage") : stage).getBoundingClientRect(), pad = 12 * at.z;
     const left = Math.max(area.left, at.x - pad), top = Math.max(area.top, at.y - pad);
     const right = Math.min(area.right, at.x + at.width + pad), bottom = Math.min(area.bottom, at.y + at.height + pad);
     const crop = right - left > 2 && bottom - top > 2
       ? { x: left, y: top, width: right - left, height: bottom - top }
       : { x: area.left, y: area.top, width: area.width, height: area.height };
-    const note = { id: nextNote++, artboard: id, el };
+    const note = { id: nextNote++, artboard: p.id, el: p.el, area: p.area, whole: p.whole, comment };
     notes.push(note);
     picked = null;
+    climbed = [];
     // Out of the way before the app takes its picture, arrows and pins too,
     // until the app says it has it (or it's clearly not coming).
     annCard.style.display = "none";
@@ -473,43 +567,89 @@
     requestAnimationFrame(() => requestAnimationFrame(() => {
       try {
         window.ipc.postMessage(JSON.stringify({
-          kind: "annotation", id: note.id, comment, ...info,
+          kind: "annotation", id: note.id, comment, send, ...info, scope: p.whole ? "screen" : p.area ? "area" : null,
           rect: { x: r.left, y: r.top, width: r.width, height: r.height },
           viewport: { width: data.frame.width, height: data.frame.height },
-          url: bare(data.url), title: data.name, crop, zoom: view.z,
-          screen: { canvas: board.name, artboard: id, name: data.name, file: data.file },
+          url: bare(data.url), title: data.name, crop, zoom: at.z,
+          screen: { canvas: board.name, artboard: p.id, name: data.name, file: data.file },
         }));
       } catch (_) {}
       if (annotating) $("ann-banner").style.display = "block";
     }));
   };
-  $("ann-add").onclick = submitNote;
+  const removeNote = () => {
+    const note = picked?.pin;
+    if (!note) return;
+    notes.splice(notes.indexOf(note), 1);
+    try { window.ipc.postMessage(JSON.stringify({ kind: "annotation_remove", id: note.id })); } catch (_) {}
+    closeCard();
+    drawPins();
+  };
+  button("add").onclick = () => submitNote(false);
+  button("send").onclick = () => submitNote(true);
+  button("save").onclick = () => submitNote(false);
+  button("remove").onclick = removeNote;
   annText.addEventListener("keydown", (e) => {
     e.stopPropagation();
-    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submitNote(); }
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submitNote(e.metaKey || e.ctrlKey); }
     if (e.key === "Escape") { e.preventDefault(); closeCard(); }
   });
   // A click on the board away from the open card only closes it.
-  addEventListener("pointerdown", (e) => { if (picked && !e.target.closest("#ann-card")) closeCard(); }, true);
+  addEventListener("pointerdown", (e) => { if (picked && !e.target.closest("#ann-card, .pin")) closeCard(); }, true);
   // The bar's own button; the app is told, so it can pick it up again after a reload.
-  $("annotate-button").onclick = () => {
+  const toggleAnnotating = () => {
     const on = !annotating;
     annotate(on);
     try { window.ipc.postMessage(JSON.stringify({ kind: on ? "annotate_on" : "annotate_off" })); } catch (_) {}
   };
+  $("annotate-button").onclick = toggleAnnotating;
+  $("play-annotate").onclick = toggleAnnotating;
   const stopAnnotating = () => {
     annotate(false);
     try { window.ipc.postMessage(JSON.stringify({ kind: "annotate_off" })); } catch (_) {}
   };
-  // A screen's document, listened to while annotating: its own clicks stop here.
-  const probe = (id, iframe) => {
+  const arrows = (e) => {
+    if (picked || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return false;
+    e.preventDefault();
+    if (e.key === "ArrowUp") widen(); else narrow();
+    return true;
+  };
+  // Dragging over a screen marks an area: kept relative to the smallest
+  // element holding it, so it moves as that does.
+  const areaPick = (id, doc, a, b) => {
+    const left = Math.min(a.x, b.x), top = Math.min(a.y, b.y), width = Math.abs(a.x - b.x), height = Math.abs(a.y - b.y);
+    let el = doc.elementFromPoint(left + width / 2, top + height / 2) || doc.body;
+    for (; el && el !== doc.body; el = el.parentElement) {
+      const r = el.getBoundingClientRect();
+      if (r.left <= left && r.top <= top && r.right >= left + width && r.bottom >= top + height) break;
+    }
+    el = el || doc.body;
+    const r = el.getBoundingClientRect();
+    return { id, el, area: { dx: left - r.left, dy: top - r.top, width, height } };
+  };
+  // A screen's document, listened to while annotating: its own clicks stop
+  // here. `idOf` says which screen it is when asked (the played one changes).
+  const probe = (idOf, iframe) => {
     let doc, win;
     try { doc = iframe.contentDocument; win = iframe.contentWindow; } catch (_) { return; }
     if (!doc || probed.has(doc)) return;
     probed.add(doc);
     doc.documentElement.style.cursor = annotating ? "crosshair" : "";
+    const track = (e) => {
+      if (e.type === "pointerdown") {
+        if (picked || e.button !== 0) return;
+        marking = { doc, x: e.clientX, y: e.clientY };
+        marked = false;
+      } else if (marking && marking.doc === doc) {
+        const end = { x: e.clientX, y: e.clientY }, start = marking;
+        marking = null;
+        if (marked) openCard(areaPick(idOf(), doc, start, end));
+      }
+    };
     const swallow = (e) => {
       if (!annotating) return;
+      // Pointer events: with their default prevented, no mouse ones follow.
+      if (e.type === "pointerdown" || e.type === "pointerup") track(e);
       e.preventDefault();
       e.stopImmediatePropagation();
     };
@@ -519,19 +659,34 @@
     doc.addEventListener("click", (e) => {
       if (!annotating) return;
       swallow(e);
-      if (picked) closeCard();
-      else if (e.target instanceof win.Element) openCard(id, e.target);
+      if (marked) { marked = false; return; }
+      if (picked) return closeCard();
+      if (!(e.target instanceof win.Element)) return;
+      // Pointing at what ↑ widened to: that. ⌥-click: the element around it.
+      if (hover && climbed.length) return openCard(hover);
+      const parent = e.target.parentElement;
+      openCard({ id: idOf(), el: e.altKey && parent && parent !== doc.documentElement ? parent : e.target });
     }, true);
-    doc.addEventListener("mousemove", (e) => {
+    doc.addEventListener("pointermove", (e) => {
       if (!annotating || picked) return;
-      hover = e.target instanceof win.Element ? { id, el: e.target } : null;
+      if (marking && marking.doc === doc) {
+        if (!marked && Math.hypot(e.clientX - marking.x, e.clientY - marking.y) > 6) marked = true;
+        if (marked) { hover = areaPick(idOf(), doc, marking, { x: e.clientX, y: e.clientY }); highlight(); return; }
+      }
+      const el = e.target instanceof win.Element ? e.target : null;
+      // Still over what ↑ went up from: keep the wider pick.
+      if (climbed.length && el === climbed[0]) return;
+      climbed = [];
+      hover = el ? { id: idOf(), el } : null;
       highlight();
     }, true);
     doc.addEventListener("mouseout", (e) => {
-      if (annotating && !picked && !e.relatedTarget) { hover = null; highlight(); }
+      if (annotating && !picked && !e.relatedTarget && !marking) { hover = null; climbed = []; highlight(); }
     }, true);
     doc.addEventListener("keydown", (e) => {
-      if (!annotating || e.key !== "Escape") return;
+      if (!annotating) return;
+      if (arrows(e)) return;
+      if (e.key !== "Escape") return;
       e.preventDefault();
       if (picked) closeCard(); else stopAnnotating();
     }, true);
@@ -539,16 +694,23 @@
   };
   const annotate = (on) => {
     annotating = on;
-    $("annotate-button").classList.toggle("on", on);
+    for (const b of [$("annotate-button"), $("play-annotate")]) b.classList.toggle("on", on);
     if (on) { leave(); closeMenu(); }
     stage.classList.toggle("annotating", on);
-    for (const [id, { iframe }] of boards) {
-      probe(id, iframe);
+    const frames = [...boards].map(([id, { iframe }]) => [() => id, iframe]);
+    frames.push([() => playedId(), player]);
+    for (const [idOf, iframe] of frames) {
+      probe(idOf, iframe);
       try { iframe.contentDocument.documentElement.style.cursor = on ? "crosshair" : ""; } catch (_) {}
     }
     $("ann-banner").style.display = on && !picked ? "block" : "none";
-    if (!on) { hover = null; picked = null; annCard.style.display = "none"; }
+    if (!on) { hover = null; picked = null; climbed = []; marking = null; annCard.style.display = "none"; }
     highlight();
+  };
+  // A screen as a whole, from its name above it while annotating.
+  const commentOnScreen = (id) => {
+    const doc = boards.get(id)?.iframe.contentDocument;
+    if (doc?.body) openCard({ id, el: doc.body, whole: true });
   };
 
   // ── Playing the prototype: one screen at a time, following its links ────
@@ -559,6 +721,7 @@
   const fitPlay = (frame) => {
     const area = $("play-stage").getBoundingClientRect();
     const scale = Math.min(1, (area.width - 48) / frame.width, (area.height - 48) / frame.height);
+    playScale = scale;
     Object.assign($("play-box").style, { width: frame.width * scale + "px", height: frame.height * scale + "px" });
     Object.assign($("play-frame").style, { width: frame.width + "px", height: frame.height + "px", transform: `scale(${scale})` });
   };
@@ -585,7 +748,14 @@
     $("play").style.display = "flex";
     goTo(start);
   };
+  // The screen being played, by its address.
+  const playedId = () => {
+    try { return boardAt(player.contentWindow.location.href) || trail[trail.length - 1]; } catch (_) { return trail[trail.length - 1]; }
+  };
   const stop = () => {
+    if (picked && picked.el.ownerDocument === player.contentDocument) closeCard();
+    hover = null;
+    highlight();
     $("play").style.display = "none";
     player.src = "about:blank";
   };
@@ -612,6 +782,8 @@
       const doc = player.contentDocument;
       doc.addEventListener("click", (e) => { if (!e.target.closest("a[href], area[href], button, input, select, textarea, label")) hotspots(doc); });
     } catch (_) {}
+    // Annotating carries on in the next screen.
+    probe(playedId, player);
   });
   $("play-button").onclick = play;
   $("play-close").onclick = stop;
@@ -621,7 +793,7 @@
     trail.pop();
     goTo(trail[trail.length - 1]);
   };
-  addEventListener("resize", () => { if (playing()) show(trail[trail.length - 1]); });
+  addEventListener("resize", () => { if (playing()) { show(trail[trail.length - 1]); highlight(); placeCard(); } });
 
   // ── What the app tells the page ──────────────────────────────────────────
   const reloadFrame = (entry) => {

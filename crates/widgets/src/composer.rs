@@ -13,6 +13,7 @@ use crate::mention::FileMention;
 use crate::theme::{mono_size, palette};
 use doc::{Content, Doc, EditKind, OBJ};
 use gpui::*;
+use gpui::prelude::FluentBuilder as _;
 use gpui_base::actions::{SelectDown, SelectLeft, SelectRight, SelectUp};
 use gpui_component::{
     ActiveTheme as _,
@@ -227,6 +228,27 @@ impl Composer {
     /// Put `with` in place of `range` (bytes), the caret after it.
     pub fn replace(&mut self, range: Range<usize>, with: Draft, cx: &mut Context<Self>) {
         self.doc.replace(range, with, EditKind::Other);
+        self.changed(cx);
+    }
+
+    /// Chip `index` changed (`Some`) or taken out with the space after it
+    /// (`None`), leaving the caret where it was in the rest of the text.
+    pub fn replace_chip(&mut self, index: usize, with: Option<FileMention>, cx: &mut Context<Self>) {
+        let Some(at) = self.doc.text().match_indices(OBJ).nth(index).map(|(i, _)| i) else { return };
+        let mut end = at + OBJ.len_utf8();
+        let removed = if with.is_none() && self.doc.text()[end..].starts_with(' ') {
+            end += 1;
+            end - at
+        } else if with.is_none() {
+            end - at
+        } else {
+            0
+        };
+        let (anchor, head) = (self.doc.anchor(), self.doc.cursor());
+        let keep = |i: usize| if i >= end { i - removed } else if i > at { at } else { i };
+        let content = with.map(Draft::chip).unwrap_or_default();
+        self.doc.replace(at..end, content, EditKind::Other);
+        self.doc.select(keep(anchor), keep(head));
         self.changed(cx);
     }
 
@@ -677,7 +699,7 @@ impl Composer {
         // A comment's chip shows what was said.
         let card = match crate::mention::Comment::from_reference(&mention.reference) {
             Some(comment) => comment_card(&comment, palette(cx)),
-            None => image_card(mention.image.as_deref()?, window, cx)?,
+            None => image_card(mention.image.as_deref()?, crate::mention::annotation_note(&mention.reference), window, cx)?,
         };
         Some(chip_preview(chip, card))
     }
@@ -1191,10 +1213,11 @@ impl Element for ChipPreview {
     }
 }
 
-/// A picture as a hovered chip shows it, shrunk to fit and never grown.
+/// A picture as a hovered chip shows it, shrunk to fit and never grown, and
+/// under it what was said about it, if anything (a page annotation's comment).
 /// Decoded through the asset cache, which draws the view again once it's
 /// ready; until then, or if it's gone, there's nothing to show.
-pub fn image_card(path: &std::path::Path, window: &mut Window, cx: &mut App) -> Option<Div> {
+pub fn image_card(path: &std::path::Path, note: Option<&str>, window: &mut Window, cx: &mut App) -> Option<Div> {
     if !path.is_file() {
         return None;
     }
@@ -1212,7 +1235,26 @@ pub fn image_card(path: &std::path::Path, window: &mut Window, cx: &mut App) -> 
             .border_color(rgb(colors.popover_border))
             .rounded(px(8.))
             .shadow_lg()
-            .child(img(picture).w(px(w * scale)).h(px(h * scale)).rounded(px(5.))),
+            .flex()
+            .flex_col()
+            .items_center()
+            .child(img(picture).w(px(w * scale)).h(px(h * scale)).rounded(px(5.)))
+            .when_some(note, |card: Div, note| {
+                // As wide as the picture, but never a narrow column.
+                card.child(
+                    div()
+                        .w(px((w * scale).max(240.)))
+                        .px(px(8.))
+                        .pt(px(6.))
+                        .pb(px(4.))
+                        .font_family(crate::theme::ui_font())
+                        .text_color(rgb(colors.text))
+                        .text_size(px(crate::theme::scaled_ui(13.)))
+                        .line_height(rems(1.4))
+                        .line_clamp(6)
+                        .child(note.to_string()),
+                )
+            }),
     )
 }
 

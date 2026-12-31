@@ -1691,6 +1691,52 @@ fn composer_chips_edit_as_one_piece(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }
 
+/// A pin changed in a page swaps its chip in place; one taken out goes with
+/// the space after it; the caret stays where it was in the rest.
+#[gpui::test]
+fn annotation_chips_follow_their_pins(cx: &mut TestAppContext) {
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    let mut d = boot(cx, &config);
+    d.settle();
+    let composer = d.read(|s| s.composer.clone());
+    d.cx.update(|window, cx| composer.update(cx, |c, cx| c.focus(window, cx)));
+    let note = |id: u64, comment: &str, n: usize| super::browser::Note {
+        annotation: super::browser::Annotation { id, comment: comment.into(), selector: "main > h1".into(), text: "Title".into(), ..Default::default() },
+        image: None,
+        n,
+    };
+    for (id, comment, n) in [(1, "Bigger", 1), (2, "Bluer", 2)] {
+        let chip = super::browser::annotation_mention(&note(id, comment, n), Some(&project));
+        d.cx.update(|window, cx| d.ws.clone().update(cx, |s, cx| s.place_mention(chip, window, cx)));
+    }
+    d.keys("o k");
+    d.settle();
+    let state = |d: &mut Driver| d.cx.update(|_, cx| {
+        let c = composer.read(cx);
+        (c.value().replace(super::composer::doc::OBJ, "#"), c.chips().iter().map(|m| m.reference.clone()).collect::<Vec<_>>(), c.cursor())
+    });
+    let (text, _, caret) = state(&mut d);
+    assert_eq!((text.as_str(), caret), ("# # ok", "# # ok".replace('#', super::composer::doc::OBJ_STR).len()));
+
+    let root = Some(project.as_path());
+    let changed = super::browser::annotation_mention(&note(1, "Much bigger", 1), root);
+    let was = super::browser::annotation_mention(&note(1, "Bigger", 1), root);
+    d.cx.update(|_, cx| composer.update(cx, |c, cx| {
+        let at = c.chips().iter().position(|m| *m == was).unwrap();
+        c.replace_chip(at, Some(changed), cx);
+    }));
+    let (text, refs, _) = state(&mut d);
+    assert_eq!(text, "# # ok");
+    assert!(refs[0].ends_with("Much bigger") && refs[1].ends_with("Bluer"), "{refs:?}");
+
+    d.cx.update(|_, cx| composer.update(cx, |c, cx| c.replace_chip(1, None, cx)));
+    let (text, refs, caret) = state(&mut d);
+    assert_eq!((text.as_str(), refs.len()), ("# ok", 1));
+    assert_eq!(caret, "# ok".replace('#', super::composer::doc::OBJ_STR).len(), "the caret stays at the end");
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
 /// Hovering an image's chip shows the picture; text chips show nothing, and
 /// moving off the chip puts it away.
 #[gpui::test]

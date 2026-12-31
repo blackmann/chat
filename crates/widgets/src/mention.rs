@@ -86,6 +86,13 @@ pub fn chip_icon(icon: &str, image: Option<&std::path::Path>) -> String {
     out
 }
 
+/// What was said in a page annotation, from its chip's reference
+/// (`Annotation 2 on button.cta — Make this bigger`).
+pub fn annotation_note(reference: &str) -> Option<&str> {
+    let (_, note) = reference.strip_prefix("Annotation ")?.split_once(" — ")?;
+    Some(note.trim()).filter(|n| !n.is_empty())
+}
+
 /// A transcript chip's icon and picture, from what [`chip_icon`] wrote.
 pub fn read_chip_icon(segment: &str) -> (&str, Option<PathBuf>) {
     let Some((icon, image)) = segment.split_once('#') else { return (segment, None) };

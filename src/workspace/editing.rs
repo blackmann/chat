@@ -464,7 +464,7 @@ impl Workspace {
         let text = edit.input.read(cx).value().to_string();
         if let Err(e) = std::fs::write(path, &text) {
             let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
-            self.show_toast(format!("Couldn't save {name}"), Some(e.to_string().into()), None, cx);
+            self.show_toast(format!("Couldn't save {name}"), Some(e.to_string().into()), super::toast::ToastTone::Failed, None, cx);
             return;
         }
         edit.saved = text.clone();

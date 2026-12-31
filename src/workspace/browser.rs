@@ -27,6 +27,10 @@ const BRIDGE: &str = include_str!("browser.js");
 pub(super) enum PageMessage {
     Console { level: String, text: String },
     Annotation(Annotation),
+    /// A pin's comment was changed in the page.
+    AnnotationEdit { id: u64, comment: String },
+    /// A pin was taken out in the page.
+    AnnotationRemove { id: u64 },
     /// Escape in the page ended annotating.
     AnnotateOff,
     /// A canvas's own annotate button started it.
@@ -82,6 +86,14 @@ pub(super) struct Annotation {
     /// On a canvas: the screen the element is in.
     #[serde(default)]
     pub screen: Option<Screen>,
+    /// Send the message as soon as this is in it.
+    #[serde(default)]
+    pub send: bool,
+    /// What was marked, when it isn't one element: `area`, dragged out over
+    /// the page (`rect` is the area, the element the smallest holding it),
+    /// or `screen`, a canvas screen as a whole.
+    #[serde(default)]
+    pub scope: Option<String>,
 }
 
 /// A canvas screen an annotation is in.
@@ -106,6 +118,8 @@ pub(super) struct Note {
 /// What a page asks of the workspace.
 pub(super) enum BrowserEvent {
     Annotated(Note),
+    /// A pin's comment changed (`new`), or it was taken out (`None`): its chip follows.
+    Reannotated { old: Note, new: Option<Note> },
     OpenChat,
     /// Open the screen-size menu, its top-right corner here.
     Viewports(Point<Pixels>),
@@ -161,6 +175,8 @@ pub(super) struct BrowserView {
     pub annotating: bool,
     /// Annotations added to the message being written.
     pub notes: usize,
+    /// Those annotations, so a pin changed in the page can find its chip.
+    kept: Vec<Note>,
     /// Calls waiting for the page to finish loading.
     waiting: Vec<futures::channel::oneshot::Sender<()>>,
     /// Agents' scripts running in the page, by their number.
@@ -466,6 +482,7 @@ impl BrowserView {
             allowed,
             annotating: false,
             notes: 0,
+            kept: Vec::new(),
             waiting: Vec::new(),
             parked: None,
             results: HashMap::new(),
@@ -502,6 +519,19 @@ impl BrowserView {
                 }
             }
             Event::Page(PageMessage::Annotation(annotation)) => self.take_annotation(annotation, cx),
+            Event::Page(PageMessage::AnnotationEdit { id, comment }) => {
+                if let Some(note) = self.kept.iter_mut().find(|n| n.annotation.id == id) {
+                    let old = note.clone();
+                    note.annotation.comment = comment;
+                    cx.emit(BrowserEvent::Reannotated { old, new: Some(note.clone()) });
+                }
+            }
+            Event::Page(PageMessage::AnnotationRemove { id }) => {
+                if let Some(at) = self.kept.iter().position(|n| n.annotation.id == id) {
+                    let old = self.kept.remove(at);
+                    cx.emit(BrowserEvent::Reannotated { old, new: None });
+                }
+            }
             Event::Page(PageMessage::AnnotateOff) => self.annotating = false,
             Event::Page(PageMessage::AnnotateOn) => self.annotating = true,
             // The view is asked where it is: a page's word for it isn't taken.
@@ -801,6 +831,7 @@ impl BrowserView {
 
     /// The message was sent or cleared: its annotations went with it.
     pub(super) fn clear_notes(&mut self, cx: &mut Context<Self>) {
+        self.kept.clear();
         if self.notes > 0 {
             self.notes = 0;
             self.eval("window.__chat && __chat.clearPins()", cx);
@@ -827,7 +858,12 @@ impl BrowserView {
                 s.notes += 1;
                 let n = s.notes;
                 s.eval(&format!("window.__chat && __chat.pinned({}, {n})", annotation.id), cx);
-                cx.emit(BrowserEvent::Annotated(Note { annotation, image, n }));
+                let note = Note { annotation, image, n };
+                // Sent at once, it's gone from the message before it could change.
+                if !note.annotation.send {
+                    s.kept.push(note.clone());
+                }
+                cx.emit(BrowserEvent::Annotated(note));
                 cx.notify();
             });
         })
@@ -1225,6 +1261,62 @@ fn short_selector(selector: &str) -> String {
     short
 }
 
+/// What a person would call the element, for its chip: the words on it,
+/// else what it's labelled as (a field's placeholder, an image's alt text),
+/// else what kind of thing it is; the selector only when nothing says more.
+fn element_name(a: &Annotation) -> String {
+    const MAX: usize = 24;
+    match a.scope.as_deref() {
+        Some("area") => return "Area".to_string(),
+        Some("screen") => return a.screen.as_ref().map_or_else(|| "Whole screen".to_string(), |s| format!("{} screen", s.name)),
+        _ => {}
+    }
+    let clip = |words: &str| -> Option<String> {
+        let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+        if words.is_empty() {
+            return None;
+        }
+        let mut short: String = words.chars().take(MAX).collect();
+        if words.chars().count() > MAX {
+            short = short.trim_end().to_string();
+            short.push('…');
+        }
+        Some(short)
+    };
+    let open = a.html.split('>').next().unwrap_or_default();
+    let attribute = |name: &str| -> Option<String> {
+        let at = open.find(&format!(" {name}=\""))? + name.len() + 3;
+        let value = &open[at..][..open[at..].find('"')?];
+        clip(&value.replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&"))
+    };
+    if let Some(words) = clip(&a.text) {
+        return words;
+    }
+    if let Some(named) = ["aria-label", "placeholder", "alt", "title", "value"].into_iter().find_map(attribute) {
+        return named;
+    }
+    let last = a.selector.rsplit(" > ").next().unwrap_or(&a.selector);
+    let tag = last.split(['.', '#', ':', '[']).next().unwrap_or_default().to_ascii_lowercase();
+    let kind = match tag.as_str() {
+        "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => "heading",
+        "button" => "button",
+        "a" => "link",
+        "img" | "picture" => "image",
+        "svg" => "icon",
+        "input" | "textarea" | "select" => "field",
+        "ul" | "ol" => "list",
+        "li" => "list item",
+        "nav" => "navigation",
+        "header" => "header",
+        "footer" => "footer",
+        "form" => "form",
+        "video" => "video",
+        "table" => "table",
+        _ => return short_selector(&a.selector),
+    };
+    kind.to_string()
+}
+
 /// How an annotation goes into the message: a chip labelled with its number
 /// and element, sending what the agent needs to find and change it.
 /// On a canvas, the screen is named and its file sent as a path in the
@@ -1232,10 +1324,12 @@ fn short_selector(selector: &str) -> String {
 pub(super) fn annotation_mention(note: &Note, root: Option<&Path>) -> FileMention {
     let a = &note.annotation;
     let element = short_selector(&a.selector);
-    let label = format!("{} {element}", note.n);
-    let comment_line = a.comment.lines().next().unwrap_or_default();
-    let mut said: String = comment_line.chars().take(60).collect();
-    if comment_line.chars().count() > 60 || a.comment.lines().count() > 1 {
+    let label = format!("{} {}", note.n, element_name(a));
+    // All of it, on one line: the chip shows it on hover, in the composer
+    // and once sent.
+    let flat = a.comment.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut said: String = flat.chars().take(500).collect();
+    if flat.chars().count() > 500 {
         said.push('…');
     }
     let reference = match &a.screen {
@@ -1256,7 +1350,13 @@ pub(super) fn annotation_mention(note: &Note, root: Option<&Path>) -> FileMentio
         }
     };
     let quoted = a.comment.trim().lines().map(|l| format!("> {l}")).collect::<Vec<_>>().join("\n");
-    body.push_str(&format!("\n{quoted}\n\nElement: `{}`", a.selector));
+    body.push_str(&format!("\n{quoted}\n"));
+    match a.scope.as_deref() {
+        Some("area") => body.push_str("\nAbout an area dragged out over the page, not one element: the box below is the area, and the element is the smallest one holding it."),
+        Some("screen") => body.push_str("\nAbout the screen as a whole, not one element in it."),
+        _ => {}
+    }
+    body.push_str(&format!("\nElement: `{}`", a.selector));
     if let Some(source) = a.source.as_deref().filter(|s| !s.is_empty()) {
         body.push_str(&format!("\nSource: {source}"));
     }
@@ -1400,7 +1500,20 @@ impl Workspace {
         cx.subscribe_in(view, window, |s, browser, event: &BrowserEvent, window, cx| match event {
             BrowserEvent::Annotated(note) => {
                 let root = s.current_project().path.clone();
-                s.place_mention(annotation_mention(note, root.as_deref()), window, cx)
+                s.place_mention(annotation_mention(note, root.as_deref()), window, cx);
+                if note.annotation.send {
+                    s.submit(&crate::workspace::Submit, window, cx);
+                }
+            }
+            BrowserEvent::Reannotated { old, new } => {
+                let root = s.current_project().path.clone();
+                let was = annotation_mention(old, root.as_deref());
+                let now = new.as_ref().map(|n| annotation_mention(n, root.as_deref()));
+                s.composer.update(cx, |c, cx| {
+                    if let Some(index) = c.chips().iter().position(|m| *m == was) {
+                        c.replace_chip(index, now, cx);
+                    }
+                });
             }
             BrowserEvent::OpenChat => {
                 s.active = 0;
@@ -1553,7 +1666,7 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{Annotation, Note, PRESETS, Rect, Size, Viewport, annotation_mention, crop, normalize, short_selector};
+    use super::{Annotation, Note, PRESETS, Rect, Size, Viewport, annotation_mention, crop, element_name, normalize, short_selector};
 
     /// A view 200×100 points at 2 pixels each: red on the left, blue on the right.
     fn two_halves() -> Vec<u8> {
@@ -1627,6 +1740,8 @@ mod tests {
             crop: None,
             zoom: None,
             screen: None,
+            send: false,
+            scope: None,
         }
     }
 
@@ -1652,12 +1767,29 @@ mod tests {
     }
 
     #[test]
+    fn chips_name_elements_as_people_would() {
+        let with = |selector: &str, html: &str, text: &str| element_name(&Annotation { selector: selector.into(), html: html.into(), text: text.into(), ..annotation() });
+        assert_eq!(with("main > h1.title", "<h1 class=\"title\">Verify</h1>", "  Verify\n your   account "), "Verify your account");
+        assert_eq!(with("p", "<p>x</p>", "A sentence much longer than any chip should be"), "A sentence much longer t…");
+        assert_eq!(with("form > input.email", "<input class=\"email\" placeholder=\"you@work.com\">", ""), "you@work.com");
+        assert_eq!(with("div > img", "<img alt=\"Tom &amp; Jerry\" src=\"a.png\">", ""), "Tom & Jerry");
+        assert_eq!(with("header > svg.logo", "<svg class=\"logo\"></svg>", ""), "icon");
+        assert_eq!(with("main > div.card:nth-of-type(2)", "<div class=\"card\"></div>", ""), "div.card");
+        let area = Annotation { scope: Some("area".into()), ..annotation() };
+        assert_eq!(element_name(&area), "Area");
+        assert!(annotation_mention(&Note { annotation: area, image: None, n: 1 }, None).sent.contains("dragged out"));
+        let screen = Annotation { scope: Some("screen".into()), screen: Some(super::Screen { canvas: "C".into(), artboard: "a".into(), name: "Login".into(), file: "login.html".into() }), ..annotation() };
+        assert_eq!(element_name(&screen), "Login screen");
+    }
+
+    #[test]
     fn annotations_send_what_the_agent_needs() {
         assert_eq!(short_selector("main > section.hero > button.cta:nth-of-type(2)"), "button.cta");
         let image = std::path::PathBuf::from("/Users/a/Library/Application Support/Chat/images/ab.png");
         let m = annotation_mention(&Note { annotation: annotation(), image: Some(image), n: 2 }, None);
-        assert_eq!(m.label, "2 button.cta");
-        assert_eq!(m.reference, "Annotation 2 on button.cta — Make this bigger…");
+        assert_eq!(m.label, "2 Sign up");
+        assert_eq!(m.reference, "Annotation 2 on button.cta — Make this bigger and bluer");
+        assert_eq!(chat_widgets::mention::annotation_note(&m.reference), Some("Make this bigger and bluer"));
         for part in [
             "Annotation 2 on http://localhost:3000/ (“Home”)",
             "> Make this bigger\n> and bluer",
@@ -1687,7 +1819,7 @@ mod tests {
             ..annotation()
         };
         let m = annotation_mention(&Note { annotation: a, image: None, n: 1 }, Some(root));
-        assert_eq!(m.reference, "Annotation 1 on Recipe › button.cta — Make this bigger…");
+        assert_eq!(m.reference, "Annotation 1 on Recipe › button.cta — Make this bigger and bluer");
         for part in [
             format!("Annotation 1 on the “Recipe” screen (@{file}) of the canvas “Recipe app”"),
             "Box: 120×48 at (40, 300) in a 393×852 screen".to_string(),

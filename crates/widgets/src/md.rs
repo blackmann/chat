@@ -103,7 +103,7 @@ struct Inline {
     /// Chips standing for comments, which show what was said when hovered.
     comments: Vec<(Range<usize>, crate::mention::Comment)>,
     /// Chips standing for pictures, which show them when hovered.
-    chip_images: Vec<(Range<usize>, std::path::PathBuf)>,
+    chip_images: Vec<(Range<usize>, (std::path::PathBuf, Option<String>))>,
     /// Images drawn below the text: as written, and where they are.
     images: Vec<(String, Picture, Sizing)>,
     /// How an HTML block asked its contents to line up, as `<p align="center">`.
@@ -200,7 +200,8 @@ impl Inline {
                     if let Some(comment) = l.url.split_once('|').and_then(|(_, r)| crate::mention::Comment::from_reference(r)) {
                         self.comments.push((start..self.text.len(), comment));
                     } else if let Some(image) = image {
-                        self.chip_images.push((start..self.text.len(), image));
+                        let note = l.url.split_once('|').and_then(|(_, r)| crate::mention::annotation_note(r)).map(str::to_string);
+                        self.chip_images.push((start..self.text.len(), (image, note)));
                     }
                 }
                 // Another thread, by its name now; struck through once it's gone.
@@ -343,7 +344,7 @@ impl Inline {
         // Chips that wouldn't fit at the end of their line last time start the next.
         let key = chip_key(&cx.id.to_string(), &self.text);
         if !self.chips.is_empty() {
-            let breaks = CHIP_BREAKS.with_borrow(|b| b.get(&key).map(|(_, chips)| chips.clone()).unwrap_or_default());
+            let breaks = CHIP_BREAKS.with_borrow(|b| b.get(&key).map(|w| w.breaks.clone()).unwrap_or_default());
             for &chip in breaks.iter().rev() {
                 self.break_before_chip(chip);
             }
@@ -394,7 +395,7 @@ impl Inline {
             .iter()
             .map(|(r, _)| {
                 let comment = self.comments.iter().find(|(c, _)| c == r).map(|(_, c)| Peek::Comment(c.clone()));
-                comment.or_else(|| self.chip_images.iter().find(|(c, _)| c == r).map(|(_, p)| Peek::Image(p.clone())))
+                comment.or_else(|| self.chip_images.iter().find(|(c, _)| c == r).map(|(_, (p, note))| Peek::Image(p.clone(), note.clone())))
             })
             .collect();
         let wrap = |child: AnyElement| -> AnyElement {
@@ -436,7 +437,8 @@ impl Inline {
 #[derive(Clone)]
 enum Peek {
     Comment(crate::mention::Comment),
-    Image(std::path::PathBuf),
+    /// A picture, and what was said about it.
+    Image(std::path::PathBuf, Option<String>),
 }
 
 thread_local! {
@@ -501,7 +503,7 @@ impl Element for Chips {
         let Some(chip) = self.pills(window).into_iter().find(|p| p.3 == index).map(|p| p.0) else { return };
         let card = match self.peeks.get(index).cloned().flatten() {
             Some(Peek::Comment(comment)) => Some(super::composer::comment_card(&comment, crate::theme::palette(cx))),
-            Some(Peek::Image(path)) => super::composer::image_card(&path, window, cx),
+            Some(Peek::Image(path, note)) => super::composer::image_card(&path, note.as_deref(), window, cx),
             None => None,
         };
         if let Some(card) = card {
@@ -587,7 +589,10 @@ impl Chips {
     /// GPUI may break a line at any space or mark, a chip's no-break spaces
     /// included, and a chip split across lines can't be a pill. So one that
     /// splits starts the next line instead: noted here, it's broken before on
-    /// the next frame. At a new wrap width the notes go, and are found again.
+    /// the next frame. At a new wrap width the notes go, and are found again,
+    /// except the width a break brings itself: a bubble that fits its text
+    /// narrows to the longest line once a chip moves down, and taking that for
+    /// a resize would drop the break, widen the bubble and split the chip again.
     fn keep_chips_whole(&self, width: Pixels, window: &mut Window) {
         let split: Vec<usize> = (0..self.chips.len())
             .filter(|&i| {
@@ -596,16 +601,23 @@ impl Chips {
             })
             .collect();
         let again = CHIP_BREAKS.with_borrow_mut(|all| {
-            let (seen, breaks) = all.entry(self.key).or_insert((width, Vec::new()));
-            if *seen != width {
-                *seen = width;
-                // Laid out with the old width's breaks: start over without them.
-                return !std::mem::take(breaks).is_empty();
+            let wrap = all.entry(self.key).or_insert_with(|| ChipWrap { widths: vec![width], ..ChipWrap::default() });
+            if !wrap.widths.contains(&width) {
+                if wrap.settling {
+                    // The breaks added last frame narrowed the text.
+                    wrap.widths.push(width);
+                } else {
+                    // Laid out with the old width's breaks: start over without them.
+                    let had = !wrap.breaks.is_empty();
+                    *wrap = ChipWrap { widths: vec![width], ..ChipWrap::default() };
+                    return had;
+                }
             }
-            let new: Vec<usize> = split.into_iter().filter(|i| !breaks.contains(i)).collect();
-            breaks.extend(&new);
-            breaks.sort();
-            !new.is_empty()
+            let new: Vec<usize> = split.into_iter().filter(|i| !wrap.breaks.contains(i)).collect();
+            wrap.breaks.extend(&new);
+            wrap.breaks.sort();
+            wrap.settling = !new.is_empty();
+            wrap.settling
         });
         if again {
             window.on_next_frame(|window, _| window.refresh());
@@ -613,10 +625,20 @@ impl Chips {
     }
 }
 
+/// Which chips start a line in one chip-bearing text, and the wrap widths
+/// those breaks hold at.
+#[derive(Default)]
+struct ChipWrap {
+    /// The width they were found at first, then any it narrowed to with them.
+    widths: Vec<Pixels>,
+    breaks: Vec<usize>,
+    /// Breaks were added last frame, so a new width is their doing.
+    settling: bool,
+}
+
 thread_local! {
-    /// Per chip-bearing text: the width it was last laid out at, and which
-    /// chips start a line there.
-    static CHIP_BREAKS: std::cell::RefCell<std::collections::HashMap<u64, (Pixels, Vec<usize>)>> = Default::default();
+    /// Per chip-bearing text, by `chip_key`.
+    static CHIP_BREAKS: std::cell::RefCell<std::collections::HashMap<u64, ChipWrap>> = Default::default();
 }
 
 /// The block's text, and where it is, so the same words elsewhere at another

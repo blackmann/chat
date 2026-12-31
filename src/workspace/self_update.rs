@@ -157,13 +157,13 @@ impl Workspace {
                 s.installing = false;
                 cx.notify();
                 if let Err(e) = built {
-                    s.show_toast("Couldn't install Chat", Some(e.into()), None, cx);
+                    s.show_toast("Couldn't install Chat", Some(e.into()), super::toast::ToastTone::Failed, None, cx);
                     return;
                 }
                 // Restarting would cut short the turns still running: wait for the last one.
                 if s.any_thread_busy() {
                     s.restart_pending = true;
-                    s.show_toast("Installed the new build", Some("Chat restarts once the last turn ends.".into()), None, cx);
+                    s.show_toast("Installed the new build", Some("Chat restarts once the last turn ends.".into()), super::toast::ToastTone::Done, None, cx);
                     return;
                 }
                 s.restart(cx);
@@ -192,6 +192,7 @@ impl Workspace {
             self.show_toast(
                 "Installed the new build",
                 Some("Save or close your unsaved files, then quit and reopen Chat to use it.".into()),
+                super::toast::ToastTone::Done,
                 None,
                 cx,
             );
@@ -213,7 +214,7 @@ impl Workspace {
                 crate::reap::spare(waiting.id());
                 cx.quit()
             }
-            Err(e) => self.show_toast("Installed, but couldn't restart", Some(e.to_string().into()), None, cx),
+            Err(e) => self.show_toast("Installed, but couldn't restart", Some(e.to_string().into()), super::toast::ToastTone::Failed, None, cx),
         }
     }
 

@@ -305,7 +305,7 @@ impl Workspace {
         let failure = super::toast::GitFailure::new(what, output);
         let detail = failure.summary();
         self.git_errors.insert(folder.clone(), failure);
-        self.show_toast(format!("{what} failed"), detail, Some(super::toast::ToastAction::GitOutput(folder)), cx);
+        self.show_toast(format!("{what} failed"), detail, super::toast::ToastTone::Failed, Some(super::toast::ToastAction::GitOutput(folder)), cx);
     }
 
     /// A Git command stopped on conflicts: keep what it printed, say so, and
@@ -313,7 +313,7 @@ impl Workspace {
     fn git_stopped(&mut self, folder: PathBuf, what: &'static str, conflicts: usize, output: String, cx: &mut Context<Self>) {
         self.git_errors.insert(folder.clone(), super::toast::GitFailure::new(what, output));
         let detail = format!("{conflicts} file{} to settle, listed under Changes", if conflicts == 1 { "" } else { "s" });
-        self.show_toast(format!("{what} stopped on conflicts"), Some(detail.into()), Some(super::toast::ToastAction::GitOutput(folder)), cx);
+        self.show_toast(format!("{what} stopped on conflicts"), Some(detail.into()), super::toast::ToastTone::Failed, Some(super::toast::ToastAction::GitOutput(folder)), cx);
         self.side_open = true;
         self.side = Side::Changes;
         self.git_changes_scroll.set_offset(point(px(0.), px(0.)));
@@ -695,7 +695,7 @@ impl Workspace {
                             s.throw_confetti(cx);
                         }
                         if let Some(offer) = offer {
-                            s.show_toast(format!("Pushed {}", offer.branch), None, Some(super::toast::ToastAction::PullRequest(offer)), cx);
+                            s.show_toast(format!("Pushed {}", offer.branch), None, super::toast::ToastTone::Done, Some(super::toast::ToastAction::PullRequest(offer)), cx);
                         }
                     }
                 }

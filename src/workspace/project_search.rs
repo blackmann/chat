@@ -488,12 +488,13 @@ impl Workspace {
         }
         let plural = |n: usize, word: &str| format!("{n} {word}{}", if n == 1 { "" } else { "s" });
         let title = format!("Replaced {} in {}", plural(replaced, "match"), plural(files, "file")).replace("matchs", "matches");
+        let tone = if failed.is_some() { super::toast::ToastTone::Failed } else { super::toast::ToastTone::Done };
         let detail = match (skipped, failed) {
             (0, None) => None,
             (n, None) => Some(format!("{} with unsaved edits left as they were.", plural(n, "file"))),
             (_, Some(e)) => Some(format!("Couldn't write {e}")),
         };
-        self.show_toast(title, detail.map(Into::into), None, cx);
+        self.show_toast(title, detail.map(Into::into), tone, None, cx);
         self.refresh_git(cx);
         self.run_search(project, true, cx);
     }

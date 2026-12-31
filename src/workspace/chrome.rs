@@ -17,9 +17,6 @@ use gpui_component::{
 
 /// How wide the tabs' fade is where they scroll out of the title.
 const TABS_FADE: f32 = 28.;
-/// The project's mark before the tabs: a square, a little shorter than a tab
-/// so it doesn't read as one.
-const TITLE_MARK: f32 = 22.;
 
 /// One end of the pill at the foot of the rail (`top` or bottom), lit in blue
 /// when `lit`, with a count in the corner when `count` isn't zero.
@@ -684,7 +681,6 @@ impl Workspace {
         let colors = palette(cx);
         let project = self.current_project();
         let dashboard = self.dashboard_open();
-        let hue = project.path.as_deref().map_or(colors.muted, |p| project_hue(colors, p));
         // The dashboard is one sheet from the rail to the rim, whichever panels are open.
         let [left, right] = if dashboard { [dashboard::TITLE_CONTROLS, 0.] } else { layout.controls() };
         // Where the title stands taller than the workspace beside it, an
@@ -749,12 +745,9 @@ impl Workspace {
             // The sheet stops at the rim, short of the window's edge.
             .when(dashboard, |s| s.mr(px(WINDOW_BUTTONS.max(RIM) - WINDOW_BUTTONS)).child(div().font_weight(FontWeight::MEDIUM).child("Overview")))
             .when(!dashboard, |s| {
-                // The project as the rail shows it, kept square.
-                s.child(row().id("title-project").mr_1().tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx)).size(px(TITLE_MARK)).min_w(px(TITLE_MARK)).flex_none().justify_center().map(|s| match (&project.path, &project.icon_drawn) {
-                    (Some(_), Some(drawn)) => s.rounded(px(6.)).bg(Hsla::from(rgb(hue)).opacity(0.24)).child(img(drawn.clone()).size(px(TITLE_MARK)).rounded(px(6.)).object_fit(ObjectFit::Cover)),
-                    (Some(_), None) => s.child(face(&project.name, hue, TITLE_MARK, 0.24, None)),
-                    (None, _) => s.rounded_full().bg(Hsla::from(rgb(hue)).opacity(0.24)).text_color(rgb(hue)).child(icon(Glyph::Message).size(px(12.))),
-                }))
+                // The project by name, so it's known with the rail out of sight.
+                s.child(div().id("title-project").mr_1().flex_none().max_w(px(180.)).truncate().font_weight(FontWeight::MEDIUM).text_color(rgb(colors.muted))
+                    .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx)).child(project.name.clone()))
                     .child(self.tabs_view(cx))
             });
         TitleBar::new()

@@ -16,11 +16,19 @@ pub(super) struct Toast {
     id: usize,
     title: SharedString,
     detail: Option<SharedString>,
+    tone: ToastTone,
     action: Option<ToastAction>,
     hovered: bool,
     /// Its time ran out while the pointer was on it: it goes when the pointer leaves.
     expired: bool,
     _dismiss: Task<()>,
+}
+
+/// Whether a toast reports something that went well or something that didn't.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum ToastTone {
+    Done,
+    Failed,
 }
 
 #[derive(Clone)]
@@ -70,6 +78,7 @@ impl Workspace {
         &mut self,
         title: impl Into<SharedString>,
         detail: Option<SharedString>,
+        tone: ToastTone,
         action: Option<ToastAction>,
         cx: &mut Context<Self>,
     ) {
@@ -79,7 +88,7 @@ impl Workspace {
             cx.background_executor().timer(SHOW_FOR).await;
             let _ = this.update(cx, |s, cx| s.expire_toast(id, cx));
         });
-        self.toast = Some(Toast { id, title: title.into(), detail, action, hovered: false, expired: false, _dismiss: dismiss });
+        self.toast = Some(Toast { id, title: title.into(), detail, tone, action, hovered: false, expired: false, _dismiss: dismiss });
         cx.notify();
     }
 
@@ -123,15 +132,15 @@ impl Workspace {
         let toast = self.toast.as_ref()?;
         let colors = palette(cx);
         let action = toast.action.clone();
-        // An offer after something went well, not a failure to look into.
-        let (mark, tint) = match action {
-            Some(ToastAction::PullRequest(_)) => (IconName::CircleCheck, colors.green),
-            _ => (IconName::CircleX, colors.red),
+        let (mark, tint) = match toast.tone {
+            ToastTone::Done => (IconName::CircleCheck, colors.green),
+            ToastTone::Failed => (IconName::CircleX, colors.red),
         };
         let body = card(colors)
             .id("toast")
             .debug_selector(|| "toast".into())
             .w(px(340.))
+            .rounded(px(14.))
             .shadow_lg()
             .occlude()
             .on_hover(cx.listener(|s, hovered: &bool, _, cx| {
@@ -145,9 +154,9 @@ impl Workspace {
                 row()
                     .items_start()
                     .gap_2()
-                    .pl_3()
-                    .pr_1()
-                    .py_2()
+                    .pl(px(14.))
+                    .pr(px(6.))
+                    .py(px(10.))
                     .child(icon(mark).size(px(14.)).mt(px(2.)).flex_shrink_0().text_color(rgb(tint)))
                     .child(
                         col()
