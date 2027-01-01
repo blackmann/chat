@@ -61,6 +61,13 @@ pub fn paths_are_files(paths: Vec<PathBuf>) -> Vec<bool> {
     paths.iter().map(|p| p.is_file()).collect()
 }
 
+/// What a diff row's menu asks of `path`: whether it's a file, and whether a
+/// Git repository holds it (chrome.rs's diff_menu and link_entries).
+#[tauri::command]
+pub fn diff_target(path: PathBuf) -> (bool, bool) {
+    (path.is_file(), path.ancestors().skip(1).any(|dir| dir.join(".git").exists()))
+}
+
 /// The file a link points at, and the lines it names: `file://` URLs and
 /// paths, absolute or relative, ending in `:12`, `:12:3`, `:12-20`, `#L12` or
 /// `#L12-L20`. A relative path is looked for under each of `roots`, then

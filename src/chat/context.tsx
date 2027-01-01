@@ -12,8 +12,8 @@ export interface ChatActions {
   openFile?(path: Path, lines?: [number, number] | null): void;
   /** What the thread changed in `path`, in a diff tab. */
   openDiff?(thread: ThreadId, path: Path): void;
-  /** The diff row's right-click menu; a plain one when not given. */
-  diffMenu?(thread: ThreadId, path: Path): MenuEntries;
+  /** The diff row's right-click menu; a plain one when not given. `about`: whether the path is a file, and in a Git repository. */
+  diffMenu?(thread: ThreadId, path: Path, about: { file: boolean; repo: boolean }): MenuEntries;
   /** A subagent's transcript in a tab of its own. */
   openSubagent?(thread: ThreadId, tool: string): void;
   /** Show a thread (by its saved id) in the chat. */

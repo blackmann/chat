@@ -240,6 +240,7 @@ pub fn run() {
             git::git_watch,
             git::git_unwatch,
             git::git_refresh,
+            chat_extra::diff_target,
             git::git_operate,
             git::git_init,
             git::git_fetch_quietly,

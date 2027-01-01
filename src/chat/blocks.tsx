@@ -5,10 +5,10 @@ import { Delete as DeleteGlyph } from "lucide-react";
 import { memo, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import { fileSrc, Markdown } from "../markdown";
 import { ipc, useSettings, type Block, type Message, type Permission, type Sender, type ThreadId, type ToolCall, type ToolKind } from "../ipc";
-import { Icon, keys, Line, Spinner, Stat, Tooltip, useContextMenu, splitPath, type IconName, type MenuEntries } from "../ui";
+import { Icon, isMac, keys, Line, Spinner, Stat, Tooltip, useContextMenu, splitPath, type IconName, type MenuEntries } from "../ui";
 import { AskCard } from "./ask";
 import { relativePath, tilde, useChat } from "./context";
-import { pathsAreFiles } from "./links";
+import { diffTarget, pathsAreFiles } from "./links";
 import {
   activitySummary,
   clock,
@@ -376,15 +376,23 @@ function PathLabel({ path, max }: { path: string; max: number }) {
   return <Line text={name} detail={dir || undefined} detailColor="var(--quiet)" className="chat-path mono chat-mono" style={{ maxWidth: max }} />;
 }
 
+/** What's known of the paths diff rows name (a file? in a repository?), asked again as the pointer comes to a row. */
+const targets = new Map<string, { file: boolean; repo: boolean }>();
+const askTarget = (path: string) =>
+  void diffTarget(path)
+    .then(([file, repo]) => targets.set(path, { file, repo }))
+    .catch(() => {});
+
 function DiffRows({ tool, thread }: { tool: ToolCall; thread: ThreadId | null }) {
   const chat = useChat();
   const menu = useContextMenu((event: MouseEvent) => {
     const path = (event.currentTarget as HTMLElement).dataset.path!;
-    const fromApp = thread !== null && chat.actions.diffMenu?.(thread, path);
+    const about = targets.get(path) ?? { file: true, repo: false };
+    const fromApp = thread !== null && chat.actions.diffMenu?.(thread, path, about);
     if (fromApp) return fromApp;
     const entries: MenuEntries = [
-      { label: "View file", icon: "file-code", onSelect: () => chat.actions.openFile?.(path) },
-      { label: "Reveal in Finder", icon: "folder-open", onSelect: () => void ipc.revealPath(path).catch(() => {}) },
+      { label: "View file", icon: "file-code", disabled: !about.file, onSelect: () => chat.actions.openFile?.(path) },
+      { label: isMac ? "Reveal in Finder" : "Show in file manager", icon: "folder-open", onSelect: () => void ipc.revealPath(path).catch(() => {}) },
     ];
     return entries;
   });
@@ -398,6 +406,7 @@ function DiffRows({ tool, thread }: { tool: ToolCall; thread: ThreadId | null })
             key={i}
             className="chat-edit"
             data-path={diff.path}
+            onPointerEnter={() => askTarget(diff.path)}
             onContextMenu={menu.onContextMenu}
             onClick={() => thread !== null && chat.actions.openDiff?.(thread, diff.path)}
           >

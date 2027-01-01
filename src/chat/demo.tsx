@@ -156,6 +156,8 @@ if (mocked) {
           return { path: `${ROOT}/${a.url}`, lines: null, exists: true, file: true };
         case "paths_are_files":
           return (a.paths as string[]).map(() => false);
+        case "diff_target":
+          return [true, true];
         case "ask_pick": {
           const t = threads.get(a.thread as number)!;
           t.blocks = t.blocks.map((b) => {

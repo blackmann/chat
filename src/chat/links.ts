@@ -18,6 +18,8 @@ export interface LinkFile {
 export const resolveLink = (thread: ThreadId | null, project: ProjectId | null, url: string) =>
   invoke<LinkFile | null>("resolve_link", { thread, project, url });
 export const pathsAreFiles = (paths: Path[]) => invoke<boolean[]>("paths_are_files", { paths });
+/** Whether `path` is a file, and whether a Git repository holds it. */
+export const diffTarget = (path: Path) => invoke<[boolean, boolean]>("diff_target", { path });
 
 export type LinkAction =
   | { kind: "external"; url: string }
