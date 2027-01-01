@@ -254,9 +254,24 @@ export function annotationNote(reference: string): string | null {
 
 /** An icon as written in a chip (`app-icons/file-code.svg`) by its glyph name (`file-code`). */
 export function glyphName(icon: string): string {
-  const base = icon.slice(icon.lastIndexOf("/") + 1);
-  return base.replace(/\.svg$/i, "");
+  const base = icon.slice(icon.lastIndexOf("/") + 1).replace(/\.svg$/i, "");
+  return ICON_FILES[base] ?? base;
 }
+
+// Icons whose file, as the GPUI app's chips name it, isn't the glyph's name (composer/doc.ts's FILES, turned round).
+const ICON_FILES: Record<string, string> = {
+  "square-pen": "compose",
+  "git-branch": "branch",
+  "git-fork": "worktree",
+  "git-commit": "commit",
+  "folder-git": "submodule",
+  "columns-2": "columns",
+  "rows-2": "rows",
+  openai: "open-ai",
+  "git-graph": "graph",
+  "list-filter": "filter",
+  type: "type-param",
+};
 
 /** A `chip:icon|reference` link target read back, or null when it isn't one. */
 export function parseChip(href: string): Chip | null {
