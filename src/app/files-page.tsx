@@ -413,9 +413,12 @@ function Tree({ roots, expanded, showing }: { roots: Path[]; expanded: Path[]; s
         onDragStart={(event) => {
           // Out of the window, the drag is macOS's: to Finder or any app.
           let handing = false;
+          // Where it would land, kept here too: a state updater may run twice, and a move mustn't.
+          let over: Path | null = null;
           const drag = startDrag(event, {
             onMove: (x, y) => {
               if (outside(x, y)) {
+                over = null;
                 setLanding(null);
                 springAt(null);
                 if (handing) return;
@@ -429,17 +432,15 @@ function Tree({ roots, expanded, showing }: { roots: Path[]; expanded: Path[]; s
                 return;
               }
               const element = document.elementFromPoint(x, y);
-              const over = element?.closest<HTMLElement>("[data-dir]");
-              setLanding(over?.dataset.dir ?? null);
+              over = element?.closest<HTMLElement>("[data-dir]")?.dataset.dir ?? null;
+              setLanding(over);
               const closed = closedAt(element);
               springAt(closed === entry.path ? null : closed);
             },
             onEnd: (_, __, cancelled) => {
               springAt(null);
-              setLanding((to) => {
-                if (to && !cancelled) move(entry.path, to);
-                return null;
-              });
+              setLanding(null);
+              if (over && !cancelled) void move(entry.path, over);
             },
           });
         }}

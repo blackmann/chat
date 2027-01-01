@@ -27,6 +27,7 @@ import { FindBar, hiddenPanel } from "./find-bar";
 import { highlightLines, useLanguage, type LineSpans } from "./highlight";
 import { blame, indentGuides, linkField, setBlame, setLink, setSymbol, symbolField, symbolHighlights } from "./marks";
 import { PaneHeader } from "./pane-header";
+import { pickedSymbol, unpick } from "./picked-symbol";
 import { pickedField, pickGutter, rangeOf, setPicked } from "./pick";
 import { DEFAULT_TAB_WIDTH, wordAt } from "./text";
 import type { BlameEntry, LineRange } from "./types";
@@ -393,8 +394,10 @@ function DiffBody({ model, old, now, language, onPickLines, onAddPicked, blame: 
               run: (v) => {
                 if (searchPanelOpen(v.state)) return false;
                 const effects = [];
-                if (v.state.field(symbolField)) effects.push(setSymbol.of(null));
-                else if (v.state.field(pickedField)) effects.push(setPicked.of(null));
+                if (v.state.field(symbolField)) {
+                  effects.push(setSymbol.of(null));
+                  unpick(v);
+                } else if (v.state.field(pickedField)) effects.push(setPicked.of(null));
                 if (effects.length) v.dispatch({ effects });
                 return effects.length > 0;
               },
@@ -426,6 +429,10 @@ function DiffBody({ model, old, now, language, onPickLines, onAddPicked, blame: 
               const effects: StateEffect<unknown>[] = [setSymbol.of(word ? { word: word.text, id, server: null } : null)];
               if (v.state.field(pickedField)) effects.push(setPicked.of(null));
               v.dispatch({ effects });
+              // F12 and ⇧F12 look this one up.
+              const picked = word?.at;
+              if (picked && server) pickedSymbol.current = { owner: v, look: (kind) => (kind === "references" ? server.onReferences : server.onDefinition)(picked) };
+              else unpick(v);
               if (word?.at && server) {
                 void server.highlights(word.at).then((found) => {
                   const mark = v.state.field(symbolField);
@@ -473,6 +480,7 @@ function DiffBody({ model, old, now, language, onPickLines, onAddPicked, blame: 
     });
     setView(made);
     return () => {
+      unpick(made);
       made.destroy();
       setView(null);
     };

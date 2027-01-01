@@ -111,6 +111,9 @@ export const renamePath = (path: Path, name: string) => invoke<Path>("rename_pat
 export const copyInto = (paths: Path[], dir: Path) => invoke<Outcome<Path>[]>("copy_into", { paths, dir });
 export const trashPath = (path: Path) => invoke<void>("trash_path", { path });
 export const revealPath = (path: Path) => invoke<void>("reveal_path", { path });
+/** A Quick Look still of a video or an image the webview can't draw; null when none could be made. */
+export const mediaStill = (path: Path) => invoke<Path | null>("media_still", { path });
+export const openInDefaultApp = (path: Path) => invoke<void>("open_in_default_app", { path });
 export const editors = () => invoke<Editors>("editors");
 export const openWith = (app: Path, path: Path) => invoke<void>("open_with", { appPath: app, path });
 /** `file_changed` goes out while a file is watched. Counted: unwatch once per watch. */

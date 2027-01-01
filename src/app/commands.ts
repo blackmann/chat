@@ -8,7 +8,9 @@ import { openBrowser } from "../browser";
 // Views that own a command's meaning while they show (the editor's Find, the
 // chat's Add to Chat) `provide` a handler; the last provided wins and goes
 // away with its view. A command with nothing to do lets its key through.
-import { ipc, type MenuAction } from "../ipc";
+import { ipc, settingsStore, type MenuAction } from "../ipc";
+import { pickedSymbol } from "../editor";
+import { notice } from "../lsp";
 import { isMac } from "../ui";
 import * as ws from "./workspace";
 import { chrome, setChrome } from "./chrome-state";
@@ -82,6 +84,11 @@ function stepFind(ask: "next" | "previous"): boolean {
   return threadFind(thread, ask);
 }
 
+function lookPicked(kind: "definition" | "references") {
+  if (pickedSymbol.current) pickedSymbol.current.look(kind);
+  else notice("Click a symbol first");
+}
+
 const saveActiveTab = () => {
   const tab = ws.activeTab();
   return tab ? run(`save:${tab.id}`) : false;
@@ -103,10 +110,12 @@ export const COMMANDS: Command[] = [
   { id: "open_terminal", title: "Terminal", keys: ["ctrl-`", "secondary-shift-t"], menu: "open_terminal", run: () => chrome.set({ ...chrome.get(), terminalAsk: Date.now() }) },
   { id: "open_browser", title: "Browser", keys: ["secondary-shift-b"], menu: "open_browser", run: () => void openBrowser() },
   { id: "preferences", title: "Settings", keys: ["secondary-,"], menu: "preferences", run: () => void openPreferences() },
-  { id: "word_wrap", title: "Word wrap", menu: "word_wrap", run: () => true },
+  // The menu bar's item flips the setting itself (menu.rs), so it isn't tied to this one.
+  { id: "word_wrap", title: "Word wrap", run: () => void ipc.updateSettings({ word_wrap: !settingsStore.get()?.word_wrap }).catch(() => {}) },
   { id: "add_to_chat", title: "Add to chat", keys: ["secondary-l"] },
-  { id: "go_to_definition", title: "Go to definition", keys: ["f12"] },
-  { id: "find_references", title: "Find references", keys: ["shift-f12"] },
+  // A file's tab looks up the symbol at its caret; elsewhere, the one last clicked in a diff.
+  { id: "go_to_definition", title: "Go to definition", keys: ["f12"], run: () => lookPicked("definition") },
+  { id: "find_references", title: "Find references", keys: ["shift-f12"], run: () => lookPicked("references") },
   { id: "go_back", title: "Go back", keys: ["ctrl--"], run: goBack },
   { id: "go_forward", title: "Go forward", keys: ["ctrl-shift--"], run: goForward },
   { id: "find", title: "Find", keys: ["secondary-f"], run: find },

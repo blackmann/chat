@@ -229,7 +229,7 @@ function CommentButton({ at, onClick }: { at: At; onClick: () => void }) {
   );
 }
 
-function CommentBox({ at, onSubmit, onClose }: { at: At; onSubmit: (text: string) => void; onClose: (force: boolean) => boolean }) {
+export function CommentBox({ at, onSubmit, onClose }: { at: At; onSubmit: (text: string) => void; onClose: (force: boolean) => boolean }) {
   const el = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState("");

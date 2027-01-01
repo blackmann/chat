@@ -3,21 +3,23 @@
 // mark and Revert; a banner when the file changes on disk under unsaved
 // edits; Markdown shown rendered, beside or instead of its source. Edits
 // live in `buffers` outside the view, so switching tab or project keeps them.
-import { convertFileSrc } from "@tauri-apps/api/core";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { useEffect, useReducer, useRef, useState } from "react";
-import { CodeEditor, PaneHeader, type CodeEditorHandle } from "../editor";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { CodeEditor, PaneHeader, pickedField, rangeOf, setPicked, wordAt, type CodeEditorHandle, type LineRange } from "../editor";
+import { blameShown, gitIpc, renderMarkdown, useBlameShown, useSnapshotFor } from "../git";
 import { ipc, on, useSettings, type FileRead, type Path } from "../ipc";
 import { Markdown } from "../markdown";
-import { LspBadge, useLsp } from "../lsp";
+import { LspBadge, notice, useLsp } from "../lsp";
 import { cursorLines } from "./navigation";
 import { ask, Button, EmptyState, Icon, MenuButton, Pill, toast } from "../ui";
+import { useCodeComment } from "./code-comment";
 import { provide } from "./commands";
 import { useCurrent } from "./current";
 import { home, setMissing } from "./env";
-import { editorEntries, revealItem } from "./menus";
+import { MediaView, mediaKind } from "./media-view";
+import { copyLink, editorEntries, revealItem } from "./menus";
 import { relative } from "./tabs";
-import { guardClose } from "./workspace";
+import { guardClose, openTab } from "./workspace";
 
 /** The default pause before saving, in the after-a-delay mode. */
 const SAVE_DELAY = 1000;
@@ -96,7 +98,17 @@ export function revealInFile(path: Path, lines: [number, number], select?: Selec
 type Preview = "source" | "split" | "rendered";
 const previews = new Map<Path, Preview>();
 
-export function FileTab({ tabId, path, active }: { tabId: number; path: Path; active: boolean }) {
+/** How a file that can be drawn shows: Markdown through the renderer, an SVG as its picture. */
+const drawable = (path: Path): "markdown" | "svg" | null => (/\.(md|markdown|mdx|mdown|mkd)$/i.test(path) ? "markdown" : /\.svg$/i.test(path) ? "svg" : null);
+
+export function FileTab(props: { tabId: number; path: Path; active: boolean }) {
+  const { roots } = useCurrent();
+  const kind = mediaKind(props.path);
+  // Pictures and videos never open as text.
+  return kind ? <MediaView path={props.path} kind={kind} shown={relative(props.path, roots, home)} /> : <TextTab {...props} />;
+}
+
+function TextTab({ tabId, path, active }: { tabId: number; path: Path; active: boolean }) {
   const settings = useSettings();
   const { roots, thread } = useCurrent();
   const [read, setRead] = useState<FileRead | null>(null);
@@ -107,8 +119,7 @@ export function FileTab({ tabId, path, active }: { tabId: number; path: Path; ac
   const mode = settings?.save_mode ?? "focus_change";
   const manual = mode === "manual";
   const buffer = buffers.get(path);
-  const markdown = /\.(md|markdown|mdx)$/i.test(path);
-  const image = /\.(png|jpe?g|gif|webp|svg|ico|bmp|avif)$/i.test(path);
+  const draws = drawable(path);
 
   const save = async (): Promise<boolean> => {
     window.clearTimeout(saveTimer.current);
@@ -240,6 +251,58 @@ export function FileTab({ tabId, path, active }: { tabId: number; path: Path; ac
   };
 
   const lsp = useLsp(read?.kind === "text" ? path : null, buffer?.text ?? null);
+
+  // Git's side of the file: HEAD's text for the change bars, and blame. Read
+  // again when the file is written and when Git's status moves (a commit).
+  const snapshot = useSnapshotFor(path);
+  const [git, setGit] = useState<Awaited<ReturnType<typeof gitIpc.fileInfo>>>(null);
+  const isText = read?.kind === "text";
+  useEffect(() => {
+    if (!isText) return setGit(null);
+    let live = true;
+    gitIpc.fileInfo(path).then((info) => live && setGit(info), () => live && setGit(null));
+    return () => {
+      live = false;
+    };
+  }, [path, isText, buffer?.saved, snapshot]);
+  const blame = useMemo(() => (git && git.blame.lines.some((l) => l != null) ? gitIpc.blameLookup(git.blame) : undefined), [git]);
+  const showBlame = useBlameShown();
+  const root = snapshot?.root;
+
+  // ⌘ L and the gutter's `+`: a comment on those lines, into the composer.
+  const comment = useCodeComment(() => editor.current?.view?.dispatch({ effects: setPicked.of(null) }));
+  const commentOn = (lines: LineRange) => {
+    const all = (buffers.get(path)?.text ?? "").split("\n");
+    const last = Math.min(lines.to, all.length);
+    if (lines.from > last) return;
+    const project = roots.find((r) => path === r || path.startsWith(r + "/")) ?? roots[0] ?? null;
+    comment.open({ path, root: project, first: lines.from, last, text: all.slice(lines.from - 1, last).join("\n") });
+  };
+
+  // F12 and ⇧F12 from anywhere while this file shows: the symbol the caret is on.
+  useEffect(() => {
+    if (!active) return;
+    const look = (kind: "definition" | "references") => () => {
+      const view = editor.current?.view;
+      if (!view) return false;
+      const head = view.state.selection.main.head;
+      const line = view.state.doc.lineAt(head);
+      const word = wordAt(line.text, head - line.from);
+      if (!word) return notice("Click a symbol first");
+      const pos = { offset: line.from + word.from, line: line.number - 1, character: word.from };
+      (kind === "definition" ? lsp.onDefinition : lsp.onReferences)(pos);
+    };
+    // ⌘ L away from the editor: the picked lines, else what's selected.
+    const add = () => {
+      const view = editor.current?.view;
+      const picked = view?.state.field(pickedField);
+      const lines = picked ? rangeOf(picked) : editor.current?.getSelection()?.lines;
+      if (!lines) return false;
+      commentOn(lines);
+    };
+    const stops = [provide("go_to_definition", look("definition")), provide("find_references", look("references")), provide("add_to_chat", add)];
+    return () => stops.forEach((stop) => stop());
+  }, [active, lsp]);
   const shown = relative(path, roots, home);
   const edited = !!thread?.meta.changes.some((c) => c.path === path);
   const lines = buffer ? buffer.text.split("\n").length : 0;
@@ -269,7 +332,7 @@ export function FileTab({ tabId, path, active }: { tabId: number; path: Path; ac
       )}
       <LspBadge path={path} />
       {read?.kind === "text" && <span className="pane-note">{lines} lines</span>}
-      {markdown && read?.kind === "text" && (
+      {draws && read?.kind === "text" && (
         <span className="preview-modes">
           <Button variant="ghost" size="xs" icon="file-code" tooltip="Source" selected={preview === "source"} onClick={() => setMode("source")} />
           <Button variant="ghost" size="xs" icon="columns" tooltip="Side by side" selected={preview === "split"} onClick={() => setMode("split")} />
@@ -279,13 +342,17 @@ export function FileTab({ tabId, path, active }: { tabId: number; path: Path; ac
       <MenuButton variant="ghost" size="xs" icon="external-link" width={220} align="end" entries={() => [...editorEntries(path, false), "separator", revealItem(path)]}>
         Open with
       </MenuButton>
+      {blame && (
+        <Button variant="ghost" size="xs" icon="branch" selected={showBlame} onClick={() => blameShown.set(!showBlame)}>
+          Blame
+        </Button>
+      )}
     </PaneHeader>
   );
 
   let body;
   if (!read) body = <div className="file-loading" />;
   else if (read.kind === "missing" && !buffer) body = <EmptyState icon="file-text" title={shown} detail="This file is no longer open." />;
-  else if (read.kind === "binary" && image) body = <div className="file-picture"><img src={convertFileSrc(path)} alt={shown} /></div>;
   else if (read.kind === "binary") body = <EmptyState icon="file-text" title={shown} detail="This file isn't text." />;
   else if (read.kind === "too_large") body = <EmptyState icon="file-text" title={shown} detail={`This file is too large to open here (${Math.round(read.size / 1024 / 1024)} MB).`} />;
   else {
@@ -303,17 +370,29 @@ export function FileTab({ tabId, path, active }: { tabId: number; path: Path; ac
         guides={settings?.indent_guides ?? true}
         wrap={settings?.word_wrap ?? false}
         dirty={isDirty}
+        gitBase={git ? git.head : null}
+        blame={blame}
+        showBlame={showBlame}
+        onOpenCommit={root ? (sha) => void openTab({ kind: "commits", root, sha }) : undefined}
+        onAddPicked={commentOn}
+        onComment={(selection) => commentOn(selection.lines)}
+        onCopyLink={git ? (lines) => void copyLink(path, [lines.from, lines.to], false) : undefined}
+        onCopyPermalink={git ? (lines) => void copyLink(path, [lines.from, lines.to], true) : undefined}
+        renderMarkdown={renderMarkdown}
         readClipboard={() => readText()}
         writeClipboard={(text) => writeText(text)}
         className="file-editor"
       />
     );
-    const rendered = (
-      <div className="file-rendered">
-        <Markdown text={buffer?.text ?? ""} baseDir={path.slice(0, path.lastIndexOf("/"))} />
-      </div>
-    );
-    body = !markdown || preview === "source" ? code : preview === "rendered" ? rendered : (
+    const rendered =
+      draws === "svg" ? (
+        <SvgPicture text={buffer?.text ?? ""} />
+      ) : (
+        <div className="file-rendered">
+          <Markdown text={buffer?.text ?? ""} baseDir={path.slice(0, path.lastIndexOf("/"))} />
+        </div>
+      );
+    body = !draws || preview === "source" ? code : preview === "rendered" ? rendered : (
       <div className="file-split">
         {code}
         <div className="file-split-rule" />
@@ -338,6 +417,21 @@ export function FileTab({ tabId, path, active }: { tabId: number; path: Path; ac
         </div>
       )}
       {body}
+      {comment.overlay}
+    </div>
+  );
+}
+
+/** An SVG as it draws, from the editor's text so it follows typing; never larger than its own size. */
+function SvgPicture({ text }: { text: string }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  return (
+    <div className="file-rendered file-svg">
+      {failed === text || !text.trim() ? (
+        <span className="file-svg-failed">This SVG couldn't be drawn.</span>
+      ) : (
+        <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(text)}`} alt="" draggable={false} onError={() => setFailed(text)} />
+      )}
     </div>
   );
 }

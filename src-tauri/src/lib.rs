@@ -16,6 +16,7 @@ pub mod fonts;
 pub mod git;
 pub mod layers;
 pub mod lsp;
+pub mod media;
 pub mod mentions;
 pub mod menu;
 pub mod missions;
@@ -258,6 +259,8 @@ pub fn run() {
             git::git_file_info,
             git::git_blame_text,
             drag_out::drag_out,
+            media::media_still,
+            media::open_in_default_app,
             remote::remote_view,
             remote::remote_set_enabled,
             remote::remote_pair,
