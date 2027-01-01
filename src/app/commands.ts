@@ -1,13 +1,14 @@
 import { openPreferences } from "../prefs";
 import { openBrowser } from "../browser";
-// Every command the app's keys, the menu bar, tooltips and (later) the ⌘ K
+// Every command the app's keys, the menu bar, tooltips and the ⌘ K
 // launcher reach, in one place: main.rs's key bindings and the menu's
 // actions. A binding is spelled as ui/keys.ts spells it (`secondary-shift-]`,
 // ⌘ on a Mac and Ctrl elsewhere); the first is the one tooltips show.
 //
 // Views that own a command's meaning while they show (the editor's Find, the
-// chat's Add to Chat) `provide` a handler; the last provided wins and goes
-// away with its view. A command with nothing to do lets its key through.
+// chat's Add to Chat) `provide` a handler; the last provided wins (one with
+// nothing to do leaves it to the one before) and goes away with its view. A
+// command with nothing to do lets its key through.
 import { ipc, settingsStore, type MenuAction } from "../ipc";
 import { pickedSymbol } from "../editor";
 import { notice } from "../lsp";
@@ -151,9 +152,10 @@ export const keysFor = (id: string): string | undefined => bindings(id)[0];
 
 /** Run a command by id (or a provided-only one, such as `save:<tab>`); says whether anything ran. */
 export function run(id: string): boolean {
-  const provided = providers.get(id);
-  const top = provided?.[provided.length - 1];
-  if (top) return top() !== false;
+  // The last provided first; one with nothing to do (false) leaves it to the one before.
+  const provided = providers.get(id) ?? [];
+  for (let i = provided.length - 1; i >= 0; i--) if (provided[i]() !== false) return true;
+  if (provided.length) return false;
   const c = byId.get(id);
   if (!c?.run) return false;
   const result = c.run();

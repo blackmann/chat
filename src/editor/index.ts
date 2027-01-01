@@ -2,7 +2,7 @@
 import "./editor.css";
 
 export { CodeEditor, type CodeEditorHandle, type CodeEditorProps } from "./code-editor";
-export { DiffView, type DiffViewProps, type DiffPick, type DiffState, type DiffAt, type DiffLsp } from "./diff-view";
+export { DiffView, type DiffViewProps, type DiffPick, type DiffViewHandle, type DiffState, type DiffAt, type DiffLsp } from "./diff-view";
 export { ImageDiff, sizeLabel, type ImageSide } from "./image-diff";
 export { PaneHeader } from "./pane-header";
 export { pickedSymbol } from "./picked-symbol";

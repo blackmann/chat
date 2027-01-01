@@ -17,7 +17,7 @@ import {
 } from "@codemirror/view";
 import { defaultKeymap } from "@codemirror/commands";
 import type { Language } from "@codemirror/language";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { EmptyState, Pill, Stat } from "../ui";
 import { isMac } from "../ui/keys";
 import { BlameCardBody, FloatingCard, HoverCardBody } from "./cards";
@@ -53,6 +53,14 @@ export interface DiffPick {
   text: string;
 }
 
+/** What a diff's host asks of it (⌘ L from the menu, a comment going in). */
+export interface DiffViewHandle {
+  /** The rows picked in the gutter, else those the selection runs over; null when hidden or neither. */
+  picked: () => DiffPick | null;
+  /** Let the picked rows go. */
+  clearPicked: () => void;
+}
+
 export type DiffState = { kind: "loading" } | { kind: "binary" } | { kind: "large" } | { kind: "error"; message: string };
 
 export interface DiffViewProps {
@@ -69,6 +77,7 @@ export interface DiffViewProps {
   header?: boolean;
   onPickLines?: (pick: DiffPick | null) => void;
   onAddPicked?: (pick: DiffPick) => void;
+  handle?: RefObject<DiffViewHandle | null>;
   /** Who last changed a line of either side (1-based), shown after the cursor's row. */
   blame?: (side: "old" | "new", line: number) => BlameEntry | null;
   showBlame?: boolean;
@@ -294,7 +303,7 @@ interface BodyProps extends DiffViewProps {
 /** ⌘ alone (with or without ⇧), as the file editor takes it. */
 const isLinkMod = (e: MouseEvent) => (isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.altKey;
 
-function DiffBody({ model, old, now, language, onPickLines, onAddPicked, blame: blameOf, showBlame, onOpenCommit, writeClipboard, tabWidth = DEFAULT_TAB_WIDTH, guides = true, lsp, renderMarkdown, path }: BodyProps) {
+function DiffBody({ model, old, now, language, onPickLines, onAddPicked, handle, blame: blameOf, showBlame, onOpenCommit, writeClipboard, tabWidth = DEFAULT_TAB_WIDTH, guides = true, lsp, renderMarkdown, path }: BodyProps) {
   const host = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<EditorView | null>(null);
   const shown = useMemo(() => shownOf(model), [model]);
@@ -485,6 +494,29 @@ function DiffBody({ model, old, now, language, onPickLines, onAddPicked, blame: 
       setView(null);
     };
   }, [shown, colours, tabWidth, guides]);
+
+  useEffect(() => {
+    if (!handle || !view) return;
+    const mine: DiffViewHandle = {
+      picked: () => {
+        // A pane behind another tab has nothing to add.
+        if (!view.dom.offsetParent) return null;
+        const picked = view.state.field(pickedField);
+        if (picked) return pickOf(rangeOf(picked));
+        const { from, to, empty } = view.state.selection.main;
+        if (empty) return null;
+        const last = view.state.doc.lineAt(to);
+        // A selection ending at a line's start doesn't take that line.
+        const end = last.from === to && last.number > view.state.doc.lineAt(from).number ? last.number - 1 : last.number;
+        return pickOf({ from: view.state.doc.lineAt(from).number, to: end });
+      },
+      clearPicked: () => view.state.field(pickedField) && view.dispatch({ effects: setPicked.of(null) }),
+    };
+    handle.current = mine;
+    return () => {
+      if (handle.current === mine) handle.current = null;
+    };
+  }, [view, handle, shown]);
 
   // A removed row was last written in the old side; the rest, in the new.
   useEffect(() => {

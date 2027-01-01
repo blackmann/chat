@@ -3,11 +3,12 @@
 // the views need from the shell (the thread, opening tabs) is filled in here.
 import { useCurrent } from "../app/current";
 import * as ws from "../app/workspace";
+import { useDiffComment } from "../app/code-comment";
 import type { Path } from "../ipc";
 import { EmptyState } from "../ui";
 import { ChangesPage as Page, RepoPicker as Picker, type ChangesPageProps } from "./changes-page";
 import { CommitDiffTab, CommitsTab } from "./commits-tab";
-import { GitDiffTab } from "./git-diff-tab";
+import { diffHost, GitDiffTab } from "./git-diff-tab";
 import { GitOutputTab } from "./git-output-tab";
 import { commitToShow, type GitHost } from "./store";
 import type { GitTab } from "./types";
@@ -21,6 +22,9 @@ function open(tab: GitTab) {
 }
 
 const openFile = (path: Path) => ws.openTab({ kind: "file", path });
+
+// Rows picked in a diff become comments in the composer.
+diffHost.useComment = useDiffComment;
 
 export const shellHost: GitHost = { onOpen: open, onShowChanges: () => ws.showSide("changes") };
 

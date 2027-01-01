@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ipc, on, useSettings, type Path } from "../ipc";
-import { DiffView, ImageDiff, type ImageSide } from "../editor";
+import { DiffView, ImageDiff, type DiffViewProps, type ImageSide } from "../editor";
 import { useDiffLsp } from "../lsp";
 import { Markdown } from "../markdown";
 import { Button, Stat } from "../ui";
@@ -26,12 +26,22 @@ const image = (data: ImageData | null): ImageSide | null =>
 
 export const renderMarkdown = (text: string) => <Markdown text={text} />;
 
+/**
+ * How rows picked in a diff go to the chat (⌘ L, the gutter's `+`): a hook
+ * giving `DiffView` its props and the comment box to draw. The shell sets it
+ * (shell.tsx), once, before anything draws; on their own the views add nothing.
+ */
+export const diffHost: { useComment: (source: Path | null) => { props: Partial<DiffViewProps>; overlay: ReactNode } } = { useComment: () => NO_COMMENT };
+const NO_COMMENT = { props: {}, overlay: null };
+
 export interface DiffBodyProps {
   path: string;
   diff: { ok: Diff } | { error: string } | null;
   stacked: boolean;
   /** The file, absolute: its language server answers about the diff's words. */
   file?: Path | null;
+  /** The file, absolute, even when it's gone: what lines added to the chat are said to be of. */
+  source?: Path | null;
   /** Blame both sides, opening a commit where its card says (Git's diffs; not a commit's). */
   onOpenCommit?: (sha: string) => void;
   /** Draw DiffView's own header (the thread's diff), "New file" when `isNew`. */
@@ -40,31 +50,37 @@ export interface DiffBodyProps {
 }
 
 /** A diff as read, or why it can't be drawn: loading, binary, large, or an error. */
-export function DiffBody({ path, diff, stacked, file = null, onOpenCommit, header, isNew }: DiffBodyProps) {
+export function DiffBody({ path, diff, stacked, file = null, source = file, onOpenCommit, header, isNew }: DiffBodyProps) {
   const settings = useSettings();
   const text = diff && "ok" in diff && diff.ok.kind === "text" ? diff.ok : null;
   const lsp = useDiffLsp(text ? file : null, text?.new ?? null);
   const shown = useBlameShown();
   const blame = useDiffBlame(text && onOpenCommit && shown ? file : null, text?.old ?? null, text?.new ?? null);
+  // ⌘ L and the gutter's `+`: a comment on those rows, into the composer.
+  const comment = diffHost.useComment(source);
   if (!diff) return <DiffView path={path} state={{ kind: "loading" }} />;
   if ("error" in diff) return <DiffView path={path} state={{ kind: "error", message: diff.error }} />;
   const d = diff.ok;
   switch (d.kind) {
     case "text":
       return (
-        <DiffView
-          path={path}
-          old={isNew ? null : d.old}
-          new={d.new}
-          header={header}
-          tabWidth={settings?.tab_width ?? undefined}
-          guides={settings?.indent_guides ?? true}
-          lsp={lsp}
-          renderMarkdown={renderMarkdown}
-          blame={blame}
-          showBlame={shown && !!blame}
-          onOpenCommit={onOpenCommit}
-        />
+        <>
+          <DiffView
+            path={path}
+            old={isNew ? null : d.old}
+            new={d.new}
+            header={header}
+            tabWidth={settings?.tab_width ?? undefined}
+            guides={settings?.indent_guides ?? true}
+            lsp={lsp}
+            renderMarkdown={renderMarkdown}
+            blame={blame}
+            showBlame={shown && !!blame}
+            onOpenCommit={onOpenCommit}
+            {...comment.props}
+          />
+          {comment.overlay}
+        </>
       );
     case "image":
       return <ImageDiff old={image(d.old)} new={image(d.new)} stacked={stacked} />;
