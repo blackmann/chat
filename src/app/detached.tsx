@@ -17,7 +17,7 @@ import { ChatView } from "./content";
 import { startDrag } from "./drag";
 import { onDrop } from "./drops";
 import { home } from "./env";
-import { moveCursorLines, movedTo } from "./file-events";
+import { dragTabOut, moveCursorLines, movedTo, outside } from "./file-events";
 import { dropEdits, FileTab, moveEdits, revealInFile, saveAllBuffers } from "./file-tab";
 import { here, local, popOut, sameTab } from "./popouts";
 import { relative, tilde } from "./tabs";
@@ -255,19 +255,31 @@ function PopTabButton({ held, index, active, several }: { held: Held; index: num
     <Icon name={view ? agentGlyph(settings?.agents[view.meta.agent]) : "subagent"} size={13} className="popout-tab-glyph" />
   );
 
-  // A file's tab let go outside the window opens in a window of its own
-  // there, or in the window it's let go over; a window's only tab stays.
+  // A file's tab dragged out of the window drags as the file (to Finder, an
+  // app, another window); let go on nothing, it opens in a window of its own
+  // there. A window's only tab stays.
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (tab.kind !== "file" || (event.target as Element).closest(".popout-tab-close")) return;
-    startDrag(event, {
-      onMove: () => {},
-      onEnd: async (x, y, cancelled) => {
-        if (cancelled || !several || (x >= 0 && y >= 0 && x < innerWidth && y < innerHeight)) return;
-        const at: [number, number] = [screenX + x, screenY + y];
-        if (!(await remove(tab))) return;
-        // Known to have left here before it's shown anywhere.
-        await report();
-        await popOut(tab, { at });
+    const path = tab.path;
+    const tear = async (at: [number, number]) => {
+      if (!(await remove(tab))) return;
+      // Known to have left here before it's shown anywhere.
+      await report();
+      await popOut(tab, { at });
+    };
+    let handing = false;
+    const drag = startDrag(event, {
+      onMove: (x, y) => {
+        if (handing || !outside(x, y)) return;
+        handing = true;
+        void dragTabOut(path, several ? (at) => void tear(at) : null).then((began) => {
+          handing = false;
+          if (began) drag?.();
+        });
+      },
+      // Where macOS couldn't take the drag.
+      onEnd: (x, y, cancelled) => {
+        if (!cancelled && several && outside(x, y)) void tear([screenX + x, screenY + y]);
       },
     });
   };

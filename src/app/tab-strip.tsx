@@ -13,6 +13,7 @@ import { useCurrent, useGit } from "./current";
 import { startDrag } from "./drag";
 import { onDrop } from "./drops";
 import { home, useMissing } from "./env";
+import { dragTabOut, outside } from "./file-events";
 import { linkEntries, openDetached, openWithItem } from "./menus";
 import { staleReason, tabName, tabTip } from "./names";
 import { popOutTab, takeFiles } from "./popouts";
@@ -183,9 +184,21 @@ function TabButton({ tab, index, active, several, label, detail, tip, stale, oth
   // Dragged along the strip, it takes the place of whichever tab it's over.
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (isChat || (event.target as Element).closest(".tab-close")) return;
-    startDrag(event, {
+    let handing = false;
+    const drag = startDrag(event, {
       ghost: false,
-      onMove: (x) => {
+      onMove: (x, y) => {
+        // Out of the window, a file's tab drags as the file: to Finder, an app
+        // or another window; let go on nothing, it's torn off there.
+        if (kind.kind === "file" && outside(x, y)) {
+          if (handing) return;
+          handing = true;
+          void dragTabOut(kind.path, (at) => void popOutTab(kind, at)).then((began) => {
+            handing = false;
+            if (began) drag?.();
+          });
+          return;
+        }
         const row = scroller.current;
         if (!row) return;
         const items = [...row.querySelectorAll<HTMLElement>("[data-tab-id]")];
@@ -196,9 +209,9 @@ function TabButton({ tab, index, active, several, label, detail, tip, stale, oth
         // Indexes in the strip count the chat, which isn't in the scroller.
         if (over >= 0 && over + 1 !== index) ws.moveTab(tab.id, over + 1);
       },
-      // A file's tab let go outside the window opens in a window of its own there (detached.rs's tear-off).
+      // Where macOS couldn't take the drag, the tab let go outside still opens in a window of its own there.
       onEnd: (x, y, cancelled) => {
-        if (cancelled || kind.kind !== "file" || (x >= 0 && y >= 0 && x < innerWidth && y < innerHeight)) return;
+        if (cancelled || kind.kind !== "file" || !outside(x, y)) return;
         void popOutTab(kind, [screenX + x, screenY + y]);
       },
     });
