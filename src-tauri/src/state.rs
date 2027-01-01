@@ -45,7 +45,7 @@ pub struct Shared {
     pub emit: Arc<dyn Emit>,
     pub rt: Handle,
     wake: tokio::sync::Notify,
-    /// What answers agents' browser and canvas tools; a stub until the browser is built.
+    /// What answers agents' browser and canvas tools; `NotReady` until the browser is up.
     pub browser: RwLock<Arc<dyn browser::Tools>>,
     pub files: crate::files::Watch,
 }

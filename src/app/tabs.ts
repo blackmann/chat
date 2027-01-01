@@ -31,8 +31,6 @@ export type TabKind =
   /** Text searched for across the project's folders (⌘ ⇧ F): one per project. */
   | { kind: "search" };
 
-export type TabKindName = TabKind["kind"];
-
 export interface Tab {
   id: number;
   kind: TabKind;

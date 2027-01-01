@@ -3,7 +3,7 @@
 // quotes commented on (rose, with a flag at their end) and the quote being
 // commented on (blue). Positions come from the Markdown's data attributes
 // (src/markdown/offsets.ts): a row's `data-block`, then each `[data-md-block]`.
-import { blockOf, blockText, textOffset, textRange } from "../markdown";
+import { blockText, textOffset, textRange } from "../markdown";
 import { findAll } from "./model";
 import type { Span, SpanEnd } from "./quotes";
 
@@ -82,11 +82,6 @@ export function selectionSpan(root: Element, range: Range): Span | null {
     end = [endOf(prev)!, blockText(prev).length];
   }
   return [start, end];
-}
-
-/** Whether a selection range lies in the transcript's text. */
-export function inTranscript(root: Element, range: Range): boolean {
-  return root.contains(range.commonAncestorContainer) && (!!blockOf(range.startContainer) || !!blockOf(range.endContainer) || root.querySelector("[data-md-block]") !== null);
 }
 
 // ── Painting ────────────────────────────────────────────────────────────────

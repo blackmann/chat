@@ -10,15 +10,12 @@ export type Row = { kind: "block"; index: number } | { kind: "summary"; start: n
 
 /** A row's key, stable while it shows the same thing. */
 export const rowKey = (row: Row) => (row.kind === "block" ? `b${row.index}` : `s${row.start}`);
-/** The first block a row shows. */
-export const rowBlock = (row: Row) => (row.kind === "block" ? row.index : row.start);
 
 // ── Blocks ──────────────────────────────────────────────────────────────────
 
 export const userOf = (b: Block): Message | null => ("User" in (b as object) ? (b as { User: Message }).User : null);
 export const toolOf = (b: Block): ToolCall | null => (typeof b === "object" && "Tool" in b ? b.Tool : null);
 export const thoughtOf = (b: Block): string | null => (typeof b === "object" && "Thought" in b ? b.Thought : null);
-export const textOf = (b: Block): string | null => (typeof b === "object" && "Text" in b ? b.Text : null);
 
 /** Thinking and tool calls: what the activity setting folds or hides. Edits
  *  that carry a diff are results, and a subagent is work handed off: they stay. */

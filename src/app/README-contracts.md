@@ -122,7 +122,7 @@ What the shell mounts, and with what:
   `<RepoPicker folders />` in its heading while Changes shows.
 - `file` tab: file-tab.tsx hosts `CodeEditor` (+ `useLsp`, `LspBadge`); `diff` tab: `DiffView` with
   `change_sides`; `server_log`: `ServerLogView`; `search`: `ProjectSearchView`; `terminal`:
-  `TerminalView` (id `${project}:${cwd}`, disposed on close). `browser` is a placeholder.
+  `TerminalView` (id `${project}:${cwd}`, disposed on close). `browser`: `BrowserTab`.
 
 What the shell offers (import from `src/app/shell.ts`; stable names):
 - `openTab(kind, { show?, pinned?, jump? })` → tab id. Kinds: tabs.ts `TabKind` (chat, file, diff,

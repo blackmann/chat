@@ -2,24 +2,47 @@ import React, { lazy, Suspense } from "react";
 import ReactDOM from "react-dom/client";
 import "./theme.css";
 
-// The design system's gallery, at #gallery; loaded only there.
-const Gallery = lazy(() => import("./ui/gallery").then((m) => ({ default: m.Gallery })));
-// The Markdown renderer's demo, at #markdown.
-const MarkdownDemo = lazy(() => import("./markdown/demo").then((m) => ({ default: m.MarkdownDemo })));
-// The code editor's demo, at #editor.
-const EditorDemo = lazy(() => import("./editor/demo").then((m) => ({ default: m.EditorDemo })));
-// The git views, at #git: the real backend with ?folder=, or mocked in a browser.
-const GitDemo = lazy(() => import("./git/demo").then(async (m) => (await m.ready, { default: m.GitDemo })));
-// The composer's demo, at #composer (and #composer:mention, #composer:command).
-const ComposerDemo = lazy(() => import("./composer/demo").then((m) => ({ default: m.ComposerDemo })));
-// The chat on the real backend, at #chat (and #chat:<scene> for a recorded thread).
-const ChatDemo = lazy(() => import("./chat/demo").then((m) => ({ default: m.ChatDemo })));
-
-// The settings window (?window=settings), and the demos of it, the usage
-// dashboard, the usage widget and missions, at #prefs, #dashboard, #usage, #missions.
+// The settings window (?window=settings).
 const Preferences = lazy(() => import("./prefs/preferences").then((m) => ({ default: m.Preferences })));
-const FeaturesDemo = lazy(() => import("./dashboard/demo").then(async (m) => (await m.ready, { default: m.FeaturesDemo })));
-const FEATURE = /^#(prefs|dashboard|usage|missions)$/.exec(location.hash)?.[1] as "prefs" | "dashboard" | "usage" | "missions" | undefined;
+
+/**
+ * The demos, by the URL's hash, in dev builds only (a release build drops
+ * them and their chunks): each part on its own, loaded only where asked for.
+ */
+function demo(): React.ReactNode {
+  const hash = location.hash;
+  // The design system's gallery.
+  if (hash === "#gallery") return show(lazy(() => import("./ui/gallery").then((m) => ({ default: m.Gallery }))));
+  // The Markdown renderer's demo.
+  if (hash === "#markdown") return show(lazy(() => import("./markdown/demo").then((m) => ({ default: m.MarkdownDemo }))));
+  // The code editor's demo.
+  if (hash === "#editor") return show(lazy(() => import("./editor/demo").then((m) => ({ default: m.EditorDemo }))));
+  // The git views: the real backend with ?folder=, or mocked in a browser.
+  if (hash === "#git") return show(lazy(() => import("./git/demo").then(async (m) => (await m.ready, { default: m.GitDemo }))));
+  // The chat on the real backend, at #chat (and #chat:<scene> for a recorded thread).
+  if (hash.startsWith("#chat") || String(import.meta.env.VITE_HARNESS ?? "").startsWith("chat")) return show(lazy(() => import("./chat/demo").then((m) => ({ default: m.ChatDemo }))));
+  // The settings window, the usage dashboard, the usage widget and missions.
+  const feature = /^#(prefs|dashboard|usage|missions)$/.exec(hash)?.[1] as "prefs" | "dashboard" | "usage" | "missions" | undefined;
+  if (feature) {
+    const FeaturesDemo = lazy(() => import("./dashboard/demo").then(async (m) => (await m.ready, { default: m.FeaturesDemo })));
+    return (
+      <Suspense>
+        <FeaturesDemo which={feature} />
+      </Suspense>
+    );
+  }
+  // The composer's demo, at #composer (and #composer:mention, #composer:command).
+  if (hash.startsWith("#composer")) return show(lazy(() => import("./composer/demo").then((m) => ({ default: m.ComposerDemo }))));
+  return null;
+}
+
+function show(Demo: React.ComponentType) {
+  return (
+    <Suspense>
+      <Demo />
+    </Suspense>
+  );
+}
 
 // The app itself: the workspace, or a detached window (src/app).
 const App = lazy(() => import("./app/app").then((m) => ({ default: m.App })));
@@ -38,46 +61,19 @@ class Crashed extends React.Component<{ children: React.ReactNode }, { error: Er
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    {location.hash === "#gallery" ? (
-      <Suspense>
-        <Gallery />
-      </Suspense>
-    ) : location.hash === "#markdown" ? (
-      <Suspense>
-        <MarkdownDemo />
-      </Suspense>
-    ) : location.hash === "#editor" ? (
-      <Suspense>
-        <EditorDemo />
-      </Suspense>
-    ) : location.hash === "#git" ? (
-      <Suspense>
-        <GitDemo />
-      </Suspense>
-    ) : location.hash.startsWith("#chat") || String(import.meta.env.VITE_HARNESS ?? "").startsWith("chat") ? (
-      <Suspense>
-        <ChatDemo />
-      </Suspense>
-    ) : FEATURE ? (
-      <Suspense>
-        <FeaturesDemo which={FEATURE} />
-      </Suspense>
-    ) : new URLSearchParams(location.search).get("window") === "settings" ? (
-      <Crashed>
-        <Suspense>
-          <Preferences />
-        </Suspense>
-      </Crashed>
-    ) : location.hash.startsWith("#composer") ? (
-      <Suspense>
-        <ComposerDemo />
-      </Suspense>
-    ) : (
-      <Crashed>
-        <Suspense>
-          <App />
-        </Suspense>
-      </Crashed>
-    )}
+    {(import.meta.env.DEV ? demo() : null) ??
+      (new URLSearchParams(location.search).get("window") === "settings" ? (
+        <Crashed>
+          <Suspense>
+            <Preferences />
+          </Suspense>
+        </Crashed>
+      ) : (
+        <Crashed>
+          <Suspense>
+            <App />
+          </Suspense>
+        </Crashed>
+      ))}
   </React.StrictMode>,
 );
