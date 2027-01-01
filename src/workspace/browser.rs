@@ -286,6 +286,15 @@ pub(super) struct CanvasEntry {
     pub platform: Option<crate::canvas::Platform>,
 }
 
+impl CanvasEntry {
+    pub(super) fn glyph(&self) -> Glyph {
+        match self.platform {
+            Some(crate::canvas::Platform::Web) => Glyph::Laptop,
+            _ => Glyph::Smartphone,
+        }
+    }
+}
+
 pub(super) fn canvases_in(roots: &[PathBuf]) -> Vec<CanvasEntry> {
     roots
         .iter()
@@ -1621,6 +1630,17 @@ impl Workspace {
 
     /// Show a canvas: the tab already showing it, or a new one.
     pub(super) fn open_canvas(&mut self, dir: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        // From a detached thread: tabs are in the main window, so it's done there.
+        if let Some(main) = self.main_window.filter(|main| *main != window.window_handle()) {
+            let (this, dir) = (cx.weak_entity(), dir.to_path_buf());
+            cx.defer(move |cx| {
+                let _ = main.update(cx, |_, window, cx| {
+                    window.activate_window();
+                    let _ = this.update(cx, |s, cx| s.open_canvas(&dir, window, cx));
+                });
+            });
+            return;
+        }
         let dir = dunce::canonicalize(&dir).unwrap_or_else(|_| dir.to_path_buf());
         let showing = self.tabs.iter().position(|t| match &t.kind {
             TabKind::Browser(id) => self.browsers.get(id).and_then(|b| b.as_ref().ok()).is_some_and(|b| b.read(cx).canvas_dir().as_deref() == Some(dir.as_path())),

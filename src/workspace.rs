@@ -2569,6 +2569,16 @@ impl Render for Workspace {
         self.prepare_ask_inputs(window, cx);
         // Thread links in what's drawn show each thread's name now.
         md::set_thread_names(self.projects.iter().flat_map(|p| &p.threads).filter_map(|t| Some((t.stored?, t.title.clone()))).collect());
+        // And canvas links, each canvas's.
+        md::set_canvases(
+            self.prototypes
+                .get(&self.current_project().path)
+                .into_iter()
+                .flatten()
+                .rev() // Of two folders' canvases by one name, the first is what a link opens.
+                .filter_map(|c| Some((c.dir.file_name()?.to_str()?.to_string(), (c.name.clone().into(), gpui_component::IconNamed::path(c.glyph())))))
+                .collect(),
+        );
         if std::mem::take(&mut self.focus_ask) {
             // Not while a message is being typed: the card can wait for a click or Tab.
             let typing = self.composer.read(cx).is_focused(window) && !self.composer.read(cx).value().trim().is_empty();

@@ -670,7 +670,9 @@ recipe app\"), make them on a prototyping canvas rather than as loose files: cal
 continue one); it returns the framework to follow. The canvas's HTML screens are the prototype, even for a \
 native mobile app: go straight to them. Get a native look in the HTML itself, following the platform's \
 conventions. Don't build and run a real app (Xcode, SwiftUI, Android Studio, Flutter, React Native) to screenshot \
-in a simulator or copy onto the canvas, unless the user asks for one.
+in a simulator or copy onto the canvas, unless the user asks for one. Whenever you tell the user about a canvas, \
+link it as `[its name](chat://canvas/<folder>)`, with its folder's name in `.chat/canvases/`: Chat shows the link as \
+a button that opens the board.
 
 When you search files from the shell, prefer ripgrep (`rg`) over `grep`: it respects .gitignore, skips binaries \
 and is faster on large trees. Fall back to `grep` only if `rg` is not installed.";

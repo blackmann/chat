@@ -351,11 +351,7 @@ impl Workspace {
             prototype_rows = prototype_rows.child(
                 item(
                     colors,
-                    icon(match canvas.platform {
-                        Some(crate::canvas::Platform::Web) => Glyph::Laptop,
-                        _ => Glyph::Smartphone,
-                    })
-                    .text_color(rgb(colors.muted)),
+                    icon(canvas.glyph()).text_color(rgb(colors.muted)),
                     &canvas.name,
                     label(colors, canvas.detail.clone()),
                 )

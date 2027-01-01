@@ -98,4 +98,6 @@ Screens link the way web pages do, so the prototype works anywhere:
 
 ## 6. Finish
 
+Link the canvas in your reply as `[its name](chat://canvas/<folder>)`, where `<folder>` is its folder in `.chat/canvases/`. Chat shows the link as a button that opens the board, so the user can get back to it after closing the tab. Do this in every reply that tells the user about the canvas, including after later changes, rather than only saying it's open beside the chat.
+
 Tell the user in a few sentences what's on the canvas: the screens in flow order and the decisions worth their attention. They can press Play on the board to click through it. Don't paste the HTML into the chat.

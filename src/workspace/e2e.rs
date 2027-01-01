@@ -4771,6 +4771,30 @@ fn a_message_from_another_thread_shows_who_sent_it_and_opens_it(cx: &mut TestApp
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }
 
+#[gpui::test]
+fn a_canvas_link_opens_its_board(cx: &mut TestAppContext) {
+    let _one = E2E.lock().unwrap_or_else(|e| e.into_inner());
+    let (project, config) = fixture();
+    crate::canvas::create(&project, "Recipes", crate::canvas::Platform::Web).unwrap();
+    let mut d = boot(cx, &config);
+    d.settle();
+    d.act(|s, _| {
+        let (key, roots) = (s.current_project().path.clone(), s.current_project().roots());
+        s.prototypes.insert(key, super::browser::canvases_in(&roots));
+    });
+    let tabs = d.read(|s| s.tabs.len());
+    let ws = d.ws.clone();
+    let open = d.cx.update(|_, cx| ws.update(cx, |s, cx| s.link_opener(cx)));
+    d.cx.update(|window, cx| open("chat://canvas/gone", window, cx));
+    d.settle();
+    assert_eq!(d.read(|s| s.tabs.len()), tabs, "nothing to open");
+    d.cx.update(|window, cx| open("chat://canvas/recipes", window, cx));
+    d.settle();
+    assert_eq!(d.read(|s| s.tabs.len()), tabs + 1, "it opens in a tab");
+    assert!(d.read(|s| matches!(s.tabs[s.active].kind, TabKind::Browser(_))));
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
 /// Show the thread with in-memory id `id` in the chat.
 fn show(d: &mut Driver, id: usize) {
     d.act(|s, cx| {
