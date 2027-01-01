@@ -21,6 +21,9 @@ use std::path::{Component, Path, PathBuf};
 
 /// Where a project's canvases are.
 pub const DIR: &str = ".chat/canvases";
+/// How agents link to a canvas: `[its name](chat://canvas/<folder>)`. Drawn as
+/// a chip with the canvas's name now, which opens its board.
+pub const LINK: &str = "chat://canvas/";
 pub const MANIFEST: &str = "canvas.json";
 pub const TOKENS: &str = "tokens.css";
 pub const KIT: &str = "kit.css";
@@ -533,6 +536,11 @@ pub fn save(dir: &Path, canvas: &Canvas) -> std::io::Result<()> {
     std::fs::write(dir.join(MANIFEST), text)
 }
 
+/// The folder name of the canvas a `chat://canvas/<folder>` link points to.
+pub fn linked(url: &str) -> Option<&str> {
+    url.strip_prefix(LINK).map(|folder| folder.trim_end_matches('/')).filter(|folder| !folder.is_empty())
+}
+
 /// The canvas in `dir` as an agent should hear about it: what it is, its
 /// screens in order with where each leads, and what's wrong.
 pub fn describe(dir: &Path, shown_as: &str) -> String {
@@ -542,6 +550,9 @@ pub fn describe(dir: &Path, shown_as: &str) -> String {
     };
     let frame = canvas.platform.frame(&canvas.frame).map_or(canvas.frame.as_str(), |f| f.name);
     let mut text = format!("Canvas “{}” ({} app, {frame}) at {shown_as}.", canvas.name, canvas.platform_name());
+    if let Some(folder) = dir.file_name().and_then(|f| f.to_str()).filter(|f| valid_id(f)) {
+        text.push_str(&format!("\nWhenever you tell the user about it, link it as [{}]({LINK}{folder}).", canvas.name.replace(['[', ']'], "")));
+    }
     if canvas.artboards.is_empty() {
         text.push_str("\nNo screens yet.");
     } else {
@@ -830,6 +841,9 @@ mod tests {
         save(&dir, &canvas).unwrap();
         let text = describe(&dir, ".chat/canvases/recipes");
         assert!(text.starts_with("Canvas “Recipes” (mobile app, iPhone 16) at .chat/canvases/recipes."), "{text}");
+        assert!(text.contains("link it as [Recipes](chat://canvas/recipes)."), "{text}");
+        assert_eq!(linked("chat://canvas/recipes"), Some("recipes"));
+        assert_eq!((linked("chat://canvas/"), linked("chat://thread/1")), (None, None));
         assert!(text.contains("- home “home” — screens/home.html (start) → recipe"), "{text}");
         assert!(text.contains("- recipe “recipe” — screens/recipe.html [iPhone SE] (file not written yet)"), "{text}");
         assert!(text.contains("Problems to fix:\n- Artboard \"recipe\" points to screens/recipe.html, which doesn't exist yet."), "{text}");

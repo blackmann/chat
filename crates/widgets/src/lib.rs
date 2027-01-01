@@ -16,4 +16,4 @@ pub mod terminal;
 pub mod theme;
 pub mod ui;
 
-use chat_core::{agent, icons, model};
+use chat_core::{agent, canvas, icons, model};

@@ -1231,6 +1231,16 @@ impl Workspace {
             if md::is_web(url) {
                 return cx.open_url(url);
             }
+            if let Some(folder) = crate::canvas::linked(url) {
+                this.update(cx, |s, cx| {
+                    let canvases = s.prototypes.get(&s.current_project().path);
+                    if let Some(dir) = canvases.and_then(|all| all.iter().find(|c| c.dir.ends_with(folder))).map(|c| c.dir.clone()) {
+                        s.open_canvas(&dir, window, cx);
+                    }
+                })
+                .ok();
+                return;
+            }
             match this.read_with(cx, |s, _| s.link_target(url)).ok().flatten() {
                 Some((path, _)) if window.modifiers().secondary(cx) && path.exists() => cx.reveal_path(&path),
                 Some((path, lines)) if path.is_file() => {

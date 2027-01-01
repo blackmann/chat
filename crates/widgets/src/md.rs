@@ -53,6 +53,17 @@ thread_local! {
     static THREAD_NAMES: std::cell::RefCell<std::collections::HashMap<i64, SharedString>> = Default::default();
 }
 
+thread_local! {
+    /// The showing project's canvases by folder name: their names and icons.
+    static CANVASES: std::cell::RefCell<std::collections::HashMap<String, (SharedString, SharedString)>> = Default::default();
+}
+
+/// Tell canvas links (see [`crate::canvas::LINK`]) what each canvas is called
+/// now, and its icon.
+pub fn set_canvases(canvases: std::collections::HashMap<String, (SharedString, SharedString)>) {
+    CANVASES.with_borrow_mut(|c| *c = canvases);
+}
+
 /// Tell thread links what each thread is called now.
 pub fn set_thread_names(names: std::collections::HashMap<i64, SharedString>) {
     THREAD_NAMES.with_borrow_mut(|n| *n = names);
@@ -220,6 +231,21 @@ impl Inline {
                     let chip = Style { chip: true, link: name.is_some().then(|| l.url.clone()), strike: name.is_none(), ..Style::default() };
                     self.push(&format!("{}{}{}", CHIP_LEAD, shown.replace(' ', "\u{a0}"), CHIP_TRAIL), &chip);
                     self.chips.push((start..self.text.len(), "app-icons/message.svg".into()));
+                }
+                // A canvas, by its name now; only a link while there's one to open.
+                Node::Link(l) if let Some(folder) = crate::canvas::linked(&l.url) => {
+                    let known = CANVASES.with_borrow(|c| c.get(folder).cloned());
+                    let link = known.is_some().then(|| l.url.clone());
+                    let (shown, icon) = known.unwrap_or_else(|| {
+                        let mut written = Inline::default();
+                        written.walk(&l.children, &Style::default(), Breaks::Soft);
+                        let name = if written.text.trim().is_empty() { folder.to_string() } else { written.text };
+                        (name.into(), "app-icons/laptop.svg".into())
+                    });
+                    let start = self.text.len();
+                    let chip = Style { chip: true, link, ..Style::default() };
+                    self.push(&format!("{}{}{}", CHIP_LEAD, shown.replace(' ', "\u{a0}"), CHIP_TRAIL), &chip);
+                    self.chips.push((start..self.text.len(), icon));
                 }
                 Node::Link(l) => self.walk(
                     &l.children,
@@ -1733,6 +1759,17 @@ mod tests {
         assert_eq!(super::thread_link("chat://thread/12"), Some(12));
         assert_eq!(super::thread_link("chat://files/a"), None);
         super::set_thread_names(Default::default());
+    }
+    #[test]
+    fn canvas_links_become_chips_that_open_while_the_canvas_is_there() {
+        super::set_canvases([("recipes".to_string(), ("Recipe app".into(), "app-icons/smartphone.svg".into()))].into());
+        let i = flatten("on [old name](chat://canvas/recipes) and [Gone](chat://canvas/gone)", Breaks::Hard);
+        assert_eq!(i.chips.len(), 2);
+        assert!(i.text[i.chips[0].0.clone()].contains("Recipe\u{a0}app"), "{:?}", i.text);
+        assert_eq!(i.chips[0].1.as_ref(), "app-icons/smartphone.svg");
+        assert!(i.text[i.chips[1].0.clone()].contains("Gone"));
+        assert_eq!(i.links.iter().map(|(_, u)| u.as_str()).collect::<Vec<_>>(), ["chat://canvas/recipes"]);
+        super::set_canvases(Default::default());
     }
     #[test]
     fn finds_paths_in_text() {
