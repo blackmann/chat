@@ -9,7 +9,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon, type ISearchOptions } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
-import { Terminal, type FontWeight } from "@xterm/xterm";
+import { Terminal, type FontWeight, type ILink, type ILinkProvider } from "@xterm/xterm";
 import { isMac } from "../ui/keys";
 import { ackTerminal, killTerminal, openTerminal, resizeTerminal, writeTerminal } from "./api";
 import { findColors, keyAction, opensLink, paste, rowHeight, smartCase, theme, toHex, trimUrl, URL_PATTERN, type Colors } from "./logic";
@@ -108,7 +108,8 @@ export class TerminalSession {
       cursorStyle: "block",
       cursorInactiveStyle: "block",
       drawBoldTextInBrightColors: false,
-      macOptionIsMeta: false,
+      // Option is Meta, as the GPUI terminal had it: ⌥ B sends ESC b, for the shell's word motions.
+      macOptionIsMeta: true,
       rightClickSelectsWord: false,
       // The app turns those into text itself, below, with ⌘ V as the GPUI terminal did.
       ignoreBracketedPasteMode: false,
@@ -124,6 +125,7 @@ export class TerminalSession {
     this.term.loadAddon(this.search);
     this.term.loadAddon(new Unicode11Addon());
     this.term.unicode.activeVersion = "11";
+    this.trackLinks();
     this.term.loadAddon(
       new WebLinksAddon(
         (event, uri) => {
@@ -142,6 +144,49 @@ export class TerminalSession {
     this.search.onDidChangeResults(({ resultIndex, resultCount }) => this.set({ find: { ...this.state.find, index: resultIndex, count: resultCount } }));
     // The GPUI terminal had no menu of its own, and the webview's is no use here.
     this.element.addEventListener("contextmenu", (event) => event.preventDefault());
+  }
+
+  private linkKey = false;
+  private hovered: ILink | null = null;
+
+  /** Whether ⌘ (Ctrl off the Mac) is held: only then is the link under the pointer underlined. */
+  setLinkKey(on: boolean) {
+    if (this.linkKey === on) return;
+    this.linkKey = on;
+    this.markLink();
+  }
+
+  private markLink() {
+    const marks = this.hovered?.decorations;
+    if (!marks) return;
+    marks.underline = this.linkKey;
+    marks.pointerCursor = this.linkKey;
+  }
+
+  /** Links found in the text come through here, so their underline follows the key rather than the pointer alone. */
+  private trackLinks() {
+    const register = this.term.registerLinkProvider.bind(this.term);
+    this.term.registerLinkProvider = (provider: ILinkProvider) =>
+      register({
+        provideLinks: (line, callback) =>
+          provider.provideLinks(line, (links) => {
+            for (const link of links ?? []) {
+              const { hover, leave } = link;
+              link.decorations = { underline: this.linkKey, pointerCursor: this.linkKey };
+              link.hover = (event, text) => {
+                this.hovered = link;
+                // xterm reads the marks before this runs: set again, they follow the key as it is now.
+                this.markLink();
+                hover?.call(link, event, text);
+              };
+              link.leave = (event, text) => {
+                if (this.hovered === link) this.hovered = null;
+                leave?.call(link, event, text);
+              };
+            }
+            callback(links);
+          }),
+      });
   }
 
   /** For useSyncExternalStore: the same function every render. */

@@ -77,8 +77,12 @@ export function TerminalView({ id, cwd, active, fontFamily, fontSize, fontWeight
     const held = (event: globalThis.KeyboardEvent | MouseEvent) => {
       const on = isMac ? event.metaKey : event.ctrlKey;
       wrapper.current?.toggleAttribute("data-link-key", on);
+      session.setLinkKey(on);
     };
-    const release = () => wrapper.current?.removeAttribute("data-link-key");
+    const release = () => {
+      wrapper.current?.removeAttribute("data-link-key");
+      session.setLinkKey(false);
+    };
     window.addEventListener("keydown", held, true);
     window.addEventListener("keyup", held, true);
     window.addEventListener("mousemove", held, true);
