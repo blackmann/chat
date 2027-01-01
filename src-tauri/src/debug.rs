@@ -5,7 +5,9 @@
 //! `CHAT_DEBUG_SOCKET=/tmp/chat.sock pnpm tauri dev`, then per connection send
 //! the webview's label on the first line and a script after it; the reply is
 //! the script's value as JSON. A first line of `!menu <item> [window]` picks
-//! a menu bar item instead, as a click or its shortcut would.
+//! a menu bar item instead, as a click or its shortcut would; `!windows`
+//! lists the windows and webviews open, and `!quit` leaves as ⌘Q does (the
+//! end-to-end suite in `e2e/` uses all three).
 use tauri::AppHandle;
 
 #[cfg(all(debug_assertions, unix))]
@@ -32,6 +34,19 @@ pub fn serve(app: &AppHandle) {
                     crate::menu::pick(&app, item, words.next());
                 }
                 let _ = stream.write_all(b"true");
+                continue;
+            }
+            if label.trim() == "!windows" {
+                let mut windows: Vec<String> = app.windows().into_keys().collect();
+                let mut webviews: Vec<String> = app.webviews().into_keys().collect();
+                windows.sort();
+                webviews.sort();
+                let _ = stream.write_all(serde_json::json!({ "windows": windows, "webviews": webviews }).to_string().as_bytes());
+                continue;
+            }
+            if label.trim() == "!quit" {
+                let _ = stream.write_all(b"true");
+                app.exit(0);
                 continue;
             }
             let reply = match app.get_webview(label.trim()) {

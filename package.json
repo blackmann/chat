@@ -7,6 +7,8 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "test": "vitest run",
+    "test:e2e": "node e2e/build.mjs && vitest run -c e2e/vitest.config.ts",
+    "test:e2e:run": "vitest run -c e2e/vitest.config.ts",
     "tauri": "tauri"
   },
   "dependencies": {
