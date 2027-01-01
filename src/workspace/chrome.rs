@@ -114,11 +114,15 @@ impl Day {
 /// times to go on goes last, among the older ones. Ties keep the stored order.
 pub(super) fn thread_order(threads: &[Thread], sort: ThreadSort, now: chrono::DateTime<chrono::Local>) -> Vec<(Day, usize)> {
     use chrono::TimeZone;
+    // A busy thread counts as active at `now`, the same instant a new one is
+    // given, rather than its own fresh clock read: that one can land a
+    // millisecond later and lift it over the new thread for a frame.
     let key = |t: &Thread| {
         if t.is_blank() {
             return Some(now.timestamp_millis());
         }
         match sort {
+            ThreadSort::LastActive if t.state.busy() => Some(now.timestamp_millis()),
             ThreadSort::LastActive => t.last_active(),
             ThreadSort::Created => t.started(),
         }
@@ -137,10 +141,12 @@ pub(super) fn thread_order(threads: &[Thread], sort: ThreadSort, now: chrono::Da
         }
     };
     // A hand-off's child opens from its card in the parent, not the list.
-    let mut order: Vec<(Option<i64>, usize)> = threads.iter().enumerate().filter(|(_, t)| !t.hidden).map(|(i, t)| (key(t), i)).collect();
-    // `None` sorts below every time.
-    order.sort_by(|a, b| b.0.cmp(&a.0));
-    order.into_iter().map(|(at, i)| (day(at), i)).collect()
+    let mut order: Vec<(bool, Option<i64>, usize)> =
+        threads.iter().enumerate().filter(|(_, t)| !t.hidden).map(|(i, t)| (t.is_blank(), key(t), i)).collect();
+    // New threads lead whatever their time; then newest first, and `None`
+    // sorts below every time.
+    order.sort_by(|a, b| (b.0, b.1).cmp(&(a.0, a.1)));
+    order.into_iter().map(|(_, at, i)| (day(at), i)).collect()
 }
 
 pub fn tab_glyph(kind: &TabKind) -> Icon {
@@ -767,14 +773,14 @@ impl Workspace {
     }
 
     /// The order tabs are listed in: the chat, pinned tabs, then the rest.
-    fn tab_order(&self) -> Vec<usize> {
+    pub(super) fn tab_order(&self) -> Vec<usize> {
         let (mut order, rest): (Vec<usize>, Vec<usize>) = (0..self.tabs.len()).partition(|i| self.tabs[*i].fixed());
         order.extend(rest);
         order
     }
 
     /// A tab's icon and its color.
-    fn tab_mark(&self, kind: &TabKind, colors: Palette, cx: &App) -> (Icon, u32) {
+    pub(super) fn tab_mark(&self, kind: &TabKind, colors: Palette, cx: &App) -> (Icon, u32) {
         match kind {
             TabKind::File(path) => {
                 let (path, tint) = super::file_kind::file_kind(path);
@@ -1893,7 +1899,7 @@ fn reveal_item(editors: &crate::editors::Editors, path: &Path) -> crate::menu::E
 #[cfg(test)]
 mod thread_order_tests {
     use super::{Day, thread_order};
-    use crate::model::{Block, Message, Thread};
+    use crate::model::{Block, Message, Thread, ThreadState};
     use crate::settings::ThreadSort;
     use chrono::TimeZone;
 
@@ -1931,6 +1937,21 @@ mod thread_order_tests {
             ids(ThreadSort::Created),
             [(Day::Today, 4), (Day::Today, 3), (Day::Yesterday, 2), (Day::Older, 1), (Day::Older, 5)]
         );
+    }
+
+    /// A running thread stays below a new one: it is active "now" too, but
+    /// never later than the new thread's now.
+    #[test]
+    fn a_new_thread_stays_above_a_running_one() {
+        let now = chrono::Local::now();
+        let mut running = thread(1, &[now.timestamp_millis() - 1_000]);
+        running.state = ThreadState::Running;
+        let threads = vec![running, Thread::new(2, 0)];
+        for _ in 0..50 {
+            let ids: Vec<usize> = thread_order(&threads, ThreadSort::LastActive, now).into_iter().map(|(_, i)| threads[i].id).collect();
+            assert_eq!(ids, [2, 1]);
+            std::thread::sleep(std::time::Duration::from_micros(200));
+        }
     }
 }
 

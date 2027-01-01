@@ -226,6 +226,14 @@ fn mark(colors: Palette, square: bool, on: bool) -> Div {
 
 /// "Question: answer", the question muted.
 fn span_pair(colors: Palette, name: &str, answer: &str) -> Div {
+    // A short name leads the answer on its line. A long one, as when a
+    // question has no title and its whole prompt names it, would leave the
+    // answer no room, squeezed to a word a line, so the answer goes under it.
+    if name.chars().count() > 32 {
+        return col()
+            .child(div().text_color(rgb(colors.muted)).child(name.to_string()))
+            .child(div().child(answer.to_string()));
+    }
     row()
         .items_start()
         .gap_1()
@@ -1034,11 +1042,14 @@ impl Workspace {
             Some(AskOutcome::Answered(answers)) if !answers.is_empty() => {
                 let mut list = col().pl(px(22.)).gap(px(2.)).text_size(small);
                 for (name, answer) in answers {
-                    list = list.child(
-                        div()
-                            .line_height(relative(1.5))
-                            .child(span_pair(colors, name, answer)),
-                    );
+                    // A lone question named by its prompt is already the
+                    // card's heading: just the answer, then.
+                    let pair = if answers.len() == 1 && name.trim() == ask.message.trim() {
+                        div().child(answer.clone())
+                    } else {
+                        span_pair(colors, name, answer)
+                    };
+                    list = list.child(div().line_height(relative(1.5)).child(pair));
                 }
                 return card(colors).my_1().child(body.child(list));
             }

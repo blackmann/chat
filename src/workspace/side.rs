@@ -453,34 +453,35 @@ impl Workspace {
         }
     }
 
-    /// The files and pages open in tabs, listed above the tree: a click shows
-    /// one, and a close button comes up on the right under the pointer.
-    fn open_tabs_list(&self, cx: &mut Context<Self>) -> Option<(usize, Div)> {
+    /// Every tab but the chat, listed above the tree in the order the title
+    /// shows them: a click shows one, and a close button comes up on the right
+    /// under the pointer. Pinned tabs come apart from the rest, to stay put
+    /// above them while the rest scroll.
+    fn open_tabs_list(&self, cx: &mut Context<Self>) -> Option<(usize, Option<Div>, Div)> {
         let colors = palette(cx);
-        // Files, and pages: the browser's and the prototypes'.
-        let open_tabs: Vec<(usize, usize, TabKind)> = self
-            .tabs
-            .iter()
-            .enumerate()
-            .filter(|(_, t)| matches!(t.kind, TabKind::File(_) | TabKind::Browser(_)))
-            .map(|(i, t)| (i, t.id, t.kind.clone()))
+        let open_tabs: Vec<(usize, usize, TabKind, bool)> = self
+            .tab_order()
+            .into_iter()
+            .map(|i| (i, &self.tabs[i]))
+            .filter(|(_, t)| t.kind != TabKind::Chat)
+            .map(|(i, t)| (i, t.id, t.kind.clone(), t.fixed()))
             .collect();
         if open_tabs.is_empty() {
             return None;
         }
         let count = open_tabs.len();
+        let mut fixed: Option<Div> = None;
         let mut list = col().py_1();
-        for (index, id, kind) in open_tabs {
+        for (index, id, kind, pinned) in open_tabs {
             let active = self.active == index;
             let group = SharedString::from(format!("open-tab-{id}"));
-            // A file: its name, its folder after it, and its kind's icon. A page:
-            // its title, then "Prototype" or where it is.
-            let (name, detail, lead) = match &kind {
+            // A file: its name, its folder after it. A page: its title, then
+            // "Prototype" or where it is. Anything else: as its tab names it.
+            let (name, detail) = match &kind {
                 TabKind::File(path) => {
                     let relative = self.relative(path);
                     let (name, dir) = split_path(&relative);
-                    let (glyph, tint) = super::file_kind::file_kind(path);
-                    (name.to_string(), dir.to_string(), icon(Icon::empty().path(glyph)).text_color(rgb(tint.color(colors))))
+                    (name.to_string(), dir.to_string())
                 }
                 TabKind::Browser(page) => {
                     let browser = self.browsers.get(page).and_then(|b| b.as_ref().ok()).map(|b| b.read(cx));
@@ -489,14 +490,15 @@ impl Workspace {
                         Some(b) => b.url.split_once("://").map_or(b.url.as_str(), |(_, rest)| rest).trim_end_matches('/').to_string(),
                         None => String::new(),
                     };
-                    let glyph = self.browser_glyph(*page, cx);
-                    (self.browser_label(*page, cx).0, where_, icon(glyph).text_color(rgb(if active { colors.blue } else { colors.muted })))
+                    (self.browser_label(*page, cx).0, where_)
                 }
-                _ => continue,
+                _ => self.tab_name(&kind, cx),
             };
+            let (glyph, tint) = self.tab_mark(&kind, colors, cx);
+            let tint = if matches!(kind, TabKind::Browser(_)) && active { colors.blue } else { tint };
+            let lead = icon(glyph).text_color(rgb(tint));
             let detail = (!detail.is_empty()).then(|| (SharedString::from(detail), Hsla::from(rgb(colors.quiet))));
-            list = list.child(
-                row()
+            let item = row()
                     .id(("open-tab", id))
                     .debug_selector(move || format!("open-tab-{index}"))
                     .group(group.clone())
@@ -510,7 +512,7 @@ impl Workspace {
                     .map(|s| if active { s.bg(rgb(colors.selected)) } else { s.hover(|s| s.bg(rgb(colors.hover))) })
                     .child(lead)
                     .child(line_with_detail(name, detail, 18.).flex_1().min_w_0())
-                    .child(
+                    .when(!pinned, |s| s.child(
                         div().opacity(0.).group_hover(group, |s| s.opacity(1.)).child(
                             Button::new(("open-tab-close", id))
                                 .icon(icon(IconName::Close))
@@ -524,7 +526,7 @@ impl Workspace {
                                     }
                                 })),
                         ),
-                    )
+                    ))
                     .on_mouse_down(MouseButton::Middle, cx.listener(move |s, _, _, cx| {
                         if let Some(i) = s.tabs.iter().position(|t| t.id == id) {
                             s.close(i, cx);
@@ -540,10 +542,14 @@ impl Workspace {
                             s.active = i;
                             cx.notify();
                         }
-                    })),
-            );
+                    }));
+            if pinned {
+                fixed = Some(fixed.unwrap_or_else(|| col().pt_1()).child(item));
+            } else {
+                list = list.child(item);
+            }
         }
-        Some((count, list))
+        Some((count, fixed, list))
     }
 
     fn files_page(&self, cx: &mut Context<Self>) -> Div {
@@ -816,15 +822,17 @@ impl Workspace {
                 .child(div().id("side-page").size_full().overflow_y_scroll().map(own_axis).track_scroll(&self.side_scroll).child(page))
                 .children(scroll_fades(colors.chrome, LIST_FADE, &self.side_scroll))
                 .vertical_scrollbar(&self.side_scroll);
-            // Files open in tabs sit above the tree, scrolling on their own;
+            // The open tabs sit above the tree, scrolling on their own;
             // the divider between the two sets how tall the list is.
             match (self.side, self.side == Side::Files && !self.current_project().roots().is_empty()) {
                 (Side::Files, true) => match self.open_tabs_list(cx) {
-                    Some((count, list)) => {
+                    Some((count, fixed, list)) => {
                         use gpui_component::resizable::{resizable_panel, v_resizable};
                         let open = col()
                             .size_full()
                             .child(section(colors, "Open", Some(count)).flex_shrink_0())
+                            // Pinned tabs hold still above the scrolling rest.
+                            .children(fixed.map(|f| f.flex_shrink_0()))
                             .child(
                                 div()
                                     .relative()
