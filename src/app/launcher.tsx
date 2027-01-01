@@ -50,7 +50,7 @@ export function ShellLauncher() {
       .filter((t) => !t.blank && !t.hidden && t.id !== view?.thread)
       .map((t) => ({ id: t.id, project: projects[i].id, title: t.title, detail: several ? projects[i].name : undefined, icon: "message" as const, activeAt: t.active_at })),
   );
-  const commands: LauncherCommand[] = COMMANDS.filter((c) => c.run || c.id === "find").map((c) => ({ id: c.id, title: c.title, keys: bindings(c.id), run: () => void run(c.id) }));
+  const commands: LauncherCommand[] = COMMANDS.filter((c) => c.run || c.id === "find").map((c) => ({ id: c.id, title: c.title, keys: bindings(c.id === "find_in_thread" ? "find" : c.id), run: () => void run(c.id) }));
 
   if (!launcher) return null;
   return (

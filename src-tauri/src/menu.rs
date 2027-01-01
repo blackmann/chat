@@ -95,7 +95,12 @@ pub fn build(app: &AppHandle, word_wrap: bool) -> tauri::Result<Menu<Wry>> {
 
 /// A menu item was picked: tell the focused window, flipping Word Wrap first.
 pub fn on_event(handle: &AppHandle, event: MenuEvent) {
-    let id = event.id().as_ref().to_string();
+    pick(handle, event.id().as_ref(), None);
+}
+
+/// Act on the item `id`, telling the focused window, or `window` when given (the debug socket's).
+pub fn pick(handle: &AppHandle, id: &str, window: Option<&str>) {
+    let id = id.to_string();
     if !ACTIONS.contains(&id.as_str()) {
         return;
     }
@@ -112,7 +117,7 @@ pub fn on_event(handle: &AppHandle, event: MenuEvent) {
     }
     // Windows hold their interface as a child webview: the window's label is the target.
     let focused = handle.windows().into_iter().find(|(_, w)| w.is_focused().unwrap_or(false)).map(|(label, _)| label);
-    let target = focused.unwrap_or_else(|| crate::state::MAIN.to_string());
+    let target = window.map(str::to_string).or(focused).unwrap_or_else(|| crate::state::MAIN.to_string());
     use tauri::Emitter;
     let _ = handle.emit_to(target, emit::MENU, serde_json::json!({ "action": id }));
 }

@@ -4,7 +4,8 @@
 //!
 //! `CHAT_DEBUG_SOCKET=/tmp/chat.sock pnpm tauri dev`, then per connection send
 //! the webview's label on the first line and a script after it; the reply is
-//! the script's value as JSON (`scripts/debug-eval.sh` wraps this).
+//! the script's value as JSON. A first line of `!menu <item> [window]` picks
+//! a menu bar item instead, as a click or its shortcut would.
 use tauri::AppHandle;
 
 #[cfg(all(debug_assertions, unix))]
@@ -25,6 +26,14 @@ pub fn serve(app: &AppHandle) {
                 continue;
             }
             let (label, script) = input.split_once('\n').unwrap_or(("ui", input.as_str()));
+            if let Some(asked) = label.trim().strip_prefix("!menu ") {
+                let mut words = asked.split_whitespace();
+                if let Some(item) = words.next() {
+                    crate::menu::pick(&app, item, words.next());
+                }
+                let _ = stream.write_all(b"true");
+                continue;
+            }
             let reply = match app.get_webview(label.trim()) {
                 Some(webview) => {
                     let (tx, rx) = std::sync::mpsc::channel();

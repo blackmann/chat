@@ -8,7 +8,9 @@ import { openBrowser } from "../browser";
 // Views that own a command's meaning while they show (the editor's Find, the
 // chat's Add to Chat) `provide` a handler; the last provided wins and goes
 // away with its view. A command with nothing to do lets its key through.
-import { ipc, type MenuAction } from "../ipc";
+import { ipc, settingsStore, type MenuAction } from "../ipc";
+import { pickedSymbol } from "../editor";
+import { notice } from "../lsp";
 import { isMac } from "../ui";
 import * as ws from "./workspace";
 import { chrome, setChrome } from "./chrome-state";
@@ -51,8 +53,8 @@ function searchProject() {
 }
 
 /** ⌘ F, as find.rs: the editor's own find in a file's tab, else the
- *  thread's, bringing the chat tab forward. Terminals and focused editors
- *  take the key themselves before it gets here. */
+ *  thread's. Terminals and focused editors take the key themselves before
+ *  it gets here. */
 function find(): boolean {
   const el = document.querySelector<HTMLElement>('.pane[data-kind="file"]:not([hidden]) .cm-editor');
   const editor = el && EditorView.findFromDOM(el);
@@ -61,6 +63,11 @@ function find(): boolean {
     openSearchPanel(editor);
     return true;
   }
+  return findInThread();
+}
+
+/** The thread's find bar (the launcher's Find in Thread), bringing the chat tab forward. */
+function findInThread(): boolean {
   const thread = ws.currentThread();
   if (ws.isDetached || thread == null) return false;
   ws.closeDashboard();
@@ -70,11 +77,16 @@ function find(): boolean {
   return threadFind(thread, "open", fresh);
 }
 
-/** ⌘ G, ⌘ ⇧ G: through the thread's matches while its find bar is open. */
+/** ⌘ G, ⌘ ⇧ G: through the thread's matches while its find bar is open, whichever tab shows. */
 function stepFind(ask: "next" | "previous"): boolean {
   const thread = ws.currentThread();
-  if (ws.isDetached || thread == null || ws.activeTab()?.kind.kind !== "chat") return false;
+  if (ws.isDetached || thread == null) return false;
   return threadFind(thread, ask);
+}
+
+function lookPicked(kind: "definition" | "references") {
+  if (pickedSymbol.current) pickedSymbol.current.look(kind);
+  else notice("Click a symbol first");
 }
 
 const saveActiveTab = () => {
@@ -98,13 +110,16 @@ export const COMMANDS: Command[] = [
   { id: "open_terminal", title: "Terminal", keys: ["ctrl-`", "secondary-shift-t"], menu: "open_terminal", run: () => chrome.set({ ...chrome.get(), terminalAsk: Date.now() }) },
   { id: "open_browser", title: "Browser", keys: ["secondary-shift-b"], menu: "open_browser", run: () => void openBrowser() },
   { id: "preferences", title: "Settings", keys: ["secondary-,"], menu: "preferences", run: () => void openPreferences() },
-  { id: "word_wrap", title: "Word wrap", menu: "word_wrap", run: () => true },
+  // The menu bar's item flips the setting itself (menu.rs), so it isn't tied to this one.
+  { id: "word_wrap", title: "Word wrap", run: () => void ipc.updateSettings({ word_wrap: !settingsStore.get()?.word_wrap }).catch(() => {}) },
   { id: "add_to_chat", title: "Add to chat", keys: ["secondary-l"] },
-  { id: "go_to_definition", title: "Go to definition", keys: ["f12"] },
-  { id: "find_references", title: "Find references", keys: ["shift-f12"] },
+  // A file's tab looks up the symbol at its caret; elsewhere, the one last clicked in a diff.
+  { id: "go_to_definition", title: "Go to definition", keys: ["f12"], run: () => lookPicked("definition") },
+  { id: "find_references", title: "Find references", keys: ["shift-f12"], run: () => lookPicked("references") },
   { id: "go_back", title: "Go back", keys: ["ctrl--"], run: goBack },
   { id: "go_forward", title: "Go forward", keys: ["ctrl-shift--"], run: goForward },
   { id: "find", title: "Find", keys: ["secondary-f"], run: find },
+  { id: "find_in_thread", title: "Find in Thread", run: findInThread },
   { id: "find_next", title: "Find next", keys: ["secondary-g"], run: () => stepFind("next") },
   { id: "find_previous", title: "Find previous", keys: ["secondary-shift-g"], run: () => stepFind("previous") },
   { id: "find_in_files", title: "Go to file", keys: ["secondary-shift-o"], run: () => {
@@ -146,10 +161,28 @@ export function run(id: string): boolean {
   return result !== false;
 }
 
+// A combo bound both in the menu bar and here must act once. On the Mac the
+// interface is a child webview, which wry keeps out of key equivalents
+// (WryWebView's performKeyEquivalent says no), so the menu takes those combos
+// and the page never hears them; a window whose page hears them first
+// (Settings) cancels the menu's by handling it. Should both ever arrive, the
+// second, from the other side, is dropped.
+let last = { id: "", from: "", at: 0 };
+const TWICE = 250;
+
+/** Run a command for a key press or a menu pick; says whether anything ran. */
+export function runFrom(from: "key" | "menu", id: string): boolean {
+  const now = performance.now();
+  if (last.id === id && last.from !== from && now - last.at < TWICE) return true;
+  const ran = run(id);
+  if (ran) last = { id, from, at: now };
+  return ran;
+}
+
 /** The menu bar's item, as the backend's `menu` event names it. */
 export function runMenu(action: MenuAction) {
   const c = COMMANDS.find((c) => c.menu === action);
-  if (c) run(c.id);
+  if (c) runFrom("menu", c.id);
 }
 
 // ── Keys ────────────────────────────────────────────────────────────────────
