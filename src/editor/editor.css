@@ -1,0 +1,649 @@
+/*
+ * Code, as the GPUI app's file pane and diff tabs drew it: the editor font at
+ * its size, lines never tighter than 19px (20px in diffs), quiet numbers, and
+ * One Light / One Dark colours from theme.css.
+ */
+
+.code-editor,
+.diff-view,
+.code-card {
+  /* The picked symbol's uses, its writes, and lines a link jumped to. */
+  --sym-read: light-dark(#2f6fde2e, #74ade83d);
+  --sym-write: light-dark(#a86a003d, #e5c07b47);
+  --flash: light-dark(#a86a0038, #e5c07b38);
+  --diff-line: max(20px, var(--editor-line));
+}
+
+/* ── Syntax ──────────────────────────────────────────────────────────────── */
+
+.sx-keyword { color: var(--syntax-keyword); }
+.sx-comment { color: var(--syntax-comment); }
+.sx-string { color: var(--syntax-string); }
+.sx-string-special { color: var(--syntax-string-special); }
+.sx-number { color: var(--syntax-number); }
+.sx-type { color: var(--syntax-type); }
+.sx-function { color: var(--syntax-function); }
+.sx-property { color: var(--syntax-property); }
+.sx-attribute { color: var(--syntax-attribute); }
+.sx-tag { color: var(--syntax-tag); }
+.sx-label { color: var(--syntax-label); }
+.sx-special { color: var(--syntax-variable-special); }
+.sx-operator { color: var(--syntax-operator); }
+.sx-preproc { color: var(--syntax-preproc); }
+.sx-link { color: var(--syntax-link-text); }
+.sx-url { color: var(--syntax-link-uri); }
+.sx-strong { font-weight: 600; }
+.sx-emphasis { font-style: italic; }
+.sx-invalid { color: var(--red); }
+
+/* ── The editor ──────────────────────────────────────────────────────────── */
+
+.code-editor,
+.diff-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--background);
+}
+
+.code-editor-host {
+  flex: 1;
+  min-height: 0;
+}
+
+.code-editor-host .cm-editor {
+  height: 100%;
+  background: var(--background);
+  color: var(--code);
+}
+.code-editor-host .cm-editor.cm-focused {
+  outline: none;
+}
+
+.code-editor-host .cm-scroller {
+  font-family: var(--editor-font);
+  font-size: var(--editor-size);
+  font-weight: var(--mono-weight);
+  line-height: var(--editor-line);
+  -webkit-font-smoothing: antialiased;
+}
+
+.code-editor-host .cm-content {
+  padding: 4px 0 16px;
+  caret-color: var(--blue);
+}
+.code-editor-host .cm-line {
+  padding: 0 16px 0 4px;
+}
+.code-editor-host .cm-cursor {
+  border-left: 2px solid var(--blue);
+}
+
+.code-editor-host .cm-gutters {
+  background: var(--background);
+  border: none;
+  color: var(--quiet);
+}
+.code-editor-host .cm-lineNumbers .cm-gutterElement {
+  padding: 0 2px 0 6px;
+  min-width: 32px;
+}
+.code-editor-host .cm-activeLineGutter {
+  background: transparent;
+  color: var(--text);
+}
+.code-editor-host .cm-activeLine {
+  /* Colours alone: a shorthand would drop indent guides' image. */
+  background-color: var(--syntax-active-line);
+}
+.code-editor-host .cm-selectionBackground,
+.code-editor-host .cm-editor.cm-focused .cm-selectionBackground,
+.code-editor-host .cm-content ::selection {
+  background: color-mix(in srgb, var(--blue) 28%, transparent);
+}
+.code-editor-host .cm-selectionMatch,
+.code-editor-host .cm-searchMatch {
+  background: color-mix(in srgb, var(--amber) 22%, transparent);
+  border-radius: 2px;
+}
+.code-editor-host .cm-searchMatch-selected {
+  background: color-mix(in srgb, var(--amber) 45%, transparent);
+}
+.code-editor-host .cm-specialChar {
+  color: var(--red);
+}
+
+/* CodeMirror's own find panel is kept out of sight: ours floats instead. */
+.code-editor-host .cm-panels-top {
+  display: none;
+}
+
+/* ── Picking lines ───────────────────────────────────────────────────────── */
+
+.cm-pick-gutter .cm-gutterElement {
+  cursor: pointer;
+}
+.cm-pick {
+  width: 22px;
+  height: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+.cm-pick-mark {
+  width: 16px;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  background: var(--blue);
+  color: var(--primary-text);
+  opacity: 0;
+}
+.cm-pick[data-kind="hover"] .cm-pick-mark,
+.cm-pick[data-kind="single"] .cm-pick-mark,
+.cm-pick-gutter .cm-gutterElement:hover .cm-pick-mark {
+  opacity: 1;
+}
+/* Picked lines draw as one pill down the gutter, its `+` at the top. */
+.cm-pick[data-kind="first"],
+.cm-pick[data-kind="mid"],
+.cm-pick[data-kind="last"] {
+  align-items: stretch;
+}
+.cm-pick[data-kind="first"] .cm-pick-mark,
+.cm-pick[data-kind="mid"] .cm-pick-mark,
+.cm-pick[data-kind="last"] .cm-pick-mark {
+  height: auto;
+  opacity: 1;
+  align-items: flex-start;
+}
+.cm-pick[data-kind="first"] .cm-pick-mark {
+  margin-top: calc((var(--row-height, var(--editor-line)) - 16px) / 2);
+  padding-top: 2.5px;
+  border-radius: 8px 8px 0 0;
+}
+.cm-pick[data-kind="mid"] .cm-pick-mark {
+  border-radius: 0;
+}
+.cm-pick[data-kind="last"] .cm-pick-mark {
+  margin-bottom: calc((var(--row-height, var(--editor-line)) - 16px) / 2);
+  border-radius: 0 0 8px 8px;
+}
+.code-editor-host .cm-line.cm-picked,
+.code-editor-host .cm-line.cm-picked.cm-activeLine {
+  background-color: var(--selected);
+}
+
+/* ── Change bars, and the lines a change replaced ────────────────────────── */
+
+.cm-bar {
+  width: 13px;
+  height: 100%;
+  display: flex;
+  justify-content: center;
+}
+.cm-bar[data-toggles] {
+  cursor: pointer;
+}
+.cm-bar i {
+  position: relative;
+  width: 3px;
+  height: 100%;
+}
+.cm-bar[data-mark="added"] i {
+  background: var(--green);
+}
+.cm-bar[data-mark="modified"] i {
+  background: var(--amber);
+}
+.cm-bar[data-mark="old"] i {
+  background: var(--red);
+}
+/* Nothing is left of these lines: a notch where they were. */
+.cm-bar[data-mark="removed-above"] i::after,
+.cm-bar[data-mark="removed-below"] i::after {
+  content: "";
+  position: absolute;
+  left: -2px;
+  width: 7px;
+  height: 2px;
+  background: var(--red);
+}
+.cm-bar[data-mark="removed-above"] i::after {
+  top: 0;
+}
+.cm-bar[data-mark="removed-below"] i::after {
+  bottom: 0;
+}
+.code-editor-host .cm-old-gutter {
+  background: var(--red-tint);
+}
+.cm-old-lines {
+  background: var(--red-tint);
+}
+.cm-old-line {
+  padding: 0 16px 0 4px;
+  color: var(--code);
+  white-space: pre;
+  line-height: var(--editor-line);
+}
+
+/* ── Marks ───────────────────────────────────────────────────────────────── */
+
+.cm-sym {
+  background: var(--sym-read);
+}
+.cm-sym-write {
+  background: var(--sym-write);
+}
+.cm-link,
+.cm-link * {
+  color: var(--blue) !important;
+  text-decoration: underline 1px;
+  text-underline-offset: 2px;
+}
+.cm-linking .cm-link {
+  cursor: pointer;
+}
+
+/* Lit, held, then faded: the old app's 0.7s hold and 0.8s fade. */
+.cm-flash-0 {
+  animation: cm-flash-0 1.5s linear;
+}
+.cm-flash-1 {
+  animation: cm-flash-1 1.5s linear;
+}
+@keyframes cm-flash-0 {
+  0%, 46.7% { background-color: var(--flash); }
+  100% { background-color: transparent; }
+}
+@keyframes cm-flash-1 {
+  0%, 46.7% { background-color: var(--flash); }
+  100% { background-color: transparent; }
+}
+
+.cm-blame {
+  margin-left: 48px;
+  color: var(--quiet);
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.cm-blame svg {
+  margin-right: 4px;
+  vertical-align: -1px;
+}
+.cm-blame:hover {
+  color: var(--muted);
+}
+
+.code-editor-host .cm-guides {
+  background-image: repeating-linear-gradient(to right, var(--row-border) 0 1px, transparent 1px var(--guide-step));
+  background-position: 4px 0;
+  background-repeat: no-repeat;
+  background-size: calc(var(--guides) * var(--guide-step)) 100%;
+}
+
+/* ── Find ────────────────────────────────────────────────────────────────── */
+
+.editor-find {
+  position: absolute;
+  top: 8px;
+  right: 18px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: 440px;
+  max-width: calc(100% - 36px);
+  height: 34px;
+  padding: 0 4px 0 6px;
+  border: 1px solid var(--popover-border);
+  border-radius: 8px;
+  background: var(--popover);
+  box-shadow: var(--shadow-md);
+  font-family: var(--ui-font);
+}
+.editor-find-field {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding-left: 4px;
+}
+.editor-find-icon {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.editor-find-field input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--ui-12);
+}
+.editor-find-field input::placeholder {
+  color: var(--quiet);
+}
+.editor-find-count {
+  flex-shrink: 0;
+  padding: 0 4px;
+  font-size: calc(var(--ui-size) * 11.5 / 13);
+  color: var(--quiet);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ── Cards ───────────────────────────────────────────────────────────────── */
+
+.code-card {
+  position: fixed;
+  z-index: 1;
+  background: var(--popover);
+  border: 1px solid var(--popover-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  font-family: var(--ui-font);
+  color: var(--text);
+  animation: popover-in 150ms var(--ease-out-quint);
+}
+.hover-card {
+  max-width: 440px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+.hover-card-body > * + * {
+  border-top: 1px solid var(--popover-border);
+}
+.hover-card-code {
+  margin: 0;
+  padding: 8px 12px;
+  font-family: var(--mono-font);
+  font-size: var(--mono-size);
+  font-weight: var(--mono-weight);
+  line-height: 1.6;
+  color: var(--code);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.hover-card-text {
+  padding: 8px 12px;
+  font-size: var(--ui-12);
+  line-height: 1.5;
+}
+.hover-card-text p {
+  margin: 0;
+}
+.hover-card-text p + p {
+  margin-top: 6px;
+}
+.hover-card-text code {
+  font-size: var(--mono-11);
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--hover);
+}
+
+.blame-card {
+  width: 340px;
+  padding: 8px 12px;
+}
+.blame-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.blame-card-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.blame-card-icon {
+  color: var(--muted);
+}
+.blame-card-sha {
+  font-family: var(--mono-font);
+  font-size: var(--ui-12);
+  color: var(--blue);
+}
+.blame-card-sha[data-link] {
+  cursor: pointer;
+}
+.blame-card-sha[data-link]:hover {
+  text-decoration: underline;
+}
+.blame-card-fill {
+  flex: 1;
+}
+.blame-card-meta {
+  display: flex;
+  gap: 6px;
+  font-size: var(--ui-12);
+  color: var(--muted);
+}
+.blame-card-author {
+  color: var(--text);
+  font-weight: 500;
+}
+.blame-card-summary {
+  font-size: calc(var(--ui-size) * 12.5 / 13);
+  line-height: 1.4;
+}
+.blame-card-muted {
+  color: var(--muted);
+}
+
+/* ── Code blocks ─────────────────────────────────────────────────────────── */
+
+.code-block,
+.hover-card-code {
+  tab-size: 4;
+}
+.code-block {
+  margin: 0;
+  padding: 8px 12px;
+  overflow-x: auto;
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  color: var(--code);
+  font-family: var(--mono-font);
+  font-size: var(--mono-size);
+  font-weight: var(--mono-weight);
+  line-height: 1.6;
+}
+
+/* ── Pane headers ────────────────────────────────────────────────────────── */
+
+.pane-header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--row-border);
+  font-family: var(--mono-font);
+  font-size: var(--mono-size);
+  font-weight: var(--mono-weight);
+  color: var(--text);
+  background: var(--background);
+}
+.pane-header-icon {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.pane-header-path {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.pane-header-dir {
+  min-width: 0;
+  flex-shrink: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+.pane-header-name {
+  flex-shrink: 0;
+}
+.pane-header-trailing {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-family: var(--ui-font);
+}
+.pill-ui {
+  font-family: var(--ui-font);
+}
+
+/* ── Diffs ───────────────────────────────────────────────────────────────── */
+
+.diff-view {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--background);
+}
+.diff-loading {
+  padding: 12px;
+  color: var(--muted);
+  font-size: var(--ui-12);
+}
+.cm-diff {
+  --row-height: var(--diff-line);
+}
+.cm-diff .cm-scroller {
+  line-height: var(--diff-line);
+}
+.cm-diff .cm-content {
+  padding: 0 0 16px;
+}
+.cm-diff .cm-cursorLayer {
+  display: none;
+}
+.cm-diff .cm-lineNumbers .cm-gutterElement {
+  padding: 0 12px 0 8px;
+}
+.cm-diff .cm-activeLineGutter {
+  color: var(--quiet);
+}
+.cm-diff .cm-activeLine {
+  background-color: transparent;
+}
+/* The cursor's row, once there is one: a click put it there. */
+.cm-diff[data-touched] .cm-activeLine {
+  background-color: var(--hover);
+}
+.cm-diff .cm-line.cm-diff-add,
+.cm-diff .cm-diff-add-gutter {
+  background-color: var(--green-tint);
+}
+.cm-diff .cm-line.cm-diff-del,
+.cm-diff .cm-diff-del-gutter {
+  background-color: var(--red-tint);
+}
+.cm-diff .cm-line.cm-picked,
+.cm-diff .cm-picked-gutter {
+  background-color: var(--selected);
+}
+.cm-diff-bar {
+  width: 3px;
+  height: 100%;
+}
+.cm-diff-bar[data-bar="added"] {
+  background: var(--green);
+}
+.cm-diff-bar[data-bar="removed"] {
+  background: var(--red);
+}
+.cm-diff-bar[data-bar="replaced"] {
+  background: var(--amber);
+}
+.cm-diff-gap,
+.cm-diff .cm-diff-gap-gutter {
+  height: 14px;
+  background: var(--chrome);
+  border-top: 1px solid var(--row-border);
+  border-bottom: 1px solid var(--row-border);
+  box-sizing: border-box;
+}
+
+/* ── Image diffs ─────────────────────────────────────────────────────────── */
+
+.image-diff {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: var(--panel);
+}
+.image-diff[data-stacked] {
+  flex-direction: column;
+}
+.image-diff-side {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+}
+.image-diff-title {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--ui-12);
+  color: var(--muted);
+}
+.image-diff-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.image-diff-size {
+  color: var(--quiet);
+  font-size: calc(var(--ui-size) * 11.5 / 13);
+}
+.image-diff-picture {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.image-diff-picture img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.image-diff-absent {
+  color: var(--quiet);
+  font-size: var(--ui-12);
+}
+.image-diff-rule {
+  flex-shrink: 0;
+  width: 1px;
+  background: var(--border);
+}
+.image-diff[data-stacked] .image-diff-rule {
+  width: 100%;
+  height: 1px;
+}

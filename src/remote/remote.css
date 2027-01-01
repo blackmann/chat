@@ -1,0 +1,172 @@
+/* The rail's phone button and its popover, as the GPUI app drew them. */
+.remote-button {
+  position: relative;
+}
+.remote-button[data-lit] {
+  color: var(--blue);
+}
+.remote-count {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  background: var(--blue);
+}
+
+.remote-panel {
+  width: 300px;
+  padding: 6px;
+  background: var(--popover);
+  border: 1px solid var(--popover-border);
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+  font-size: var(--ui-size);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+}
+.remote-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px 8px;
+}
+.remote-title {
+  font-weight: 600;
+}
+.remote-error {
+  padding: 0 8px 6px;
+  font-size: var(--ui-11);
+  color: var(--red);
+}
+.remote-note,
+.remote-off {
+  padding: 0 8px 10px;
+  font-size: var(--ui-11);
+  color: var(--muted);
+}
+.remote-off {
+  padding-bottom: 6px;
+}
+.remote-devices {
+  display: flex;
+  flex-direction: column;
+}
+.remote-device {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+.remote-device:hover {
+  background: var(--popover-hover);
+}
+.remote-device-icon {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.remote-device-text {
+  flex: 1;
+  min-width: 0;
+}
+.remote-device-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.remote-device-status {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--ui-11);
+  color: var(--muted);
+}
+.remote-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--green);
+}
+.remote-remove {
+  visibility: hidden;
+  color: var(--red);
+}
+.remote-device:hover .remote-remove {
+  visibility: visible;
+}
+.remote-empty {
+  padding: 6px 8px;
+  color: var(--muted);
+}
+.remote-rule {
+  height: 1px;
+  margin: 6px -6px;
+  background: var(--popover-border);
+}
+.remote-pair {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--blue);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.remote-pair:hover {
+  background: var(--popover-hover);
+}
+.remote-foot {
+  padding: 2px 8px 4px;
+  font-size: var(--ui-11);
+  color: var(--quiet);
+}
+
+.remote-pairing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px 8px;
+  text-align: center;
+}
+.remote-qr {
+  margin: 8px 0;
+  padding: 10px;
+  background: #fff;
+  border-radius: 8px;
+}
+.remote-qr svg {
+  display: block;
+  width: 170px;
+  height: 170px;
+}
+.remote-hint,
+.remote-expiry {
+  font-size: var(--ui-11);
+  color: var(--muted);
+}
+.remote-expiry {
+  color: var(--quiet);
+}
+.remote-code {
+  padding: 6px 0;
+  font-family: var(--mono-font);
+  font-size: 22px;
+  letter-spacing: 0.04em;
+}
+.remote-actions {
+  display: flex;
+  gap: 8px;
+}
+.remote-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--blue);
+  font: inherit;
+  cursor: pointer;
+}

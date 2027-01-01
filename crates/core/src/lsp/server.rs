@@ -15,7 +15,8 @@ use std::{
     sync::Arc,
 };
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum Status {
     /// Chat is installing it, on first use.
     Installing,
@@ -31,7 +32,8 @@ pub enum Status {
 
 /// How positions count columns: UTF-8 bytes when the server agrees, else
 /// UTF-16 code units, which every server takes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Encoding {
     Utf8,
     Utf16,

@@ -10,13 +10,14 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// One picture to offer.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct Suggestion {
     /// The project's own file, as found.
     pub path: PathBuf,
     /// What kind of icon it is, such as "Favicon" or "iOS app icon".
     pub kind: &'static str,
     /// Higher is the better guess.
+    #[serde(skip)]
     score: i32,
 }
 
@@ -418,7 +419,7 @@ fn readme_logo(root: &Path) -> Option<PathBuf> {
     })
 }
 
-/// A file GPUI can draw for `path`: itself, or, for `.ico` and `.icns`, a PNG
+/// A file a webview can draw for `path`: itself, or, for `.ico` and `.icns`, a PNG
 /// made from it once and kept in the cache until the original changes.
 pub fn drawable(path: &Path) -> Option<PathBuf> {
     let ext = path.extension()?.to_string_lossy().to_ascii_lowercase();

@@ -1,0 +1,165 @@
+import { useEffect, useState } from "react";
+import { ipc, on, useSettings, type Path } from "../ipc";
+import { DiffView, ImageDiff, type ImageSide } from "../editor";
+import { Button, Stat } from "../ui";
+import { blockCount } from "./conflicts";
+import { ConflictView } from "./conflict-view";
+import * as git from "./ipc";
+import { asFailure, failed, run, useRunning, useSnapshotFor, type GitHost } from "./store";
+import { isStaged, isUnstaged, stat, type Diff, type ImageData } from "./types";
+
+const MIME: Record<string, string> = {
+  png: "image/png",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  svg: "image/svg+xml",
+  bmp: "image/bmp",
+  tiff: "image/tiff",
+  ico: "image/x-icon",
+};
+const image = (data: ImageData | null): ImageSide | null =>
+  data && { src: `data:${MIME[data.format] ?? "application/octet-stream"};base64,${data.bytes}`, bytes: Math.floor((data.bytes.length * 3) / 4) - (data.bytes.endsWith("==") ? 2 : data.bytes.endsWith("=") ? 1 : 0) };
+
+/** A diff as read, or why it can't be drawn: loading, binary, large, or an error. */
+export function DiffBody({ path, diff, stacked }: { path: string; diff: { ok: Diff } | { error: string } | null; stacked: boolean }) {
+  if (!diff) return <DiffView path={path} state={{ kind: "loading" }} />;
+  if ("error" in diff) return <DiffView path={path} state={{ kind: "error", message: diff.error }} />;
+  const d = diff.ok;
+  switch (d.kind) {
+    case "text":
+      return <DiffView path={path} old={d.old} new={d.new} />;
+    case "image":
+      return <ImageDiff old={image(d.old)} new={image(d.new)} stacked={stacked} />;
+    case "large":
+      return <DiffView path={path} state={{ kind: "large" }} />;
+    default:
+      return <DiffView path={path} state={{ kind: "binary" }} />;
+  }
+}
+
+/** Side by side or stacked, for an image's change; saved in the settings. */
+export function ImageLayout() {
+  const stacked = useSettings()?.image_diff_stacked ?? false;
+  const set = (value: boolean) => value !== stacked && ipc.updateSettings({ image_diff_stacked: value });
+  return (
+    <div className="git-image-layout">
+      <Button variant="ghost" icon="columns" size="xs" selected={!stacked} tooltip="Side by side" onClick={() => set(false)} />
+      <Button variant="ghost" icon="rows" size="xs" selected={stacked} tooltip="Stacked" onClick={() => set(true)} />
+    </div>
+  );
+}
+
+export interface GitDiffTabProps extends GitHost {
+  /** The file, absolute. */
+  path: Path;
+  staged: boolean;
+  onOpenFile: (path: Path) => void;
+  /**
+   * The file was staged or unstaged whole: nothing is left on this side and
+   * the other has it. The tab turns to that side, unless the shell has a tab
+   * for it already.
+   */
+  onFollow?: (staged: boolean) => void;
+}
+
+/**
+ * One side of a changed file (HEAD → Index, or Index → Working tree), or a
+ * conflicted file to settle block by block.
+ */
+export function GitDiffTab({ path, staged, onOpenFile, onFollow, ...host }: GitDiffTabProps) {
+  const snapshot = useSnapshotFor(path);
+  const stacked = useSettings()?.image_diff_stacked ?? false;
+  const root = snapshot?.root ?? null;
+  const relative = root && path.startsWith(root + "/") ? path.slice(root.length + 1) : null;
+  const entry = snapshot?.entries.find((e) => e.path === relative && (staged ? isStaged(e) : isUnstaged(e))) ?? null;
+  const other = snapshot?.entries.find((e) => e.path === relative && (staged ? isUnstaged(e) : isStaged(e))) ?? null;
+  const [diff, setDiff] = useState<{ ok: Diff } | { error: string } | null>(null);
+  // The file changing on disk may leave the snapshot as it was (same counts): read the diff again then too.
+  const [touched, setTouched] = useState(0);
+  const running = useRunning(snapshot?.root ?? null);
+  const folder = snapshot?.root ?? path;
+
+  useEffect(() => {
+    ipc.watchFile(path).catch(() => {});
+    const stop = on("file_changed", (e) => e.path === path && setTouched((n) => n + 1));
+    return () => {
+      stop();
+      ipc.unwatchFile(path).catch(() => {});
+    };
+  }, [path]);
+
+  const entryKey = entry ? JSON.stringify(entry) : null;
+  useEffect(() => {
+    if (!snapshot) return;
+    if (!entry) {
+      if (other && onFollow) onFollow(!staged);
+      else setDiff({ error: `Nothing ${staged ? "staged" : "unstaged"} in this file now.` });
+      return;
+    }
+    let live = true;
+    git
+      .diff(snapshot.root, entry, staged)
+      .then((d) => live && setDiff({ ok: d }))
+      .catch((e) => live && setDiff({ error: String(e) }));
+    return () => {
+      live = false;
+    };
+  }, [snapshot?.root, entryKey, staged, touched, !!other]);
+
+  const conflict = diff && "ok" in diff && diff.ok.kind === "conflict" ? diff.ok : null;
+  const left = conflict?.text != null ? blockCount(conflict.text) : null;
+  const busy = running !== null;
+  const settle = (side: "current" | "incoming" | null) => {
+    if (!relative) return;
+    run(folder, side ? { kind: "take_side", value: { paths: [relative], side } } : { kind: "stage", value: [relative] }, host);
+  };
+  const counts = entry && !conflict ? stat(entry, staged) : null;
+
+  const title = conflict ? (left === 0 ? "Conflict · settled, not yet marked resolved" : left === null ? "Conflict" : `Conflict · ${left} to settle`) : staged ? "Staged · HEAD → Index" : "Unstaged · Index → Working tree";
+
+  return (
+    <div className="git-tab">
+      <div className="git-tab-head">
+        <span className="git-tab-title">{title}</span>
+        {counts && <Stat adds={counts[0]} dels={counts[1]} />}
+        <div className="git-grow" />
+        {diff && "ok" in diff && diff.ok.kind === "image" && <ImageLayout />}
+        {conflict && (
+          <>
+            <Button variant="ghost" size="xs" disabled={busy} tooltip="Settle the whole file with what was checked out" onClick={() => settle("current")}>
+              Accept All Current
+            </Button>
+            <Button variant="ghost" size="xs" disabled={busy} tooltip="Settle the whole file with what was being brought in" onClick={() => settle("incoming")}>
+              Accept All Incoming
+            </Button>
+            <Button variant={left === 0 ? "primary" : "ghost"} size="xs" disabled={busy} tooltip="Stage the file as it stands now" onClick={() => settle(null)}>
+              Mark resolved
+            </Button>
+          </>
+        )}
+        <Button variant="ghost" size="xs" onClick={() => onOpenFile(path)}>
+          Open file
+        </Button>
+      </div>
+      <div className="git-tab-body">
+        {conflict ? (
+          <ConflictView
+            path={path}
+            text={conflict.text}
+            busy={busy}
+            onTake={(index, take) =>
+              git
+                .resolveConflict(path, conflict.text!, index, take)
+                .then((text) => setDiff({ ok: { kind: "conflict", text } }))
+                .catch((e) => failed(folder, asFailure(e, "Resolve"), host))
+                .finally(() => git.refresh())
+            }
+          />
+        ) : (
+          <DiffBody path={path} diff={diff} stacked={stacked} />
+        )}
+      </div>
+    </div>
+  );
+}

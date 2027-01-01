@@ -1,0 +1,40 @@
+<!doctype html><meta charset=utf8>
+<style>
+html,body{margin:0;height:100%;background:transparent;font:14px system-ui;overflow:hidden}
+#top{position:absolute;inset:0 0 auto 0;height:48px;background:#d9d9de;display:flex;align-items:center;gap:8px;padding:0 10px;box-sizing:border-box}
+#left{position:absolute;left:0;top:48px;bottom:0;width:220px;background:#eeeef2}
+#hole{position:absolute;left:220px;top:48px;right:0;bottom:0}
+#toast{position:absolute;right:24px;bottom:24px;width:280px;height:64px;box-sizing:border-box;padding:12px 16px;border-radius:12px;background:#222;color:#fff;box-shadow:0 8px 30px #0008}
+#menu{position:absolute;right:100px;top:52px;width:200px;height:148px;border-radius:8px;background:#fff;box-shadow:0 6px 24px #0006;padding:6px;box-sizing:border-box}
+#menu div{padding:6px 8px;border-radius:5px}#menu div:hover{background:#2a6bff;color:#fff}
+#toast:hover{background:#a22}
+</style>
+<div id=top><b>UI bar</b><input id=q placeholder="UI input" style="width:240px"></div>
+<div id=left>UI side</div>
+<div id=hole data-hole></div>
+<div id=menu data-cover><div>Menu item one</div><div>Menu item two</div><div>Menu item three</div></div>
+<div id=toast data-cover>Toast over a live page</div>
+<script>
+window.log=[];
+addEventListener('mousedown',e=>log.push('down:'+(e.target.id||e.target.tagName)));
+addEventListener('wheel',e=>log.push('wheel:'+(e.target.id||e.target.tagName)));
+addEventListener('keydown',e=>log.push('key:'+e.key));
+window.moves=0;addEventListener('mousemove',e=>{moves++;window.lastMove=[e.clientX,e.clientY,e.target.id||e.target.tagName]});
+
+// The contract: holes = [data-hole] rects (page shows through), covers = visible
+// [data-cover] rects (ours, drawn over pages). CSS px from the webview's top-left.
+const {invoke}=window.__TAURI__.core;
+const rect=e=>{const r=e.getBoundingClientRect();return{x:r.left,y:r.top,width:r.width,height:r.height}};
+const shown=e=>e.isConnected&&getComputedStyle(e).display!='none'&&getComputedStyle(e).visibility!='hidden';
+let queued=false;
+function report(){if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;
+  const holes=[...document.querySelectorAll('[data-hole]')].filter(shown).map(rect);
+  const covers=[...document.querySelectorAll('[data-cover]')].filter(shown).map(rect);
+  invoke('layers_set',{holes,covers});
+  if(holes[0])invoke('page_bounds',{rect:holes[0]});
+})}
+const ro=new ResizeObserver(report);ro.observe(document.documentElement);
+document.querySelectorAll('[data-hole],[data-cover]').forEach(e=>ro.observe(e));
+new MutationObserver(report).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['style','class','hidden']});
+report();
+</script>

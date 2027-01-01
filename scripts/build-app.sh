@@ -1,83 +1,25 @@
 #!/bin/sh
+# Builds build/Chat.app with Tauri: the interface (pnpm build, run by Tauri)
+# and the Rust side, bundled as an app and signed below.
+#   CHAT_BUILD_MODE=release (default) | fast | debug
+# `fast` is the root Cargo.toml's profile for quick local installs: release
+# optimisations without LTO, built incrementally; the in-app update builds it.
 set -eu
 cd "$(dirname "$0")/.."
-# gpui-kit is a submodule that a plain clone leaves empty. Fetch it then, but leave an
-# existing checkout alone so a fork commit not yet recorded here isn't rolled back.
-# Sync first: a clone that tried before .gitmodules moved to HTTPS kept the old
-# SSH URL in .git/config, which fails without a GitHub SSH key.
-if [ ! -e vendor/gpui-kit/.git ]; then
-  git submodule sync --recursive
-  git submodule update --init --recursive
-fi
+pnpm install --frozen-lockfile
 mode="${CHAT_BUILD_MODE:-release}"
+# Tauri's own signing is off; the app is signed below. Cargo's arguments come after `--`.
 case "$mode" in
-  debug) cargo build --locked ;;
-  release) cargo build --release --locked ;;
+  debug) pnpm tauri build --debug --bundles app --no-sign -- --locked ;;
+  release) pnpm tauri build --bundles app --no-sign -- --locked ;;
+  fast) pnpm tauri build --bundles app --no-sign -- --locked --profile fast ;;
   *) printf "Unknown build mode: %s\n" "$mode" >&2; exit 1 ;;
 esac
-version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
 app="build/Chat.app"
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "target/$mode/chat" "$app/Contents/MacOS/chat"
-icon_key=""
-if [ -f assets/AppIcon.icns ]; then
-  cp assets/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
-  icon_key="<key>CFBundleIconFile</key><string>AppIcon</string>"
-fi
-extensions=""
-for ext in rs toml ts tsx mts cts js jsx mjs cjs go mod py pyi rb swift kt kts java scala c h cc cpp cxx hpp hh m mm cs fs zig lua sh bash zsh fish \
-  md mdx json jsonc json5 yaml yml css scss sass less html htm vue svelte astro sql graphql gql proto lock env ini cfg conf \
-  ex exs erl hrl hs ml mli dart php nix tf hcl dockerfile make cmake gradle vim el clj cljs edn r jl sol txt log diff patch; do
-  extensions="$extensions      <string>$ext</string>
-"
-done
-cat > "$app/Contents/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>CFBundleExecutable</key><string>chat</string>
-<key>CFBundleIdentifier</key><string>uk.co.degreat.Chat</string>
-<key>CFBundleName</key><string>Chat</string>
-<key>CFBundleDisplayName</key><string>Chat</string>
-$icon_key
-<key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleVersion</key><string>1</string>
-<key>LSMinimumSystemVersion</key><string>12.0</string>
-<key>NSHighResolutionCapable</key><true/>
-<key>CFBundleDocumentTypes</key>
-<array>
-  <dict>
-    <key>CFBundleTypeName</key><string>Source code and text</string>
-    <key>CFBundleTypeRole</key><string>Viewer</string>
-    <key>LSHandlerRank</key><string>Alternate</string>
-    <key>LSItemContentTypes</key>
-    <array>
-      <string>public.text</string>
-      <string>public.plain-text</string>
-      <string>public.source-code</string>
-      <string>public.script</string>
-      <string>public.shell-script</string>
-      <string>public.json</string>
-      <string>public.xml</string>
-      <string>public.yaml</string>
-      <string>net.daringfireball.markdown</string>
-    </array>
-  </dict>
-  <dict>
-    <!-- Kinds macOS has no type for (Rust, TOML, TSX, ...), by extension. -->
-    <key>CFBundleTypeName</key><string>Source file</string>
-    <key>CFBundleTypeRole</key><string>Viewer</string>
-    <key>LSHandlerRank</key><string>Alternate</string>
-    <key>CFBundleTypeExtensions</key>
-    <array>
-$extensions
-    </array>
-  </dict>
-</array>
-</dict></plist>
-PLIST
+mkdir -p build
+# The workspace's target folder is at the root, beside src-tauri.
+ditto "target/$mode/bundle/macos/Chat.app" "$app"
 # macOS remembers privacy grants (Documents, Screen Recording, ...) by the
 # app's signature. An ad-hoc signature is just a hash of this build, so every
 # update would look like a new app and ask again. A real identity keeps the

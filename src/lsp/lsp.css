@@ -1,0 +1,96 @@
+/* Language servers: the header badge, the rail's bolt, a server's log, and the floating notice. */
+
+.lsp-badge-wrap {
+  display: inline-flex;
+  align-items: center;
+}
+.lsp-badge,
+.server-log-label {
+  font-family: var(--ui-font);
+  font-size: var(--ui-12);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.servers-button {
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+.servers-button:hover,
+.servers-button[data-open] {
+  background: var(--hover);
+}
+
+.server-log {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--background);
+}
+.server-log-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.server-log-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.server-log-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  font-family: var(--mono-font);
+  font-size: var(--mono-size);
+  font-weight: var(--mono-weight);
+}
+.server-log-lines {
+  position: relative;
+}
+.server-log-line {
+  position: absolute;
+  left: 0;
+  height: 20px;
+  line-height: 20px;
+  padding: 0 12px;
+  white-space: pre;
+  color: var(--code);
+}
+.server-log-line[data-quiet] {
+  color: var(--muted);
+}
+.server-log-empty {
+  padding: 16px;
+  font-family: var(--ui-font);
+  font-size: var(--ui-size);
+  color: var(--muted);
+}
+
+.lsp-notice {
+  position: fixed;
+  z-index: 60;
+  padding: 4px 8px;
+  max-width: 420px;
+  background: var(--popover);
+  border: 1px solid var(--popover-border);
+  border-radius: 8px;
+  box-shadow: var(--shadow-lg);
+  font-family: var(--ui-font);
+  font-size: var(--ui-12);
+  color: var(--text);
+  pointer-events: none;
+  transition: opacity 300ms var(--ease-out-quint);
+}
+.lsp-notice[data-fading] {
+  opacity: 0;
+}

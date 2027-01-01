@@ -1,0 +1,228 @@
+/* Project search (⌘ ⇧ F) and Go to File (⌘ ⇧ O). */
+
+.psearch {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--background);
+  font-family: var(--ui-font);
+  font-size: var(--ui-size);
+}
+.psearch-header {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--row-border);
+}
+.psearch-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.psearch-field {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background);
+}
+.psearch-field:focus-within {
+  border-color: var(--blue);
+}
+.psearch-field-icon {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.psearch-field input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--ui-size);
+}
+.psearch-field input::placeholder {
+  color: var(--quiet);
+}
+.psearch-toggles {
+  display: flex;
+  gap: 1px;
+}
+.psearch-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 19px;
+}
+.psearch-status-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ui-12);
+  color: var(--muted);
+}
+.psearch-error {
+  font-size: var(--ui-12);
+  color: var(--red);
+}
+.psearch-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.psearch-results {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.psearch-slot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 22px;
+}
+.psearch-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 8px;
+  background: var(--chrome);
+  border-top: 1px solid var(--row-border);
+  cursor: pointer;
+}
+.psearch-file:hover {
+  background: var(--hover);
+}
+.psearch-chevron {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.psearch-file-name {
+  flex: 1;
+  min-width: 0;
+}
+.psearch-line {
+  display: flex;
+  align-items: center;
+  height: 22px;
+  cursor: pointer;
+}
+.psearch-line:hover {
+  background: var(--hover);
+}
+.psearch-line[data-picked] {
+  background: var(--selected);
+}
+.psearch-gutter {
+  flex-shrink: 0;
+  width: 52px;
+  padding-right: 12px;
+  text-align: right;
+  font-family: var(--mono-font);
+  font-size: calc(var(--mono-size) - 1px);
+  color: var(--quiet);
+}
+.psearch-gutter[data-match] {
+  color: var(--muted);
+}
+.psearch-gap {
+  padding-right: 8px;
+}
+.psearch-code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: pre;
+  tab-size: 4;
+  font-family: var(--mono-font);
+  font-size: var(--mono-size);
+  font-weight: var(--mono-weight);
+  color: var(--code);
+}
+.psearch-code [data-hit] {
+  background: color-mix(in srgb, var(--amber) 40%, transparent);
+  border-radius: 2px;
+}
+
+.find-file {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.find-file-box {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 36px;
+  padding: 0 4px 0 8px;
+  border-bottom: 1px solid var(--border);
+}
+.find-file-icon {
+  flex-shrink: 0;
+  margin-right: 4px;
+  color: var(--muted);
+}
+.find-file-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--ui-font);
+  font-size: var(--ui-size);
+}
+.find-file-input::placeholder {
+  color: var(--quiet);
+}
+.find-file-empty {
+  padding: 12px;
+  font-size: var(--ui-12);
+  color: var(--muted);
+}
+.find-file-list {
+  flex: 1;
+  min-height: 0;
+  padding: 4px 0;
+}
+.find-file-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  margin: 0 4px;
+  padding: 0 8px;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: var(--ui-size);
+}
+.find-file-row:hover {
+  background: var(--hover);
+}
+.find-file-row[data-selected] {
+  background: var(--selected);
+}
+.find-file-row .line {
+  flex: 1;
+  min-width: 0;
+}

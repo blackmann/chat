@@ -3,8 +3,7 @@
 use crate::agent::{Answer, Command, Question, QuestionKind, Reply, Event, Failure, FileDiff, History, Kind, Role, Setting, Status, SteerOutcome, Step, Stop, Tokens, TurnUsage};
 use serde::{Deserialize, Serialize};
 use futures::channel::mpsc::UnboundedSender;
-use gpui::{SharedString, Task};
-use std::{collections::VecDeque, path::{Path, PathBuf}};
+use std::{collections::VecDeque, path::{Path, PathBuf}, sync::Arc};
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ThreadState {
@@ -190,7 +189,7 @@ impl Permission {
 
 /// One finished turn, as the dashboard counts it. Kept on the thread until the
 /// next save writes it.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 pub struct TurnRecord {
     pub started_at: i64,
     pub ended_at: i64,
@@ -390,7 +389,7 @@ pub fn now_ms() -> i64 {
 #[derive(Serialize, Deserialize)]
 #[serde(from = "SavedMessage")]
 pub struct Message {
-    pub text: SharedString,
+    pub text: Arc<str>,
     /// `None` for messages from before times were kept.
     pub at: Option<i64>,
     /// Who sent it: the person, or another thread's agent. Messages saved
@@ -402,8 +401,8 @@ pub struct Message {
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum SavedMessage {
-    Text(SharedString),
-    Timed { text: SharedString, at: Option<i64>, #[serde(default)] from: Sender },
+    Text(Arc<str>),
+    Timed { text: Arc<str>, at: Option<i64>, #[serde(default)] from: Sender },
 }
 
 impl From<SavedMessage> for Message {
@@ -416,10 +415,10 @@ impl From<SavedMessage> for Message {
 }
 
 impl Message {
-    pub fn now(text: impl Into<SharedString>) -> Self {
+    pub fn now(text: impl Into<Arc<str>>) -> Self {
         Self::from_now(Sender::Person, text)
     }
-    pub fn from_now(from: Sender, text: impl Into<SharedString>) -> Self {
+    pub fn from_now(from: Sender, text: impl Into<Arc<str>>) -> Self {
         Self { text: text.into(), at: Some(now_ms()), from }
     }
 }
@@ -480,13 +479,38 @@ pub enum Block {
 /// The live connection behind a thread. Dropping it stops the agent process.
 pub struct Session {
     pub commands: UnboundedSender<Command>,
-    pub _driver: Task<()>,
-    pub _listener: Task<()>,
+    pub _driver: Guard,
+    pub _listener: Guard,
+}
+
+/// Work that lasts as long as what holds it: dropping the guard stops it, as
+/// by aborting the task it was made for.
+pub struct Guard(Option<Box<dyn FnOnce() + Send>>);
+impl Guard {
+    /// Runs `stop` when dropped.
+    pub fn new(stop: impl FnOnce() + Send + 'static) -> Self {
+        Self(Some(Box::new(stop)))
+    }
+    /// Aborts `task` when dropped.
+    pub fn abort<T: Send + 'static>(task: tokio::task::JoinHandle<T>) -> Self {
+        Self::new(move || task.abort())
+    }
+    /// Guards nothing.
+    pub fn none() -> Self {
+        Self(None)
+    }
+}
+impl Drop for Guard {
+    fn drop(&mut self) {
+        if let Some(stop) = self.0.take() {
+            stop();
+        }
+    }
 }
 
 pub struct Thread {
     pub id: usize,
-    pub title: SharedString,
+    pub title: Arc<str>,
     pub state: ThreadState,
     /// Finished while not being looked at, and not opened since.
     pub unread: bool,
@@ -563,7 +587,8 @@ pub struct Thread {
 }
 
 /// A way to go on from a turn that failed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Retry {
     /// Ask the agent to pick up from where it got to.
     Continue,
@@ -574,13 +599,13 @@ pub enum Retry {
 /// The message a turn was started with, as the agent got it.
 struct Sent {
     from: Sender,
-    shown: SharedString,
+    shown: Arc<str>,
     prompt: String,
 }
 
 #[derive(Serialize, Deserialize)]
 pub struct QueuedMessage {
-    pub shown: SharedString,
+    pub shown: Arc<str>,
     prompt: String,
     steer: bool,
     #[serde(default)]
@@ -588,6 +613,7 @@ pub struct QueuedMessage {
 }
 
 /// A file's net change across a thread: its text before the first edit and after the last.
+#[derive(serde::Serialize)]
 pub struct Change {
     pub path: PathBuf,
     pub old: Option<String>,
@@ -653,10 +679,10 @@ impl Thread {
         self.blocks.push(Block::Notice(text.into()));
     }
     #[cfg(test)]
-    fn prompt(&mut self, shown: impl Into<SharedString>, prompt: String) {
+    fn prompt(&mut self, shown: impl Into<Arc<str>>, prompt: String) {
         self.prompt_from(Sender::Person, shown, prompt);
     }
-    fn prompt_from(&mut self, from: Sender, shown: impl Into<SharedString>, mut prompt: String) {
+    fn prompt_from(&mut self, from: Sender, shown: impl Into<Arc<str>>, mut prompt: String) {
         if let Some(brief) = self.pending_brief() {
             prompt = format!("{brief}\n\n{prompt}");
         }
@@ -666,7 +692,7 @@ impl Thread {
         self.start_turn(from, shown.into(), prompt);
     }
     /// Send `prompt` just as it is, as a new turn.
-    fn start_turn(&mut self, from: Sender, shown: SharedString, prompt: String) {
+    fn start_turn(&mut self, from: Sender, shown: Arc<str>, prompt: String) {
         self.last_sent = Some(Sent { from: from.clone(), shown: shown.clone(), prompt: prompt.clone() });
         self.turn_start = self.blocks.len();
         self.turn_senders = vec![from.clone()];
@@ -779,7 +805,7 @@ impl Thread {
         }
     }
 
-    pub fn submit(&mut self, shown: impl Into<SharedString>, prompt: String, steer: bool) {
+    pub fn submit(&mut self, shown: impl Into<Arc<str>>, prompt: String, steer: bool) {
         self.submit_from(Sender::Person, shown, prompt, steer);
     }
     /// Send what's queued, now that nothing runs (as when Chat reopens).
@@ -790,7 +816,7 @@ impl Thread {
     }
     /// Send a message on behalf of `from`, queued behind a running turn (or
     /// steered into it when asked and the agent can).
-    pub fn submit_from(&mut self, from: Sender, shown: impl Into<SharedString>, prompt: String, steer: bool) {
+    pub fn submit_from(&mut self, from: Sender, shown: impl Into<Arc<str>>, prompt: String, steer: bool) {
         self.queued.push_back(QueuedMessage { shown: shown.into(), prompt, steer, from });
         self.advance_follow_ups();
     }
@@ -1171,7 +1197,8 @@ fn changes_in(blocks: &[Block]) -> Vec<Change> {
 }
 
 /// How a thread's agent has used a file.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Touch {
     Read,
     Edited,
@@ -1475,7 +1502,7 @@ mod tests {
     /// A session whose commands land in the returned receiver.
     fn listen(t: &mut Thread) -> futures::channel::mpsc::UnboundedReceiver<Command> {
         let (commands, rx) = futures::channel::mpsc::unbounded();
-        t.session = Some(Session { commands, _driver: Task::ready(()), _listener: Task::ready(()) });
+        t.session = Some(Session { commands, _driver: Guard::none(), _listener: Guard::none() });
         rx
     }
     fn prompts(rx: &mut futures::channel::mpsc::UnboundedReceiver<Command>) -> Vec<String> {

@@ -10,7 +10,8 @@
 use crate::agent::AgentSpec;
 
 /// How much a mode lets an agent do without asking, narrowest first.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Rank {
     ApprovalRequired,
     AutoAcceptEdits,

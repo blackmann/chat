@@ -5,7 +5,7 @@ use chrono::{DateTime, Datelike, Duration, Local, NaiveDate, TimeZone, Timelike}
 use std::collections::{HashMap, HashSet};
 
 /// One finished turn, as read back from the database.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize)]
 pub struct Turn {
     pub thread: Option<i64>,
     /// The project's folder, or '' for regular chats.
@@ -37,7 +37,8 @@ pub struct History {
 }
 
 /// How far back the dashboard looks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Range {
     Week,
     Month,
@@ -90,7 +91,8 @@ impl Range {
 
 /// What activity is measured in: tokens, or turns where the range reaches
 /// back before tokens were counted.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Unit {
     Tokens,
     Turns,
@@ -105,7 +107,7 @@ impl Unit {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct Day {
     pub date: NaiveDate,
     pub tokens: u64,
@@ -119,7 +121,7 @@ pub struct Day {
     pub projects: Vec<(String, u64, u32)>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 pub struct Spend {
     /// Running total by day of this month, up to today.
     pub this: Vec<f64>,
@@ -159,7 +161,7 @@ impl Spend {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 pub struct ProjectStat {
     pub name: String,
     /// The folder, '' for regular chats and for "others".
@@ -176,7 +178,7 @@ pub struct ProjectStat {
     pub daily: Vec<u64>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct Week {
     pub start: NaiveDate,
     /// The most of the weekly limit used that week, 0–100.
@@ -187,7 +189,7 @@ pub struct Week {
     pub dels: u64,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct ThreadBest {
     pub thread: i64,
     pub title: Option<String>,
@@ -197,7 +199,7 @@ pub struct ThreadBest {
     pub value: f64,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 pub struct Bests {
     /// By time the agent worked, in ms.
     pub longest: Option<ThreadBest>,
@@ -206,6 +208,7 @@ pub struct Bests {
     pub biggest_day: Option<Day>,
 }
 
+#[derive(serde::Serialize)]
 pub struct Stats {
     pub range: Range,
     /// Nothing kept at all yet.

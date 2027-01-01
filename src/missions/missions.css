@@ -1,0 +1,217 @@
+/* The mail icon and its mission card (missions.rs). */
+
+.mission-button {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+}
+.mission-button:not(:disabled):hover,
+.mission-button[data-open] {
+  background: var(--hover);
+}
+.mission-button[data-open] {
+  color: var(--text);
+}
+.mission-button[data-empty] {
+  opacity: 0.5;
+  color: var(--quiet);
+}
+.mission-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--orange);
+}
+.mission-dot[data-due] {
+  background: var(--red);
+  animation: mission-pulse 1600ms ease-in-out infinite alternate;
+}
+@keyframes mission-pulse {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.35;
+  }
+}
+
+.mission-card {
+  overflow: hidden;
+  background: var(--popover);
+  border: 1px solid var(--popover-border);
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+  font-size: calc(var(--ui-size) * 12 / 13);
+  color: var(--text);
+  outline: none;
+}
+.mission-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 12px 8px;
+}
+.mission-title {
+  font-size: calc(var(--ui-size) * 13 / 13);
+  font-weight: 600;
+}
+.mission-sub {
+  font-size: calc(var(--ui-size) * 11 / 13);
+  color: var(--quiet);
+}
+
+.mission-strip {
+  position: relative;
+  display: flex;
+  background: var(--background);
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.mission-cell {
+  position: relative;
+  flex: 1 1 0;
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.mission-cell + .mission-cell {
+  border-left: 1px solid var(--border);
+}
+.mission-cell[data-unused] {
+  background: var(--panel);
+}
+.mission-hatch {
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--quiet) 35%, transparent) 0 1px, transparent 1px 3.54px);
+}
+.mission-digit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--mono-font);
+  font-size: calc(var(--ui-size) * 18 / 13);
+  color: var(--text);
+}
+.mission-digit[data-tone="quiet"] {
+  color: var(--quiet);
+}
+.mission-digit[data-tone="red"] {
+  color: var(--red);
+}
+.mission-pip {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--quiet);
+}
+.mission-cursor {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.mission-cursor i {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--blue);
+}
+.mission-kept {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--green-tint);
+}
+.mission-kept .mission-digit {
+  color: var(--green);
+}
+.mission-reel-cell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+.mission-reel {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+}
+.mission-reel .mission-digit {
+  flex-shrink: 0;
+}
+.mission-solved,
+.mission-shake {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.mission-solved {
+  background: color-mix(in srgb, var(--green) 12%, transparent);
+}
+.mission-shake {
+  background: var(--red);
+  opacity: 0;
+}
+
+.mission-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: 40px;
+  padding: 0 12px;
+}
+.mission-streak {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.mission-streak .icon {
+  color: var(--quiet);
+}
+.mission-streak[data-on] .icon {
+  color: var(--orange);
+}
+.mission-note {
+  color: var(--muted);
+}
+.mission-accept {
+  padding: 3px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--blue);
+  color: var(--primary-text);
+  cursor: pointer;
+}
+.mission-accept:hover {
+  opacity: 0.9;
+}
+.mission-timer {
+  height: 3px;
+  background: var(--border);
+}
+.mission-timer > div {
+  height: 100%;
+  background: var(--blue);
+}

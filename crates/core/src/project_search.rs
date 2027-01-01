@@ -25,7 +25,7 @@ const MAX_LINE: usize = 300;
 const LEAD: usize = 60;
 
 /// What to search for, and where.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Query {
     pub text: String,
     pub case_sensitive: bool,
@@ -54,7 +54,7 @@ impl Query {
 }
 
 /// A line shown in the results: a match's, or one around it for context.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct Line {
     /// 0-based.
     pub number: usize,
@@ -68,7 +68,7 @@ pub struct Line {
 }
 
 /// One file's matches.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize)]
 pub struct FileMatches {
     /// Which of the searched roots it's under, and its path.
     pub root: usize,
@@ -81,7 +81,7 @@ pub struct FileMatches {
 }
 
 /// How a search ended.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize)]
 pub struct Summary {
     pub files: usize,
     pub matches: usize,

@@ -8,3 +8,9 @@ mobile/bridge/target/
 mobile/ChatBridge.xcframework/
 mobile/**/xcuserdata/
 mobile/Chat.xcodeproj/project.xcworkspace/
+node_modules
+dist
+src-tauri/target/
+src-tauri/gen/
+spikes/**/target/
+spikes/**/gen/

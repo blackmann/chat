@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Chat</title>
+    <style>
+      /* Paints the right theme before styles load. Matches --chrome in theme.css. */
+      :root { color-scheme: light dark; background: #f1f1f3; }
+      @media (prefers-color-scheme: dark) { :root { background: #2b2e35; } }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

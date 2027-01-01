@@ -1,0 +1,158 @@
+/* The ⌘ K panel. */
+
+.launcher-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 72px;
+}
+.launcher {
+  width: 560px;
+  max-height: 440px;
+  display: flex;
+  flex-direction: column;
+  background: var(--popover);
+  border: 1px solid var(--popover-border);
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  font-family: var(--ui-font);
+  font-size: var(--ui-size);
+  color: var(--text);
+}
+.launcher-box {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+.launcher-glass {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.launcher-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--ui-size);
+}
+.launcher-input::placeholder {
+  color: var(--quiet);
+}
+.launcher-list {
+  position: relative;
+  min-height: 0;
+  overflow-y: auto;
+}
+.launcher-items {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 0;
+}
+.launcher-heading {
+  padding: 8px 12px 4px;
+  font-size: var(--ui-11);
+  color: var(--quiet);
+}
+.launcher-heading[data-first] {
+  padding-top: 2px;
+}
+.launcher-row {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  margin: 0 4px;
+  padding: 0 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.launcher-row:hover {
+  background: var(--hover);
+}
+.launcher-row[data-selected] {
+  background: var(--selected);
+}
+.launcher-row .line {
+  flex: 1;
+  min-width: 0;
+}
+.launcher-icon {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.launcher-note {
+  padding: 8px 12px;
+  color: var(--muted);
+}
+.launcher-symbols {
+  position: relative;
+  flex-shrink: 0;
+  overflow-y: auto;
+}
+.launcher-symbol-slot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 30px;
+}
+.launcher-symbol {
+  height: 100%;
+}
+.launcher-symbol-name {
+  flex-shrink: 1;
+  min-width: 40px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono-font);
+  font-size: var(--mono-size);
+  color: var(--text);
+}
+.launcher-symbol-detail {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--quiet);
+}
+.launcher-pending {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 12px;
+  border-top: 1px solid var(--border);
+  font-size: var(--ui-11);
+  color: var(--quiet);
+}
+.launcher-spin {
+  flex-shrink: 0;
+  animation: launcher-spin 1s linear infinite;
+}
+@keyframes launcher-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.launcher-pending-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

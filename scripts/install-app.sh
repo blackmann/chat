@@ -10,7 +10,8 @@ usage() {
   cat <<USAGE
 Usage: $(basename "$0") [--choose-identity] [--no-cli]
 
-Builds Chat.app, signs it and installs it to \$CHAT_INSTALL_DIR (default /Applications).
+Builds Chat.app with Tauri (scripts/build-app.sh; needs Rust, Node.js and pnpm),
+signs it and installs it to \$CHAT_INSTALL_DIR (default /Applications).
 
   --choose-identity  List the code-signing identities in your keychain and pick
                      the one to sign with. The choice is saved to

@@ -1,26 +1,23 @@
-//! Images on the system clipboard. GPUI hands back the text whenever there is
-//! any, and a browser's "Copy Image" puts the image's address or markup there
+//! Images on the system clipboard. A webview hands back the text whenever there
+//! is any, and a browser's "Copy Image" puts the image's address or markup there
 //! alongside it, so on macOS the pasteboard is read directly for image data.
 
 /// An image on the clipboard, as bytes in a format agents take, with its
-/// extension. TIFF, what macOS apps often copy, comes back as PNG.
-pub fn image(cx: &gpui::App) -> Option<(Vec<u8>, &'static str)> {
+/// extension. TIFF, what macOS apps often copy, comes back as PNG. Only macOS
+/// reads the pasteboard here; elsewhere the app's clipboard hands over the
+/// image's bytes, which `usable` converts.
+pub fn image() -> Option<(Vec<u8>, &'static str)> {
     #[cfg(all(target_os = "macos", not(test)))]
-    if let Some(found) = mac::image() {
-        return Some(found);
-    }
-    let item = cx.read_from_clipboard()?;
-    item.entries().iter().find_map(|entry| match entry {
-        gpui::ClipboardEntry::Image(image) => usable(image.bytes.clone(), image.format.mime_type()),
-        _ => None,
-    })
+    return mac::image();
+    #[cfg(any(not(target_os = "macos"), test))]
+    None
 }
 
 /// Files and folders on the clipboard, as Finder copies them. Finder puts
 /// their names there as text too, and their icons as an image, so these come
 /// before either.
 pub fn files() -> Vec<std::path::PathBuf> {
-    // Tests run against GPUI's own clipboard, not the machine's.
+    // Tests leave the machine's clipboard alone.
     #[cfg(all(target_os = "macos", not(test)))]
     return mac::files();
     #[cfg(any(not(target_os = "macos"), test))]
@@ -34,7 +31,8 @@ pub fn prefers_text(text: &str) -> bool {
     !text.is_empty() && !(text.lines().count() == 1 && !text.contains(char::is_whitespace) && text.contains("://"))
 }
 
-fn usable(bytes: Vec<u8>, mime: &str) -> Option<(Vec<u8>, &'static str)> {
+/// Bytes of an image of type `mime`, in a format agents take, with its extension.
+pub fn usable(bytes: Vec<u8>, mime: &str) -> Option<(Vec<u8>, &'static str)> {
     Some(match mime {
         "image/png" => (bytes, "png"),
         "image/jpeg" => (bytes, "jpg"),
@@ -106,7 +104,7 @@ mod mac {
     }
 
     pub fn image() -> Option<(Vec<u8>, &'static str)> {
-        // SAFETY: AppKit's general pasteboard, read on the main thread as GPUI
+        // SAFETY: AppKit's general pasteboard, read as the app's webview
         // does; the data is copied out before the autorelease pool drains.
         unsafe {
             let board: id = NSPasteboard::generalPasteboard(nil);

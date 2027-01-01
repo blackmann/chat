@@ -1,0 +1,455 @@
+/*
+ * Markdown as md.rs drew it: blocks 10px apart in the interface type, code in
+ * the code font on the panel colour, headings underlined to h2.
+ */
+
+.md {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  font-size: var(--ui-size);
+  line-height: 1.55;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+
+.md p,
+.md h1,
+.md h2,
+.md h3,
+.md h4,
+.md h5,
+.md h6,
+.md ul,
+.md ol,
+.md blockquote,
+.md pre,
+.md hr {
+  margin: 0;
+}
+
+.md-p {
+  line-height: 1.55;
+}
+
+.md-html {
+  color: var(--muted);
+}
+
+/* Headings: 20/17/15/14, the first two ruled off. */
+.md-h {
+  font-weight: 600;
+  line-height: 1.3;
+  padding-top: 2px;
+}
+.md-h1,
+.md-h2 {
+  padding-top: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--row-border);
+}
+.md-h1 {
+  font-size: 20px;
+}
+.md-h2 {
+  font-size: 17px;
+}
+.md-h3 {
+  font-size: 15px;
+}
+.md-h4 {
+  font-size: 14px;
+}
+
+.md strong {
+  font-weight: 600;
+}
+.md del {
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+
+.md-code {
+  font-family: var(--mono-font);
+  font-weight: var(--mono-weight);
+  font-size: var(--mono-size);
+  background: var(--hover);
+  border-radius: 3px;
+  padding: 0 2px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.md-link {
+  color: var(--blue);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  text-decoration-color: color-mix(in srgb, var(--blue) 40%, transparent);
+  cursor: pointer;
+}
+.md-link:hover {
+  text-decoration-color: var(--blue);
+}
+.md-link .md-code {
+  color: var(--blue);
+}
+
+/* Lists: an 18px gutter for the marker, right-aligned. */
+.md-list {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.md-list.md-loose {
+  gap: 8px;
+}
+.md-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.md-marker {
+  width: 18px;
+  flex-shrink: 0;
+  display: flex;
+  justify-content: flex-end;
+  color: var(--muted);
+  line-height: 1.55;
+  user-select: none;
+  -webkit-user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+.md-item-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.md-check {
+  margin-top: 3px;
+  width: 13px;
+  height: 13px;
+  border-radius: 3px;
+  border: 1px solid var(--border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--primary-text);
+}
+.md-check.md-checked {
+  background: var(--green);
+  border-color: var(--green);
+}
+
+.md-quote {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-left: 12px;
+  border-left: 2px solid var(--border);
+  color: var(--muted);
+}
+
+.md-hr {
+  height: 1px;
+  border: 0;
+  background: var(--border);
+}
+
+/* Tables: widths by their longest cells, the header on the chrome colour. */
+.md-table {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.md-table table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+.md-table th,
+.md-table td {
+  padding: 5px 8px;
+  text-align: left;
+  vertical-align: top;
+  line-height: 1.55;
+}
+.md-table th {
+  font-weight: 600;
+  background: var(--chrome);
+}
+.md-table th + th,
+.md-table td + td {
+  border-left: 1px solid var(--row-border);
+}
+.md-table tbody tr {
+  border-top: 1px solid var(--row-border);
+}
+
+/* Code blocks. */
+.md-codeblock {
+  position: relative;
+  min-width: 0;
+}
+.md-pre {
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  padding: 10px;
+  border-radius: 6px;
+  background: var(--panel);
+  border: 1px solid var(--row-border);
+  font-family: var(--mono-font);
+  font-weight: var(--mono-weight);
+  font-size: var(--mono-size);
+  line-height: 1.5;
+  color: var(--code);
+  white-space: pre;
+  overflow-wrap: normal;
+  tab-size: 4;
+}
+.md-pre code {
+  font: inherit;
+}
+.md-copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: var(--ui-11);
+  line-height: 1.3;
+  color: var(--muted);
+  background: var(--background);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  opacity: 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.md-codeblock:hover .md-copy,
+.md-copy:focus-visible {
+  opacity: 1;
+}
+.md-copy:hover {
+  color: var(--text);
+}
+/* It stays while it says the copy worked, hovered or not. */
+.md-copy.md-copied {
+  opacity: 1;
+  color: var(--green);
+}
+
+.md-mermaid-frame {
+  display: flex;
+  justify-content: center;
+  padding: 12px;
+  border-radius: 6px;
+  background: var(--panel);
+  border: 1px solid var(--row-border);
+  overflow-x: auto;
+}
+.md-mermaid-frame svg {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Syntax colours: Atom's One Light and One Dark. */
+.hl-keyword { color: var(--syntax-keyword); }
+.hl-comment { color: var(--syntax-comment); }
+.hl-string { color: var(--syntax-string); }
+.hl-escape { color: var(--syntax-string-escape); }
+.hl-number { color: var(--syntax-number); }
+.hl-constant { color: var(--syntax-constant); }
+.hl-function { color: var(--syntax-function); }
+.hl-type { color: var(--syntax-type); }
+.hl-property { color: var(--syntax-property); }
+.hl-attribute { color: var(--syntax-attribute); }
+.hl-operator { color: var(--syntax-operator); }
+.hl-preproc { color: var(--syntax-preproc); }
+.hl-title { color: var(--syntax-title); }
+.hl-em { font-style: italic; }
+.hl-link { color: var(--syntax-link-uri); }
+
+/* Pictures in messages: at most 560×420, framed, below their text. */
+.md-figured {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.md-images {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.md-image {
+  display: inline-flex;
+  max-width: 100%;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  cursor: pointer;
+}
+.md-image img {
+  display: block;
+  max-width: min(560px, 100%);
+  max-height: 420px;
+  object-fit: contain;
+}
+.md-svg img {
+  width: min(560px, 100%);
+  height: auto;
+  max-height: none;
+}
+/* A web picture's frame is as tall as it will be, so the thread doesn't move when it comes. */
+.md-web-image {
+  height: 280px;
+  min-width: min(373px, 100%);
+  align-items: center;
+  justify-content: center;
+  background: var(--hover);
+  position: relative;
+}
+.md-web-image img {
+  max-height: 100%;
+}
+.md-web-image.md-image-loading img {
+  position: absolute;
+  opacity: 0;
+}
+.md-web-image.md-image-ready {
+  min-width: 0;
+}
+.md-image-alt,
+.md-web-image > .md-link {
+  padding: 0 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.md-image-alt {
+  color: var(--quiet);
+}
+.md-image-missing {
+  color: var(--quiet);
+}
+
+/* Pictures on a Markdown page, as GitHub lays them out. */
+.md-page-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.md-page-image {
+  max-width: 100%;
+  height: auto;
+  flex-shrink: 0;
+}
+
+/* Chips: pills with the file's icon before the name. */
+.md-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  vertical-align: -1px;
+  max-width: 100%;
+  height: calc(1.55em - 2px);
+  margin: 0 1px;
+  padding: 0 9px 0 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--hover);
+  color: var(--text);
+  font-family: var(--mono-font);
+  font-weight: var(--mono-weight);
+  font-size: var(--mono-size);
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.md-chip-icon {
+  display: inline-flex;
+  color: var(--muted);
+  flex-shrink: 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.md-chip-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+a.md-chip-link {
+  cursor: pointer;
+}
+a.md-chip-link:hover {
+  border-color: var(--quiet);
+}
+.md-chip-gone .md-chip-label {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+
+.md-chip-card {
+  position: fixed;
+  z-index: 50;
+  pointer-events: none;
+  background: var(--popover);
+  border: 1px solid var(--popover-border);
+  box-shadow: var(--shadow-lg);
+  color: var(--text);
+  font-family: var(--ui-font);
+  font-size: var(--ui-size);
+}
+.md-chip-card-comment {
+  width: 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  line-height: 1.45;
+}
+.md-chip-quote {
+  padding-left: 8px;
+  border-left: 2px solid var(--rose);
+  color: var(--muted);
+  line-height: 1.2;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.md-chip-card-image {
+  padding: 4px;
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.md-chip-card-image img {
+  display: block;
+  max-width: 320px;
+  max-height: 220px;
+  border-radius: 5px;
+}
+.md-chip-note {
+  width: 100%;
+  min-width: 240px;
+  max-width: 320px;
+  padding: 6px 8px 4px;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 6;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}

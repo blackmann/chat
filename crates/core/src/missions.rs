@@ -17,7 +17,8 @@ pub const TRIES: u8 = 2;
 /// How long each digit stays on show, once they've all rolled in.
 pub const VIEW_MS_PER_DIGIT: i64 = 800;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Phase {
     /// Waiting in the mailbox to be accepted.
     Offered,
@@ -43,7 +44,7 @@ impl Phase {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct Mission {
     pub id: i64,
     pub pin: String,
@@ -207,14 +208,16 @@ impl Mission {
 }
 
 /// The mission in the mailbox, if any, and how the last ones went.
-#[derive(Default)]
+#[derive(Default, serde::Serialize)]
 pub struct Missions {
     /// Offered, under way, or done but not yet put away.
     pub active: Option<Mission>,
     /// Right answers in a row, up to now.
     pub streak: u32,
+    #[serde(skip)]
     next_id: i64,
     /// Turns ended since the mailbox was last emptied; a new mission waits a few.
+    #[serde(skip)]
     idle_turns: u32,
 }
 

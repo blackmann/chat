@@ -1,9 +1,9 @@
-//! App-specific glyphs (Lucide, ISC license) layered over GPUI Component's icon set.
-use gpui::{AssetSource, Result, SharedString};
-use gpui_component::IconNamed;
+//! App-specific glyphs (Lucide, ISC license), on top of Lucide's own set. Each
+//! serializes as its name in kebab case, and `svg` gives the drawing to show.
 use std::borrow::Cow;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Glyph {
     Message,
     Compose,
@@ -93,10 +93,7 @@ pub enum Glyph {
     ChevronsDownUp,
 }
 
-const PREFIX: &str = "app-icons/";
-
 impl Glyph {
-    #[cfg(test)]
     pub const ALL: [Glyph; 68] = [
         Self::Message,
         Self::Compose,
@@ -167,7 +164,8 @@ impl Glyph {
         Self::TypeParam,
         Self::ChevronsDownUp,
     ];
-    fn file(self) -> &'static str {
+    /// The glyph's file name, a Lucide icon's name for most, like `square-pen.svg`.
+    pub fn file(self) -> &'static str {
         match self {
             Self::Message => "message.svg",
             Self::Compose => "square-pen.svg",
@@ -239,12 +237,24 @@ impl Glyph {
             Self::ChevronsDownUp => "chevrons-down-up.svg",
         }
     }
+
+    /// The file's name without `.svg`: Lucide's name for the icon drawn.
+    pub fn name(self) -> &'static str {
+        self.file().trim_end_matches(".svg")
+    }
+
+    /// The glyph as a whole SVG document, stroked in `currentColor`.
+    pub fn svg(self) -> Option<Cow<'static, str>> {
+        if let Some(bytes) = file(self.file()) {
+            return std::str::from_utf8(bytes).ok().map(Cow::Borrowed);
+        }
+        svg(self.file()).map(|body| Cow::Owned(wrap(body)))
+    }
 }
 
-impl IconNamed for Glyph {
-    fn path(self) -> SharedString {
-        format!("{PREFIX}{}", self.file()).into()
-    }
+/// A Lucide drawing's paths inside the `<svg>` Lucide wraps them in.
+fn wrap(body: &str) -> String {
+    format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{body}</svg>"#)
 }
 
 fn svg(file: &str) -> Option<&'static str> {
@@ -399,38 +409,16 @@ fn file(name: &str) -> Option<&'static [u8]> {
     })
 }
 
-/// Serves app glyphs, then falls back to GPUI Component's embedded icons.
-pub struct Assets;
-
-impl AssetSource for Assets {
-    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
-        if let Some(bytes) = path.strip_prefix(PREFIX).and_then(file) {
-            return Ok(Some(Cow::Borrowed(bytes)));
-        }
-        if let Some(body) = path.strip_prefix(PREFIX).and_then(svg) {
-            return Ok(Some(Cow::Owned(
-                format!(
-                    r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{body}</svg>"#
-                )
-                .into_bytes(),
-            )));
-        }
-        gpui_kit_assets::AllAssets.load(path)
-    }
-
-    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
-        gpui_kit_assets::AllAssets.list(path)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
     fn every_glyph_resolves() {
         for g in Glyph::ALL {
-            assert!(Assets.load(&g.path()).unwrap().is_some(), "{g:?}");
+            let svg = g.svg().unwrap_or_else(|| panic!("{g:?}"));
+            assert!(svg.contains("<svg"), "{g:?}");
         }
-        assert!(Assets.load("icons/search.svg").unwrap().is_some());
+        assert_eq!(serde_json::to_string(&Glyph::FileDiff).unwrap(), r#""file-diff""#);
+        assert_eq!(Glyph::Compose.name(), "square-pen");
     }
 }

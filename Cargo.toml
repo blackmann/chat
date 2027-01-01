@@ -1,46 +1,29 @@
 [workspace]
-members = [".", "crates/*"]
-exclude = ["vendor", "poc", "mobile"]
+members = ["crates/core", "src-tauri"]
+exclude = ["mobile", "spikes"]
 resolver = "3"
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.95"
 
 [workspace.dependencies]
 chat-core = { path = "crates/core" }
-chat-widgets = { path = "crates/widgets" }
-gpui = "=0.3.0"
 dunce = "1"
-# As gpui-kit builds it. Shaders compile at launch: precompiling needs Xcode's
-# Metal Toolchain (`xcodebuild -downloadComponent MetalToolchain`).
-gpui_platform = { version = "=0.3.0", features = ["font-kit", "runtime_shaders"] }
-gpui-component = { version = "=1.0.0", features = ["tree-sitter-languages"] }
-gpui-kit-assets = "=1.0.0"
-# The editor and the input actions live here since gpui-component 1.0.
-gpui-base = "=1.0.0"
 similar = "2"
-unicode-segmentation = "1"
-markdown = "=1.0.0"
 agent-client-protocol = { version = "5.5", features = ["process", "unstable_end_turn_token_usage"] }
 anyhow = "1"
 chrono = "0.4"
 futures = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-alacritty_terminal = "0.25"
 lsp-types = "0.97"
 notify = "9"
 ignore = "0.4"
 base64 = "0.22"
 rusqlite = { version = "0.40.2", features = ["bundled"] }
-imagesize = "0.13"
 image = { version = "0.25", default-features = false, features = ["png", "tiff"] }
-# The version and features GPUI already builds, for drawing SVG files ourselves.
-resvg = { version = "0.49", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
-# Mermaid diagrams in Markdown, drawn to SVG without a browser.
-mermaid-rs-renderer = { version = "0.3.1", default-features = false }
 iroh = "1.5"
 sha2 = "0.10"
 rand = "0.9"
@@ -48,7 +31,6 @@ hex = "0.4"
 data-encoding = "2"
 qrcode = { version = "0.15.0", default-features = false, features = ["std"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "sync", "time", "io-util", "macros", "fs"] }
-wry = { package = "lb-wry", version = "0.53.3" }
 security-framework = "3"
 block = "0.1"
 cocoa = "0.26"
@@ -56,90 +38,24 @@ objc = "0.2"
 objc2 = "0.6"
 block2 = "0.6"
 objc2-core-foundation = { version = "0.3", features = ["CFCGTypes"] }
-objc2-foundation = { version = "0.3", features = ["NSData", "NSError"] }
-objc2-app-kit = { version = "0.3", features = ["NSImage", "NSResponder", "NSView"] }
+objc2-foundation = { version = "0.3", features = ["NSData", "NSError", "NSGeometry", "NSDictionary", "NSString"] }
+objc2-app-kit = { version = "0.3", features = ["NSImage", "NSResponder", "NSView", "NSImageRep", "NSBitmapImageRep", "NSGraphicsContext"] }
 objc2-web-kit = { version = "0.3", features = ["WKWebView", "WKSnapshotConfiguration", "block2", "objc2-app-kit"] }
 
-[package]
-name = "chat"
-version.workspace = true
-edition.workspace = true
-rust-version.workspace = true
-description = "A native GPUI agent IDE: projects, threads, and a tabbed workspace around the chat"
+tauri = { version = "2", features = ["macos-private-api", "unstable", "protocol-asset", "image-png"] }
+portable-pty = "0.9"
 
-[dependencies]
-dunce.workspace = true
-chat-core.workspace = true
-chat-widgets.workspace = true
-gpui.workspace = true
-gpui_platform.workspace = true
-gpui-component.workspace = true
-gpui-base.workspace = true
-similar.workspace = true
-anyhow.workspace = true
-chrono.workspace = true
-futures.workspace = true
-serde.workspace = true
-serde_json.workspace = true
-lsp-types.workspace = true
-notify.workspace = true
-ignore.workspace = true
-base64.workspace = true
-rusqlite.workspace = true
-image.workspace = true
-sha2.workspace = true
-hex.workspace = true
-qrcode.workspace = true
-wry.workspace = true
-
-[build-dependencies]
-embed-resource = "3"
-
-[target.'cfg(target_os = "macos")'.dependencies]
-objc.workspace = true
-objc2.workspace = true
-block2.workspace = true
-objc2-core-foundation.workspace = true
-objc2-foundation.workspace = true
-objc2-app-kit.workspace = true
-objc2-web-kit.workspace = true
-
-# WebView2's picture of a page, for the browser tools' screenshots. The
-# versions wry uses, so nothing new is built.
-[target.'cfg(windows)'.dependencies]
-webview2-com = "0.38"
-windows = { version = "0.61", features = ["Win32_System_Com", "Win32_UI_Shell"] }
-
-[dev-dependencies]
-gpui = { workspace = true, features = ["test-support"] }
-chat-widgets = { workspace = true, features = ["test-support"] }
-
-[profile.dev]
-debug = 0
-
-# GPUI and its renderer are far smoother optimized; app code stays quick to rebuild.
-[profile.dev.package."*"]
-opt-level = 2
-
-# Built for quick installs: the in-app update rebuilds this. No LTO (thin LTO with
-# one codegen unit took 162s per rebuild for a 7% smaller binary), and incremental
-# so a rebuild only redoes the code that changed.
+# Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
-incremental = true
+codegen-units = 1
+lto = true
+opt-level = "s"
 strip = true
 
-# The fork changes rarely and draws every frame: keep it out of the incremental
-# cache, whose many small codegen units optimize less.
-[profile.release.package.gpui-component]
-incremental = false
-[profile.release.package.gpui-base]
-incremental = false
-
-# gpui-kit (gpui-component, gpui-base and friends) from the fork in
-# vendor/gpui-kit, a submodule on its `chat` branch: v1.0.0 plus the hooks the
-# file pane needs (gutter, decorations, inline rows). See PATCHES.md there.
-[patch.crates-io]
-gpui-component = { path = "vendor/gpui-kit/crates/component" }
-gpui-base = { path = "vendor/gpui-kit/crates/base" }
-gpui-component-macros = { path = "vendor/gpui-kit/crates/component-macros" }
-gpui-kit-assets = { path = "vendor/gpui-kit/crates/assets" }
+# Quick local installs (the in-app update rebuilds this): `--profile fast`.
+[profile.fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+opt-level = 2

@@ -1,0 +1,448 @@
+/* The composer, at composer_view.rs's sizes: text at GPUI's text_sm (0.875rem)
+   on 1.5rem lines, room for the chips' pills. */
+
+.composer,
+.composer-child {
+  --composer-size: calc(var(--rem) * 0.875);
+  --composer-line: calc(var(--rem) * 1.5);
+  position: relative;
+  width: 100%;
+  /* In a column of its own, it keeps its height rather than being squeezed. */
+  flex-shrink: 0;
+  text-align: left;
+}
+
+.composer {
+  --composer-rows: 12;
+  display: flex;
+  flex-direction: column;
+  min-height: 92px;
+  border-radius: 17px;
+  border: 1px solid var(--row-border);
+  background: var(--panel);
+}
+/* Files dragged over the chat land here; it lights up to say so. */
+.composer[data-drop],
+.composer-child[data-drop] {
+  background: var(--blue-tint);
+  border-color: var(--blue);
+}
+
+.composer-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 11px 12px 0 15px;
+  cursor: text;
+}
+.composer-input {
+  flex: 1;
+  min-width: 0;
+  padding-top: 4px;
+}
+.composer-spacer {
+  flex: 1;
+  min-height: 8px;
+  cursor: text;
+}
+
+/* A thread's own tab: an input box of one to eight lines. */
+.composer-child {
+  --composer-rows: 8;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background);
+  cursor: text;
+  transition: border-color 80ms, box-shadow 80ms;
+}
+.composer-child[data-focused] {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 22%, transparent);
+}
+.composer-child .composer-input {
+  padding-top: 0;
+}
+
+/* ── The text ───────────────────────────────────────────────────────────── */
+
+.composer-input .cm-editor {
+  font-family: var(--ui-font);
+  font-size: var(--composer-size);
+  line-height: var(--composer-line);
+  color: var(--text);
+  background: transparent;
+}
+.composer-input .cm-editor.cm-focused {
+  outline: none;
+}
+.composer-input .cm-scroller {
+  font-family: inherit;
+  line-height: inherit;
+  /* Grows with the text, then scrolls. */
+  max-height: calc(var(--composer-line) * var(--composer-rows));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.composer-input .cm-content {
+  padding: 0;
+  min-height: var(--composer-line);
+  caret-color: var(--blue);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.composer-input .cm-line {
+  padding: 0;
+}
+.composer-input .cm-placeholder {
+  color: var(--quiet);
+}
+.composer-input .cm-cursor {
+  border-left: 1.5px solid var(--blue);
+}
+.composer-input .cm-selectionBackground,
+.composer-input .cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
+  background: var(--selected);
+}
+/* A known slash command leading the draft. */
+.composer-command {
+  color: var(--pink);
+}
+
+/* A chip: a pill one line tall, less a pixel above and below, taken as one character. */
+.composer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  height: calc(var(--composer-line) - 2px);
+  max-width: calc(100% - 6px);
+  margin: 1px 3px;
+  padding: 0 13px 0 5px;
+  vertical-align: top;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--hover);
+  color: var(--text);
+  font-family: var(--mono-font);
+  font-weight: var(--mono-weight);
+  font-size: var(--mono-size);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: text;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.composer-chip[data-selected] {
+  border-color: var(--blue);
+  background: var(--selected);
+}
+.composer-chip-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  width: 12px;
+  height: 12px;
+  color: var(--muted);
+}
+.composer-chip-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ── Send and stop ──────────────────────────────────────────────────────── */
+
+.composer-round {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  margin-left: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--text);
+  color: var(--background);
+  cursor: pointer;
+}
+.composer-round[data-idle] {
+  background: var(--hover);
+  color: var(--quiet);
+  cursor: default;
+}
+
+/* ── The footer ─────────────────────────────────────────────────────────── */
+
+.composer-footer {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 8px 8px;
+  min-width: 0;
+}
+.composer-footer-gap {
+  flex: 1;
+}
+.composer-connecting {
+  display: flex;
+  padding: 0 4px;
+}
+.composer-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 176px;
+  height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--ui-12);
+  cursor: pointer;
+}
+.composer-option:hover,
+.composer-option[data-open] {
+  background: var(--hover);
+  color: var(--text);
+}
+.composer-option[data-strong] {
+  background: var(--hover);
+  color: var(--text);
+}
+.composer-option-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-option-chevron {
+  color: var(--muted);
+}
+
+/* Reasoning effort, above its button. */
+.composer-effort {
+  width: 232px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 8px 10px;
+  background: var(--popover);
+  border: 1px solid var(--popover-border);
+  border-radius: var(--radius-menu);
+  box-shadow: var(--shadow-lg);
+}
+.composer-effort-head {
+  display: flex;
+  align-items: flex-start;
+}
+.composer-effort-glyph,
+.composer-effort-reset {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  color: var(--quiet);
+}
+.composer-effort-reset {
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+}
+.composer-effort-reset:not(:disabled) {
+  color: var(--muted);
+  cursor: pointer;
+}
+.composer-effort-reset:not(:disabled):hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.composer-effort-name {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  font-size: calc(var(--ui-size) * 13 / 13);
+  font-weight: 500;
+  color: var(--blue);
+}
+.composer-effort-model {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  font-size: var(--ui-11);
+  font-weight: 400;
+  color: var(--muted);
+  cursor: pointer;
+}
+.composer-effort-model:hover {
+  color: var(--text);
+}
+
+/* ── The @ and / menus, over the composer ───────────────────────────────── */
+
+.composer-menu {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  z-index: 20;
+  width: 100%;
+  margin: 0 0 8px 8px;
+  padding: 4px;
+  background: var(--popover);
+  border: 1px solid var(--popover-border);
+  border-radius: var(--radius-menu);
+  box-shadow: var(--shadow-lg);
+  color: var(--text);
+  font-size: var(--ui-size);
+}
+.composer-mentions {
+  max-width: 520px;
+}
+.composer-commands {
+  max-width: 460px;
+}
+.composer-menu-rows {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.composer-menu-row {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 8px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.composer-menu-row[data-active] {
+  background: var(--selected);
+}
+.composer-menu-row:hover {
+  background: var(--popover-hover);
+}
+.composer-menu-icon {
+  display: flex;
+  color: var(--muted);
+}
+.composer-menu-icon[data-symbol] {
+  color: var(--blue);
+}
+.composer-menu-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 18px;
+}
+.composer-menu-text.mono {
+  font-size: var(--mono-size);
+}
+.composer-menu-detail {
+  margin-left: 0.5em;
+  color: var(--quiet);
+  font-family: var(--ui-font);
+  font-size: var(--ui-size);
+}
+.composer-menu-kind {
+  color: var(--muted);
+  font-size: var(--ui-11);
+}
+.composer-menu-empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 8px;
+  font-size: var(--ui-12);
+  color: var(--muted);
+}
+.composer-command-row {
+  gap: 12px;
+}
+.composer-command-name {
+  font-size: var(--mono-size);
+  white-space: nowrap;
+}
+.composer-command-description {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 18px;
+  font-size: var(--ui-12);
+  color: var(--muted);
+}
+
+/* ── A hovered chip's card ──────────────────────────────────────────────── */
+
+.composer-card {
+  position: fixed;
+  z-index: 50;
+  pointer-events: none;
+  background: var(--popover);
+  border: 1px solid var(--popover-border);
+  box-shadow: var(--shadow-lg);
+  color: var(--text);
+  font-family: var(--ui-font);
+  font-size: var(--ui-size);
+}
+.composer-card-comment {
+  width: 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  line-height: 1.45;
+}
+.composer-card-quote {
+  padding-left: 8px;
+  border-left: 2px solid var(--rose);
+  color: var(--muted);
+  line-height: 1.2;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.composer-card-image {
+  padding: 4px;
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.composer-card-image img {
+  display: block;
+  max-width: 320px;
+  max-height: 220px;
+  border-radius: 5px;
+}
+.composer-card-note {
+  width: 100%;
+  min-width: 240px;
+  max-width: 320px;
+  padding: 6px 8px 4px;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 6;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}

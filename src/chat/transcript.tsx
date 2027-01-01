@@ -1,0 +1,291 @@
+// The transcript as a list that lays out only the rows in view and a little
+// around them (chat.rs's `Transcript`), so a long thread costs no more than a
+// short one. Rows are measured as they draw and remembered, so only rows that
+// change measure again, and a row above the view changing size doesn't move
+// what's read. Pinned to the end, the view follows output as it streams; any
+// scroll up lets go, and reaching the end again takes hold. Where a thread was
+// left is remembered for as long as the app runs.
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
+import { rowKey, type Row } from "./model";
+
+/** Where the transcript is left, by scope, and each row's height. */
+const places = new Map<string, { key: string; offset: number }>();
+const heightsByScope = new Map<string, Map<string, number>>();
+
+/** A guess for rows not drawn yet. */
+const ESTIMATE = 56;
+/** How far past the view rows are drawn. */
+const OVERSCAN = 700;
+/** How tall the fades are where the thread runs under the title or the composer. */
+const FADE = 48;
+export const FOOTER = "footer";
+
+export interface TranscriptHandle {
+  scroller(): HTMLDivElement | null;
+  /** Bring row `index` to the top of the view, letting go of the end. */
+  scrollToRow(index: number): void;
+  /** Move the view by `dy`, letting go of the end. */
+  scrollBy(dy: number): void;
+  /** Stop following the end. */
+  release(): void;
+  following(): boolean;
+  /** Pin to the end again. */
+  follow(): void;
+  /** Whether row `index` is drawn now. */
+  drawn(index: number): boolean;
+}
+
+interface Props {
+  scope: string;
+  rows: Row[];
+  renderRow: (row: Row, index: number) => ReactNode;
+  footer: ReactNode;
+  handle?: Ref<TranscriptHandle>;
+  /** After every draw and measure: marks over the text are put back. */
+  onLayout?: () => void;
+  /** The view follows the end of a new thread unless it was left elsewhere. */
+  className?: string;
+}
+
+export function Transcript({ scope, rows, renderRow, footer, handle, onLayout }: Props) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const heights = useMemo(() => {
+    let map = heightsByScope.get(scope);
+    if (!map) heightsByScope.set(scope, (map = new Map()));
+    return map;
+  }, [scope]);
+  const keys = useMemo(() => [...rows.map(rowKey), FOOTER], [rows]);
+  const [version, setVersion] = useState(0);
+  const saved = places.get(scope);
+  const follow = useRef(!saved);
+  const [viewport, setViewport] = useState(0);
+  const [top, setTop] = useState(0);
+  const [pin, setPin] = useState<number | null>(null);
+  const lastTop = useRef(0);
+  const restore = useRef(saved ?? null);
+
+  // Each row's top, from what's measured and guesses for the rest.
+  const offsets = useMemo(() => {
+    const out = new Float64Array(keys.length + 1);
+    for (let i = 0; i < keys.length; i++) out[i + 1] = out[i] + (heights.get(keys[i]) ?? ESTIMATE);
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keys, version, heights]);
+  const total = offsets[keys.length];
+
+  const latest = useRef({ keys, offsets });
+  latest.current = { keys, offsets };
+
+  // Where to draw from: the end while following, else where the view is.
+  let viewTop = top;
+  if (restore.current) {
+    const at = keys.indexOf(restore.current.key);
+    if (at >= 0) viewTop = offsets[at] + restore.current.offset;
+  } else if (follow.current) viewTop = Math.max(0, total - viewport);
+  const height = viewport || 800;
+  let start = upper(offsets, viewTop - OVERSCAN);
+  let end = Math.min(keys.length, upper(offsets, viewTop + height + OVERSCAN) + 1);
+  if (pin !== null && pin < keys.length) {
+    start = Math.min(start, pin);
+    end = Math.max(end, pin + 1);
+  }
+
+  const pinEnd = useCallback(() => {
+    const el = scroller.current;
+    if (el && follow.current) {
+      el.scrollTop = el.scrollHeight;
+      lastTop.current = el.scrollTop;
+    }
+  }, []);
+
+  // Rows measured as they draw; one above the view that changes size moves the view with it.
+  const observer = useMemo(
+    () =>
+      new ResizeObserver((entries) => {
+        const el = scroller.current;
+        let changed = false;
+        let shift = 0;
+        for (const entry of entries) {
+          const row = entry.target as HTMLElement;
+          const key = row.dataset.key!;
+          const h = entry.borderBoxSize?.[0]?.blockSize ?? row.getBoundingClientRect().height;
+          const old = heights.get(key);
+          if (old === h) continue;
+          heights.set(key, h);
+          changed = true;
+          if (el && !follow.current && row.offsetTop < el.scrollTop) shift += h - (old ?? ESTIMATE);
+        }
+        if (!changed) return;
+        if (el && shift) {
+          el.scrollTop += shift;
+          lastTop.current = el.scrollTop;
+        }
+        pinEnd();
+        setVersion((v) => v + 1);
+      }),
+    [heights, pinEnd],
+  );
+  useEffect(() => () => observer.disconnect(), [observer]);
+
+  const observe = useCallback(
+    (el: HTMLDivElement | null) => {
+      if (!el) return;
+      observer.observe(el);
+      return () => observer.unobserve(el);
+    },
+    [observer],
+  );
+
+  // The view's own size.
+  useLayoutEffect(() => {
+    const el = scroller.current!;
+    const sized = new ResizeObserver(() => {
+      setViewport(el.clientHeight);
+      pinEnd();
+    });
+    sized.observe(el);
+    setViewport(el.clientHeight);
+    return () => sized.disconnect();
+  }, [pinEnd]);
+
+  // After every draw: back to where the thread was left, or at the end.
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    if (restore.current) {
+      const at = keys.indexOf(restore.current.key);
+      if (at >= 0) {
+        el.scrollTop = offsets[at] + restore.current.offset;
+        lastTop.current = el.scrollTop;
+        setTop(el.scrollTop);
+      }
+      restore.current = null;
+    } else pinEnd();
+    onLayout?.();
+  });
+
+  // Where this thread is left, for coming back to it.
+  useEffect(
+    () => () => {
+      const el = scroller.current;
+      if (!el || follow.current) {
+        places.delete(scope);
+        return;
+      }
+      const { keys, offsets } = latest.current;
+      const at = Math.min(keys.length - 1, Math.max(0, upper(offsets, el.scrollTop)));
+      places.set(scope, { key: keys[at], offset: el.scrollTop - offsets[at] });
+    },
+    [scope],
+  );
+
+  // A selection being made keeps its first row drawn while the view moves away from it.
+  useEffect(() => {
+    const onChange = () => {
+      const s = document.getSelection();
+      if (!s || s.isCollapsed || !scroller.current?.contains(s.anchorNode)) setPin(null);
+    };
+    document.addEventListener("selectionchange", onChange);
+    return () => document.removeEventListener("selectionchange", onChange);
+  }, []);
+
+  useImperativeHandle(
+    handle,
+    () => ({
+      scroller: () => scroller.current,
+      scrollToRow(index) {
+        const el = scroller.current;
+        if (!el) return;
+        follow.current = false;
+        el.scrollTop = latest.current.offsets[Math.max(0, Math.min(index, latest.current.keys.length - 1))];
+        lastTop.current = el.scrollTop;
+        setTop(el.scrollTop);
+      },
+      scrollBy(dy) {
+        const el = scroller.current;
+        if (!el) return;
+        follow.current = false;
+        el.scrollTop += dy;
+        lastTop.current = el.scrollTop;
+        setTop(el.scrollTop);
+      },
+      release() {
+        follow.current = false;
+      },
+      following: () => follow.current,
+      follow() {
+        follow.current = true;
+        pinEnd();
+        setVersion((v) => v + 1);
+      },
+      drawn: (index) => index >= start && index < end,
+    }),
+    [start, end, pinEnd],
+  );
+
+  const el = scroller.current;
+  const above = el ? el.scrollTop : 0;
+  const below = el && !follow.current ? Math.max(0, el.scrollHeight - el.clientHeight - el.scrollTop) : 0;
+
+  return (
+    <div className="chat-transcript">
+      <div
+        ref={scroller}
+        className="chat-scroller"
+        onWheel={(e) => {
+          if (e.deltaY < 0) follow.current = false;
+        }}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
+          // Any scroll up lets go of the end; reaching it again takes hold.
+          if (atEnd) follow.current = true;
+          else if (el.scrollTop < lastTop.current - 1) follow.current = false;
+          lastTop.current = el.scrollTop;
+          setTop(el.scrollTop);
+        }}
+        onMouseDown={(e) => {
+          const row = (e.target as HTMLElement).closest<HTMLElement>("[data-row]");
+          if (row && e.button === 0) setPin(Number(row.dataset.row));
+        }}
+      >
+        <div ref={content} className="chat-rows" style={{ paddingTop: offsets[start], paddingBottom: total - offsets[end] }}>
+          {keys.slice(start, end).map((key, n) => {
+            const i = start + n;
+            const row = rows[i];
+            return (
+              <div
+                key={key}
+                ref={observe}
+                className="chat-row"
+                data-key={key}
+                data-row={i}
+                data-block={row && row.kind === "block" ? row.index : undefined}
+              >
+                <div className="chat-column" data-first={i === 0 || undefined} data-footer={!row || undefined}>
+                  {row ? renderRow(row, i) : footer}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      <div className="scroll-fade chat-fade" data-edge="top" style={{ opacity: Math.min(1, above / FADE) }} />
+      <div className="scroll-fade chat-fade" data-edge="bottom" style={{ opacity: Math.min(1, below / FADE) }} />
+    </div>
+  );
+}
+
+/** The first row whose bottom is past `y`. */
+function upper(offsets: Float64Array, y: number): number {
+  let lo = 0;
+  let hi = offsets.length - 2;
+  if (hi < 0) return 0;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (offsets[mid + 1] > y) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo;
+}

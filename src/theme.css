@@ -1,0 +1,253 @@
+/*
+ * The app's palette, fonts and rhythm, carried over from the GPUI app's
+ * theme.rs: quiet chrome frames a brighter content surface, and tints carry
+ * state so colour is never the only signal.
+ *
+ * Every colour is a light-dark() pair, so the scheme is chosen once by
+ * `color-scheme`: the system's by default, `html[data-theme]` to pin one (as
+ * CHAT_THEME did), and any element can set its own (the gallery shows both).
+ */
+
+:root {
+  color-scheme: light dark;
+}
+:root[data-theme="light"],
+.theme-light {
+  color-scheme: light;
+}
+:root[data-theme="dark"],
+.theme-dark {
+  color-scheme: dark;
+}
+
+:root {
+  /* Palette: light, then dark. */
+  --code: light-dark(#383a42, #abb2bf);
+  --background: light-dark(#fefefe, #24272d);
+  --chrome: light-dark(#f1f1f3, #2b2e35);
+  --panel: light-dark(#f5f5f7, #2f333a);
+  --border: light-dark(#e0e0e3, #3a3e47);
+  --row-border: light-dark(#ededef, #31353c);
+  --text: light-dark(#26262b, #dcdfe4);
+  --muted: light-dark(#6b6b76, #959ba6);
+  --quiet: light-dark(#92929e, #6c727d);
+  --blue: light-dark(#2f6fde, #74ade8);
+  --green: light-dark(#3b7d3e, #98c379);
+  --amber: light-dark(#a86a00, #e5c07b);
+  /* Work in progress: a project whose agent is running. */
+  --orange: light-dark(#d9620f, #f0883e);
+  --red: light-dark(#c2414b, #e06c75);
+  /* Slash commands in the composer. */
+  --pink: light-dark(#db2777, #f472b6);
+  /* Thread text quoted in the message being written. */
+  --rose: light-dark(#e11d48, #fb7185);
+  --selected: light-dark(#e0e0e3, #3a3e47);
+  --hover: light-dark(#e9e9ec, #33373f);
+  --primary-text: light-dark(#ffffff, #1e2127);
+  --blue-tint: light-dark(#e7effc, #2a3647);
+  --green-tint: light-dark(#e8f3e9, #2c3a2e);
+  --amber-tint: light-dark(#fbf3e3, #3b3427);
+  --red-tint: light-dark(#fbe9ea, #3e2b2f);
+  --popover: light-dark(#f5f5f6, #2e3138);
+  --popover-hover: light-dark(#e5e5e8, #3b3f48);
+  --popover-border: light-dark(#d8d8dc, #434852);
+  /* Large areas of state colour (usage meters), lighter than the text colours in light mode. */
+  --fill-blue: light-dark(#7fa9ef, #74ade8);
+  --fill-amber: light-dark(#f0c36a, #e5c07b);
+  --fill-red: light-dark(#ec8a91, #e06c75);
+
+  /* Project colours for the rail, cycled per project. */
+  --lane-0: light-dark(#2f6fde, #74ade8);
+  --lane-1: light-dark(#8a3fc7, #c678dd);
+  --lane-2: light-dark(#3b8a3e, #98c379);
+  --lane-3: light-dark(#b07800, #e5c07b);
+  --lane-4: light-dark(#c2414b, #e06c75);
+  --lane-5: light-dark(#1f8a99, #56b6c2);
+  --lane-6: light-dark(#c0601a, #d19a66);
+  --lane-7: light-dark(#5b62c9, #a0a8f0);
+
+  /* Code: Atom's One Light and One Dark, in plain weights. */
+  --syntax-fg: light-dark(#383a42, #abb2bf);
+  --syntax-comment: light-dark(#a0a1a7, #5c6370);
+  --syntax-red: light-dark(#e45649, #e06c75);
+  --syntax-orange: light-dark(#986801, #d19a66);
+  --syntax-yellow: light-dark(#c18401, #e5c07b);
+  --syntax-green: light-dark(#50a14f, #98c379);
+  --syntax-cyan: light-dark(#0184bc, #56b6c2);
+  --syntax-blue: light-dark(#4078f2, #61afef);
+  --syntax-purple: light-dark(#a626a4, #c678dd);
+  /* The cursor's line: a faint wash, so it reads on any editor background. */
+  --syntax-active-line: light-dark(#0000000a, #ffffff0a);
+  /* The roles the old highlighter coloured, by tree-sitter capture. */
+  --syntax-attribute: var(--syntax-orange);
+  --syntax-boolean: var(--syntax-orange);
+  --syntax-constant: var(--syntax-orange);
+  --syntax-number: var(--syntax-orange);
+  --syntax-constructor: var(--syntax-yellow);
+  --syntax-enum: var(--syntax-yellow);
+  --syntax-type: var(--syntax-yellow);
+  --syntax-function: var(--syntax-blue);
+  --syntax-label: var(--syntax-blue);
+  --syntax-variant: var(--syntax-blue);
+  --syntax-link-text: var(--syntax-blue);
+  --syntax-keyword: var(--syntax-purple);
+  --syntax-preproc: var(--syntax-purple);
+  --syntax-tag-doctype: var(--syntax-purple);
+  --syntax-punctuation-special: var(--syntax-purple);
+  --syntax-operator: var(--syntax-cyan);
+  --syntax-link-uri: var(--syntax-cyan);
+  --syntax-string-escape: var(--syntax-cyan);
+  --syntax-string-regex: var(--syntax-cyan);
+  --syntax-string-special: var(--syntax-cyan);
+  --syntax-property: var(--syntax-red);
+  --syntax-tag: var(--syntax-red);
+  --syntax-title: var(--syntax-red);
+  --syntax-list-marker: var(--syntax-red);
+  --syntax-variable-special: var(--syntax-red);
+  --syntax-string: var(--syntax-green);
+  --syntax-text-literal: var(--syntax-green);
+  --syntax-variable: var(--syntax-fg);
+  --syntax-punctuation: var(--syntax-fg);
+
+  /* Scrollbars: no track, a thumb that firms up under the pointer. */
+  --scrollbar-thumb: color-mix(in srgb, var(--quiet) 45%, transparent);
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--quiet) 70%, transparent);
+
+  /* Shadows, as GPUI's (Tailwind's) sizes. */
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+  /* A settled menu's drop, from bubble.rs. */
+  --shadow-menu: 0 10px 20px -3px rgb(0 0 0 / 0.12), 0 4px 6px -2px rgb(0 0 0 / 0.08);
+
+  /*
+   * Fonts. The sizes are set at runtime from settings; everything smaller or
+   * larger scales from them, as scaled_ui and scaled_mono did.
+   */
+  --ui-font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ui-size: 13px;
+  --mono-font: Menlo, Consolas, ui-monospace, monospace;
+  --mono-size: 12px;
+  --mono-weight: 400;
+  /* Open files and diffs, and terminals: each follows the code font until set. */
+  --editor-font: var(--mono-font);
+  --editor-size: var(--mono-size);
+  --terminal-font: var(--mono-font);
+  --terminal-size: var(--mono-size);
+  /* GPUI Component sized its controls in rem, two points over the interface size. */
+  --rem: calc(var(--ui-size) + 2px);
+  --ui-11: calc(var(--ui-size) * 11 / 13);
+  --ui-12: calc(var(--ui-size) * 12 / 13);
+  --mono-11: calc(var(--mono-size) * 11 / 12);
+  --mono-11-5: calc(var(--mono-size) * 11.5 / 12);
+  /* Lines of an open file and a terminal, growing with their size, never tighter than at the default. */
+  --editor-line: max(19px, calc(var(--editor-size) * 1.6));
+  --terminal-line: max(20px, calc(var(--terminal-size) * 5 / 3));
+
+  /* Radii. */
+  --radius: 5px;
+  --radius-lg: 8px;
+  --radius-chip: 4px;
+  --radius-row: 6px;
+  --radius-menu: 10px;
+  --radius-toast: 14px;
+
+  /* Layout: rail, tab strip and panel headers, title bar, the two panels. */
+  --rail: 52px;
+  --bar: 34px;
+  --title-bar: 48px;
+  --threads-width: 260px;
+  --inspector-width: 288px;
+  /* The gap round the workspace once the inspector folds, and its corners. */
+  --rim: 6px;
+  --curve: 16px;
+  /* How tall a list's fade is where it scrolls out of view; a page's is longer. */
+  --list-fade: 24px;
+  --page-fade: 48px;
+
+  /* Motion. Panels fold out on a quart, a little quicker going than coming. */
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out-cubic: cubic-bezier(0.33, 1, 0.68, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --fold-open: 355ms var(--ease-out-quart);
+  --fold-close: 310ms var(--ease-out-quart);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: var(--ui-font);
+  font-size: var(--ui-size);
+  line-height: 1.3;
+  color: var(--text);
+  background: var(--chrome);
+  -webkit-font-smoothing: antialiased;
+  /* Chrome, like a native window's, isn't text to select. */
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+  overflow: hidden;
+}
+
+/* Content is. */
+input,
+textarea,
+[contenteditable],
+.selectable,
+.selectable * {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: default;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--blue) 28%, transparent);
+}
+
+code,
+kbd,
+pre,
+.mono {
+  font-family: var(--mono-font);
+  font-weight: var(--mono-weight);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  background-clip: padding-box;
+  border: 2px solid transparent;
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover);
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
+}

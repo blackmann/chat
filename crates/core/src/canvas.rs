@@ -41,7 +41,7 @@ pub enum Platform {
 }
 
 /// A size a screen is designed at.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
 pub struct Frame {
     pub id: &'static str,
     pub name: &'static str,
@@ -163,7 +163,7 @@ pub enum Edit {
 }
 
 /// An artboard where it lands on the board, at its frame's size.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct Placed<'a> {
     pub artboard: &'a Artboard,
     pub frame: &'static Frame,

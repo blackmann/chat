@@ -1,0 +1,12 @@
+<!doctype html><meta charset=utf8><title>page</title>
+<style>body{margin:0;font:15px system-ui;background:linear-gradient(#cfe8ff,#ffe3c4 4000px);height:4000px}
+#i{position:absolute;left:20px;top:20px;width:260px}
+#hov{position:absolute;left:300px;top:200px;width:200px;height:100px;background:#8c8;display:grid;place-items:center}
+#hov:hover{background:#e33;color:#fff}
+p{position:absolute;left:20px;top:60px;margin:0}</style>
+<input id=i placeholder="page input"><p>Live page (http://127.0.0.1) - scroll me</p><div id=hov>hover me</div>
+<script>window.log=[];window.moves=[];
+addEventListener('mousedown',e=>log.push('down:'+(e.target.id||e.target.tagName)));
+addEventListener('wheel',e=>log.push('wheel'));
+addEventListener('keydown',e=>log.push('key:'+e.key));
+addEventListener('mousemove',e=>moves.push([e.clientX,e.clientY]));</script>

@@ -1,0 +1,28 @@
+/* The rail's install button: rose with new commits, blue waiting to restart. */
+.install-button {
+  position: relative;
+}
+.install-button[data-lit][data-tone="rose"] {
+  color: var(--rose);
+}
+.install-button[data-lit][data-tone="blue"],
+.install-button[aria-busy] {
+  color: var(--blue);
+}
+.install-count {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  background: var(--rose);
+}
+.install-spin {
+  animation: install-spin 1s linear infinite;
+}
+@keyframes install-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.install-tip {
+  white-space: pre-line;
+}

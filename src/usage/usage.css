@@ -1,0 +1,125 @@
+/* The rail's limit ring and the usage widget (usage.rs). */
+
+.usage-ring {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  font-size: calc(var(--ui-size) * 9.5 / 13);
+}
+.usage-ring:hover,
+.usage-ring[data-open] {
+  background: var(--hover);
+}
+.usage-ring svg {
+  position: absolute;
+  inset: 0;
+}
+
+.usage-popover {
+  background: var(--popover);
+  border: 1px solid var(--popover-border);
+  border-radius: 8px;
+  box-shadow: var(--shadow-lg);
+  font-size: calc(var(--ui-size) * 11 / 13);
+  color: var(--text);
+  overflow: hidden;
+}
+.usage-section {
+  display: flex;
+  flex-direction: column;
+  padding: 7px 8px;
+}
+.usage-section[data-divided] {
+  border-top: 1px solid var(--popover-border);
+}
+.usage-head {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+.usage-pct {
+  font-weight: 600;
+}
+.usage-bar {
+  position: relative;
+  width: 100%;
+}
+.usage-pieces {
+  display: flex;
+  height: 100%;
+}
+.usage-piece {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border-radius: 2px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--fill-blue) 14%, transparent);
+}
+.usage-piece-fill {
+  height: 100%;
+  border-radius: 2px;
+}
+.usage-now {
+  position: absolute;
+  top: -2px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--red);
+}
+.usage-dates {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 3px;
+  font-size: calc(var(--ui-size) * 10 / 13);
+  color: var(--quiet);
+}
+.usage-clock {
+  position: relative;
+}
+.usage-clock svg {
+  position: absolute;
+  inset: 0;
+}
+.usage-numeral {
+  position: absolute;
+  width: 20px;
+  height: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: calc(var(--ui-size) * 10 / 13);
+  color: var(--muted);
+}
+.usage-legend {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-top: 4px;
+}
+.usage-legend > div {
+  display: flex;
+  flex-direction: column;
+}
+.usage-legend-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: calc(var(--ui-size) * 10 / 13);
+  color: var(--muted);
+}
+.usage-legend-name i {
+  display: block;
+}
+.usage-legend-value {
+  font-weight: 600;
+}

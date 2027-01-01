@@ -7,9 +7,11 @@
 #              the update takes effect the next time Chat starts.
 #   -SkipBuild Install target\release\chat.exe as it is.
 #
-# Needs: Rust (rustup, MSVC toolchain), Git, and Visual Studio Build Tools with
-# "Desktop development with C++" (the C compiler and the Windows SDK, whose
-# fxc.exe compiles GPUI's shaders); on ARM64 also clang (LLVM). Agents also need Node.js for npx.
+# Builds with Tauri: the interface (pnpm build, run by Tauri) embedded in one
+# chat.exe, drawn by WebView2 (part of Windows 10 and 11).
+# Needs: Rust (rustup, MSVC toolchain), Git, Node.js with pnpm, and Visual
+# Studio Build Tools with "Desktop development with C++" (the C compiler and
+# the Windows SDK); on ARM64 also clang (LLVM). Agents also need Node.js for npx.
 # CHAT_INSTALL_DIR overrides where it goes (default %LOCALAPPDATA%\Programs\Chat).
 param(
     [switch]$Restart,
@@ -27,6 +29,8 @@ function Need($command, $hint) {
 if (-not $SkipBuild) {
     Need cargo "Install Rust from https://rustup.rs (the default MSVC toolchain)."
     Need git "Install Git from https://git-scm.com/download/win."
+    Need node "Install Node.js from https://nodejs.org."
+    Need pnpm "Install pnpm: corepack enable pnpm (or npm install -g pnpm)."
     $arm = $env:PROCESSOR_ARCHITECTURE -eq "ARM64"
     $tools = if ($arm) { "Microsoft.VisualStudio.Component.VC.Tools.ARM64" } else { "Microsoft.VisualStudio.Component.VC.Tools.x86.x64" }
     $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
@@ -47,7 +51,10 @@ if (-not $SkipBuild) {
         }
     }
     Write-Host "Building Chat (release)..."
-    cargo build --release
+    pnpm install --frozen-lockfile
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    # The exe alone (with the interface inside it): no installer is bundled.
+    pnpm tauri build --no-bundle -- --locked
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 if (-not (Get-Command npx -ErrorAction SilentlyContinue)) {

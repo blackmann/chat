@@ -1,0 +1,380 @@
+/* The settings window (preferences.rs): the chrome's ground, a title bar
+   reaching over the sidebar, and the page on a sheet with the main window's rim. */
+
+.prefs {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--chrome);
+  color: var(--text);
+}
+
+.prefs-bar {
+  display: flex;
+  align-items: flex-end;
+  height: 48px;
+  flex-shrink: 0;
+  min-width: 0;
+}
+.prefs-bar-toggle {
+  flex-shrink: 0;
+  align-self: center;
+  display: flex;
+}
+.prefs-toggle {
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+}
+.prefs-toggle:hover,
+.prefs-toggle[data-on] {
+  background: var(--hover);
+}
+
+.prefs-title {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 42px;
+  display: flex;
+  align-items: center;
+  border-radius: 16px 16px 0 0;
+  background: var(--background);
+}
+.prefs-joint {
+  position: absolute;
+  bottom: 0;
+  background: var(--background);
+}
+.prefs-joint > div {
+  width: 100%;
+  height: 100%;
+  background: var(--chrome);
+}
+.prefs-title-text {
+  flex: 1;
+  min-width: 0;
+  font-size: calc(var(--ui-size) * 15 / 13);
+  font-weight: 600;
+}
+.prefs-reset,
+.prefs-label {
+  font-size: var(--ui-12);
+  color: var(--muted);
+}
+.prefs-reset {
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+}
+.prefs-reset:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.prefs-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding-bottom: 6px;
+}
+
+.prefs-sidebar {
+  flex-shrink: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 0 8px 8px;
+  overflow: hidden;
+}
+.prefs-search {
+  height: 34px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  border-radius: 11px;
+  overflow: hidden;
+  background: light-dark(var(--background), var(--panel));
+}
+.prefs-search .search-input {
+  flex: 1;
+  height: 100%;
+}
+.prefs-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 12px;
+}
+.prefs-spacer {
+  flex: 1;
+}
+.prefs-entry {
+  height: 30px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  overflow: hidden;
+  text-align: left;
+}
+.prefs-entry-search {
+  height: 34px;
+}
+.prefs-entry:hover {
+  background: var(--hover);
+}
+.prefs-entry[data-on] {
+  background: var(--border);
+}
+.prefs-entry-icon {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.prefs-entry[data-on] .prefs-entry-icon {
+  color: var(--text);
+}
+.prefs-entry-name {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+}
+.prefs-entry-count {
+  font-size: var(--ui-12);
+  color: var(--quiet);
+}
+.prefs-entry-file {
+  color: var(--muted);
+}
+
+.prefs-sheet {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  margin-right: 6px;
+  border-bottom-left-radius: 16px;
+  border-bottom-right-radius: 16px;
+  overflow: hidden;
+  background: var(--background);
+}
+.prefs-scroll {
+  height: 100%;
+  overflow-y: auto;
+  padding-top: 4px;
+  padding-bottom: 32px;
+  /* The page dissolves into the sheet where it scrolls out of view. */
+  mask-image: linear-gradient(to bottom, transparent 0, black var(--fade-top, 0px), black calc(100% - var(--fade-bottom, 0px)), transparent 100%);
+}
+.prefs-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.prefs-group-title {
+  padding: 0 12px 6px;
+  font-size: calc(var(--ui-size) * 12.5 / 13);
+  color: var(--muted);
+}
+.prefs-group-rows {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 4px 0;
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+.prefs-row {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  width: 100%;
+  padding: 11px 12px;
+}
+.prefs-row-text {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.prefs-row-title {
+  font-weight: 500;
+}
+.prefs-row-description {
+  font-size: calc(var(--ui-size) * 12.5 / 13);
+  line-height: 1.45;
+  color: var(--muted);
+}
+.prefs-row mark {
+  background: color-mix(in srgb, var(--blue) 20%, transparent);
+  color: inherit;
+}
+.prefs-row-control {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.prefs-none {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding-top: 180px;
+}
+.prefs-none-title {
+  font-weight: 500;
+}
+
+.prefs-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 8px 12px;
+}
+.prefs-preview-prose {
+  line-height: 1.55;
+}
+.prefs-preview-code {
+  margin: 0;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--background);
+  overflow: hidden;
+  font-family: var(--mono-font);
+  font-weight: var(--mono-weight);
+  font-size: var(--mono-size);
+  line-height: 1.5;
+  color: var(--code);
+  white-space: pre;
+}
+.prefs-preview-code code {
+  font: inherit;
+}
+
+/* Controls: the border's grey, a shade up under the pointer. */
+.prefs-picker {
+  height: 28px;
+  width: 168px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--border);
+  text-align: left;
+}
+.prefs-picker:hover,
+.prefs-picker[data-open] {
+  background: var(--popover-border);
+}
+.prefs-picker-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.prefs-picker-chevron {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.prefs-font {
+  display: flex;
+  flex-shrink: 0;
+  gap: 6px;
+}
+.prefs-stepper {
+  width: 70px;
+  height: 28px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  border-radius: 8px;
+  background: var(--border);
+}
+.prefs-stepper-value {
+  flex: 1;
+  text-align: center;
+}
+.prefs-step {
+  width: 24px;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.prefs-step:hover:not(:disabled) {
+  color: var(--text);
+}
+.prefs-step:disabled {
+  color: var(--quiet);
+  opacity: 0.5;
+}
+.prefs-choices {
+  display: flex;
+  flex-shrink: 0;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--border);
+}
+.prefs-choice {
+  height: 24px;
+  min-width: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.prefs-choice:hover {
+  color: var(--text);
+}
+.prefs-choice[data-on] {
+  background: light-dark(var(--background), var(--popover-border));
+  color: var(--text);
+  box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+}
+
+/* Syntax colours in the preview, as markdown.css has them. */
+.prefs-preview-code .hl-keyword { color: var(--syntax-keyword); }
+.prefs-preview-code .hl-comment { color: var(--syntax-comment); }
+.prefs-preview-code .hl-string { color: var(--syntax-string); }
+.prefs-preview-code .hl-escape { color: var(--syntax-string-escape); }
+.prefs-preview-code .hl-number { color: var(--syntax-number); }
+.prefs-preview-code .hl-constant { color: var(--syntax-constant); }
+.prefs-preview-code .hl-function { color: var(--syntax-function); }
+.prefs-preview-code .hl-type { color: var(--syntax-type); }
+.prefs-preview-code .hl-property { color: var(--syntax-property); }
+.prefs-preview-code .hl-attribute { color: var(--syntax-attribute); }
+.prefs-preview-code .hl-operator { color: var(--syntax-operator); }
+.prefs-preview-code .hl-preproc { color: var(--syntax-preproc); }
+.prefs-preview-code .hl-title { color: var(--syntax-title); }
+
+/* The confetti's canvas (src/git/confetti.ts), in a window without git's styles. */
+.git-confetti {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: 2147483000;
+}

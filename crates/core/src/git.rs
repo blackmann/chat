@@ -8,11 +8,26 @@ use std::{
     process::{Command, Output, Stdio},
 };
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A status byte, `b'M'`, as the one-character string `"M"`.
+mod letter {
+    use serde::{Deserialize as _, Deserializer, Serializer, de::Error as _};
+    pub fn serialize<S: Serializer>(b: &u8, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_char(*b as char)
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<u8, D::Error> {
+        let c = char::deserialize(d)?;
+        u8::try_from(c).map_err(|_| D::Error::custom(format!("not a status letter: {c:?}")))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Entry {
     pub path: PathBuf,
     pub original: Option<PathBuf>,
+    /// Status letters, `M`, `A`, `?` and so on, one a character in JSON.
+    #[serde(with = "letter")]
     pub index: u8,
+    #[serde(with = "letter")]
     pub worktree: u8,
     /// Lines added and removed in the index (HEAD → index) and in the working
     /// tree (index → working tree); `None` for binaries or no change on that side.
@@ -22,7 +37,7 @@ pub struct Entry {
     pub submodule: Option<Submodule>,
 }
 /// A changed submodule, from status's `S<c><m><u>` field and the commits recorded for it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Submodule {
     /// Files edited inside it, and files Git doesn't track there yet.
     pub modified: bool,
@@ -110,7 +125,7 @@ impl Entry {
             .collect()
     }
 }
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Snapshot {
     pub root: PathBuf,
     /// Where the repository keeps its index and refs: `.git`, or elsewhere for a worktree.
@@ -143,7 +158,8 @@ pub struct Snapshot {
     pub remote_branches: Vec<String>,
 }
 /// Something Git stopped partway through, to be settled and continued, or aborted.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum InProgress {
     Merge,
     Rebase,
@@ -186,12 +202,13 @@ fn in_progress(git_dir: &Path) -> Option<InProgress> {
 }
 /// One side of a conflict: `Current` is what was checked out (above the
 /// `=======`), `Incoming` what was being brought in (below it).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Side {
     Current,
     Incoming,
 }
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Stash {
     /// Its place in the stash list: `stash@{index}`.
     pub index: usize,
@@ -223,7 +240,7 @@ fn parse_stashes(bytes: &[u8]) -> Vec<Stash> {
         })
         .collect()
 }
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Worktree {
     pub path: PathBuf,
     /// The branch checked out, or `None` when detached.
@@ -245,7 +262,7 @@ fn parse_worktrees(bytes: &[u8]) -> Vec<Worktree> {
     }
     out
 }
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LastCommit {
     /// The whole message, to put back in the commit box when the commit is undone.
     pub message: String,
@@ -254,10 +271,11 @@ pub struct LastCommit {
     /// What it changed, renames as a removal and an addition; empty for a merge.
     pub files: Vec<CommitFile>,
 }
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CommitFile {
     pub path: PathBuf,
     /// `A`, `M`, `D` or `T`, as against its parent.
+    #[serde(with = "letter")]
     pub status: u8,
     pub stat: Option<(u32, u32)>,
 }
@@ -299,13 +317,13 @@ impl Snapshot {
         self.entries.iter().filter(|e| e.conflict()).count()
     }
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Diff {
     /// Both sides in full, for the view to diff and colour: an absent side is empty.
     Text { old: String, new: String },
-    /// A picture GPUI can draw, each side as it was: `None` where the file
-    /// didn't exist.
-    Image { old: Option<std::sync::Arc<gpui::Image>>, new: Option<std::sync::Arc<gpui::Image>> },
+    /// A picture, each side as it was: `None` where the file didn't exist.
+    Image { old: Option<std::sync::Arc<Image>>, new: Option<std::sync::Arc<Image>> },
     Binary,
     /// Too large to show.
     Large,
@@ -313,7 +331,8 @@ pub enum Diff {
     /// when it isn't text or one side deleted it.
     Conflict { text: Option<String> },
 }
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum Operation {
     Stage(Vec<PathBuf>),
     Unstage(Vec<PathBuf>),
@@ -693,10 +712,57 @@ const MAX_DIFF: usize = 2 * 1024 * 1024;
 /// Images past this size aren't shown side by side.
 const MAX_IMAGE: usize = 32 * 1024 * 1024;
 
-/// The format of an image file GPUI can draw, by its extension. SVGs stay
+/// An image file's encoded bytes, as one side of a diff shows it.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct Image {
+    pub format: ImageFormat,
+    #[serde(serialize_with = "base64_bytes")]
+    pub bytes: std::sync::Arc<[u8]>,
+}
+impl Image {
+    pub fn from_bytes(format: ImageFormat, bytes: impl Into<std::sync::Arc<[u8]>>) -> Self {
+        Self { format, bytes: bytes.into() }
+    }
+    pub fn mime(&self) -> &'static str {
+        self.format.mime()
+    }
+}
+/// Bytes as base64 text, the way a webview takes them in a `data:` URL.
+fn base64_bytes<S: serde::Serializer>(bytes: &std::sync::Arc<[u8]>, s: S) -> Result<S::Ok, S::Error> {
+    use base64::Engine as _;
+    s.serialize_str(&base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImageFormat {
+    Png,
+    Jpeg,
+    Gif,
+    Webp,
+    Svg,
+    Bmp,
+    Tiff,
+    Ico,
+}
+impl ImageFormat {
+    pub fn mime(self) -> &'static str {
+        match self {
+            Self::Png => "image/png",
+            Self::Jpeg => "image/jpeg",
+            Self::Gif => "image/gif",
+            Self::Webp => "image/webp",
+            Self::Svg => "image/svg+xml",
+            Self::Bmp => "image/bmp",
+            Self::Tiff => "image/tiff",
+            Self::Ico => "image/x-icon",
+        }
+    }
+}
+
+/// The format of an image file shown as a picture, by its extension. SVGs stay
 /// text, so their change reads as a diff of the markup.
-fn image_format(path: &Path) -> Option<gpui::ImageFormat> {
-    use gpui::ImageFormat::*;
+fn image_format(path: &Path) -> Option<ImageFormat> {
+    use ImageFormat::*;
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
     Some(match ext.as_str() {
         "png" => Png,
@@ -783,7 +849,7 @@ pub fn diff(root: &Path, entry: &Entry, staged: bool) -> Result<Diff, String> {
 /// too big or binary to show.
 fn sides(path: &Path, old: Option<Vec<u8>>, new: Option<Vec<u8>>) -> Diff {
     if let Some(format) = image_format(path) {
-        let side = |bytes: Option<Vec<u8>>| bytes.filter(|b| !b.is_empty()).map(|b| std::sync::Arc::new(gpui::Image::from_bytes(format, b)));
+        let side = |bytes: Option<Vec<u8>>| bytes.filter(|b| !b.is_empty()).map(|b| std::sync::Arc::new(Image::from_bytes(format, b)));
         let (old, new) = (side(old), side(new));
         if old.iter().chain(&new).any(|i| i.bytes.len() > MAX_IMAGE) {
             return Diff::Large;
@@ -805,7 +871,8 @@ fn sides(path: &Path, old: Option<Vec<u8>>, new: Option<Vec<u8>>) -> Diff {
 /// How many commits the commit graph reads.
 pub const LOG_LIMIT: usize = 3000;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum RefKind {
     /// The checked-out branch, or a detached HEAD.
     Head,
@@ -813,13 +880,13 @@ pub enum RefKind {
     Remote,
     Tag,
 }
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Ref {
     pub name: String,
     pub kind: RefKind,
 }
 /// A commit as the commit graph lists it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct LogCommit {
     pub sha: String,
     pub parents: Vec<String>,
@@ -975,7 +1042,7 @@ fn take_side(root: &Path, paths: &[PathBuf], side: Side) -> Result<(), String> {
 }
 
 /// A stretch of a conflicted file where both sides changed, between its markers.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct ConflictBlock {
     pub current: String,
     pub incoming: String,
@@ -985,14 +1052,16 @@ pub struct ConflictBlock {
     /// The block as it stands in the file, markers included.
     raw: String,
 }
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum ConflictPiece {
     /// Lines both sides agree on.
     Text(String),
     Block(ConflictBlock),
 }
 /// What a block is settled with.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Take {
     Current,
     Incoming,
@@ -1126,16 +1195,17 @@ pub fn tips(root: &Path) -> String {
 }
 
 /// A file a commit changed, against its first parent.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ChangedFile {
     pub path: PathBuf,
     /// Where a renamed or copied file came from.
     pub old_path: Option<PathBuf>,
     /// `A`, `M`, `D`, `R`, `C` or `T`.
+    #[serde(with = "letter")]
     pub status: u8,
     pub stat: Option<(u32, u32)>,
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct CommitDetail {
     pub sha: String,
     pub parents: Vec<String>,
@@ -1202,7 +1272,8 @@ pub fn commit_diff(root: &Path, sha: &str, parent: Option<&str>, file: &ChangedF
 }
 
 /// How a line of the working file differs from HEAD, for the file view's gutter.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Mark {
     Added,
     Modified,
@@ -1213,7 +1284,7 @@ pub enum Mark {
 }
 
 /// The commit a run of lines last changed in.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Commit {
     /// Empty for lines not committed yet.
     pub sha: String,
@@ -1230,7 +1301,7 @@ impl Commit {
 
 /// What Git knows about an open file: each line's change since HEAD and the
 /// commit that last touched it, by line.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize)]
 pub struct FileInfo {
     pub marks: Vec<Option<Mark>>,
     /// The file as HEAD has it, empty when HEAD doesn't.
@@ -1243,7 +1314,7 @@ pub struct FileInfo {
 }
 
 /// A run of lines changed since HEAD.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Hunk {
     /// The working file's lines that replaced the old ones; empty when lines
     /// were only removed, at the line they were removed above (or the line
@@ -1652,7 +1723,7 @@ pub fn remote_link(file: &Path, lines: Option<(usize, usize)>, permalink: bool) 
 }
 
 /// Where a pushed branch can be proposed for merging into its remote's main one.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PullRequest {
     /// The branch, as the remote names it.
     pub branch: String,
@@ -1901,12 +1972,23 @@ mod tests {
         let sides = |name: &str| {
             let e = s.entries.iter().find(|e| e.path == Path::new(name)).unwrap();
             match diff(&r.0, e, false).unwrap() {
-                Diff::Image { old, new } => (old.map(|i| i.bytes.clone()), new.map(|i| (i.format, i.bytes.clone()))),
+                Diff::Image { old, new } => (old.map(|i| i.bytes.to_vec()), new.map(|i| (i.format, i.bytes.to_vec()))),
                 other => panic!("expected an image, got {other:?}"),
             }
         };
-        assert_eq!(sides("logo.png"), (Some(b"\x89PNG\0before".to_vec()), Some((gpui::ImageFormat::Png, b"\x89PNG\0after".to_vec()))));
-        assert_eq!(sides("new.webp"), (None, Some((gpui::ImageFormat::Webp, b"RIFF\0new".to_vec()))));
+        assert_eq!(sides("logo.png"), (Some(b"\x89PNG\0before".to_vec()), Some((ImageFormat::Png, b"\x89PNG\0after".to_vec()))));
+        assert_eq!(sides("new.webp"), (None, Some((ImageFormat::Webp, b"RIFF\0new".to_vec()))));
+    }
+    #[test]
+    fn serializes_for_the_view() {
+        let entry = Entry { path: "a.rs".into(), original: None, index: b'M', worktree: b'?', staged_stat: Some((1, 2)), unstaged_stat: None, submodule: None };
+        let json = serde_json::to_value(&entry).unwrap();
+        assert_eq!((&json["index"], &json["worktree"]), (&serde_json::json!("M"), &serde_json::json!("?")));
+        assert_eq!(serde_json::from_value::<Entry>(json).unwrap(), entry);
+        let image = Diff::Image { old: None, new: Some(std::sync::Arc::new(Image::from_bytes(ImageFormat::Png, b"png".to_vec()))) };
+        assert_eq!(serde_json::to_value(&image).unwrap(), serde_json::json!({"kind": "image", "old": null, "new": {"format": "png", "bytes": "cG5n"}}));
+        let op: Operation = serde_json::from_value(serde_json::json!({"kind": "pull", "value": {"rebase": true}})).unwrap();
+        assert!(matches!(op, Operation::Pull { rebase: true }));
     }
     #[test]
     fn unborn_unstage_literal_paths_and_rename() {

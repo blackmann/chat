@@ -12,7 +12,8 @@ use std::{
 };
 
 /// How a default server is installed.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Installer {
     /// `packages` into a prefix named `dir`; the server is `bin` in its `.bin`.
     /// Several servers can share one package (JSON, CSS and HTML do).

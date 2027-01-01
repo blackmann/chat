@@ -122,7 +122,8 @@ impl AgentSpec {
 }
 
 /// What a session setting is for, so the composer knows where to show it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Role {
     Mode,
     Model,
@@ -130,7 +131,7 @@ pub enum Role {
     Other,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Choice {
     pub id: String,
     pub name: String,
@@ -139,7 +140,7 @@ pub struct Choice {
 
 /// A session setting with a fixed set of values: the model, the reasoning effort,
 /// the permission mode. Changing one applies to the live session, mid-thread.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Setting {
     pub id: String,
     pub name: String,
@@ -310,7 +311,8 @@ fn questions(mode: ElicitationMode) -> Option<Vec<Question>> {
 }
 
 /// What became of a thread's earlier conversation when its session opened.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum History {
     /// There was none: a new thread.
     New,
@@ -321,7 +323,7 @@ pub enum History {
 }
 
 /// One of a subscription's usage limits, as the agent last reported it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct RateLimit {
     /// The window, as Claude names it: `five_hour`, `seven_day`, `seven_day_opus`, …
     pub window: String,
@@ -355,7 +357,7 @@ impl Tokens {
 }
 
 /// What one turn spent: in all, and by model when the agent says.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 pub struct TurnUsage {
     pub tokens: Tokens,
     pub models: Vec<(String, Tokens)>,
@@ -402,7 +404,8 @@ impl TurnUsage {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum LimitStatus {
     Allowed,
     Warning,
@@ -484,7 +487,8 @@ fn capitalize(s: &str) -> String {
 }
 
 /// Why a turn or a connection failed.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum Failure {
     /// The agent isn't signed in. `command` signs it in from a terminal, when Chat knows one.
     SignedOut { agent: String, command: Option<String> },
@@ -525,7 +529,8 @@ pub enum Event {
     Closed(Option<Failure>),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Stop {
     Finished,
     Cancelled,
@@ -1181,7 +1186,7 @@ pub fn is_remote_image(url: &str) -> bool {
 
 /// A web image downloaded into the images folder, named by its address so it's
 /// fetched once. Blocks while curl runs. `None` when it can't be had or isn't a
-/// picture GPUI draws (web addresses often have no extension, so the bytes decide).
+/// picture the app draws (web addresses often have no extension, so the bytes decide).
 pub fn fetch_remote_image(url: &str) -> Option<PathBuf> {
     fetch_remote_image_in(&images_dir().join("web"), url)
 }
@@ -1231,7 +1236,7 @@ fn fetch_remote_image_in(dir: &Path, url: &str) -> Option<PathBuf> {
 }
 
 /// Where an image link points on this machine: an absolute path, `~/…` or
-/// `file://…`. Only images GPUI can draw count; other files stay links.
+/// `file://…`. Only images the app can draw count; other files stay links.
 pub fn local_image(url: &str) -> Option<PathBuf> {
     let url = url.strip_prefix('<').and_then(|u| u.strip_suffix('>')).unwrap_or(url);
     let path = if let Some(rest) = url.strip_prefix("file://") {

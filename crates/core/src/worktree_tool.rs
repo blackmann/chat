@@ -517,11 +517,11 @@ mod tests {
             [
                 TITLE_TOOL, TOOL, "browser_open", "browser_reload", "browser_screenshot", "browser_console", "canvas_create", "canvas_open",
                 "canvas_screenshot", "browser_eval", "thread_list", "thread_search", "thread_read", "thread_send", "thread_wait",
-                "thread_interrupt", "thread_launch", "create_threads", "delegate_task", "task_status", "task_cancel"
+                "thread_interrupt", "thread_launch", "create_threads", "delegate_task", "task_status", "task_cancel", "project_add"
             ]
         );
         let bare = handle(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}), Path::new("/nope"), 1, &[]).unwrap();
-        assert_eq!(bare["result"]["tools"].as_array().unwrap().len(), 20);
+        assert_eq!(bare["result"]["tools"].as_array().unwrap().len(), 21);
         // A thread tool's bad arguments are answered here; a good call goes to the app.
         let bad = handle(&json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "thread_send", "arguments": {"threadId": 2}}}), Path::new("/nope"), 1, &folders).unwrap();
         assert_eq!(bad["result"]["isError"], true);

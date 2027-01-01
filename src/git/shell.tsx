@@ -1,0 +1,80 @@
+// The git views as the app shell mounts them (src/app/contracts.ts): the
+// Changes page from the project's folders, and a git tab from its kind. What
+// the views need from the shell (the thread, opening tabs) is filled in here.
+import { useCurrent } from "../app/current";
+import * as ws from "../app/workspace";
+import type { Path } from "../ipc";
+import { ChangesPage as Page, RepoPicker as Picker, type ChangesPageProps } from "./changes-page";
+import { CommitDiffTab, CommitsTab } from "./commits-tab";
+import { GitDiffTab } from "./git-diff-tab";
+import { GitOutputTab } from "./git-output-tab";
+import { commitToShow, type GitHost } from "./store";
+import type { GitTab } from "./types";
+
+/** Open a git view's tab in the shell; a commit to show goes to its graph. */
+function open(tab: GitTab) {
+  if (tab.kind === "commits") {
+    if (tab.sha) commitToShow.set(tab.root, tab.sha);
+    ws.openTab({ kind: "commits", root: tab.root });
+  } else ws.openTab(tab);
+}
+
+const openFile = (path: Path) => ws.openTab({ kind: "file", path });
+
+export const shellHost: GitHost = { onOpen: open, onShowChanges: () => ws.showSide("changes") };
+
+type ShellProps = { folders: Path[]; projectId?: number } & Partial<ChangesPageProps>;
+
+/** The side panel's Changes page, for the current project and thread. */
+export function ChangesPage(props: ShellProps) {
+  const { thread, tab } = useCurrent();
+  const kind = tab?.kind;
+  const active = kind && (kind.kind === "git_diff" || kind.kind === "commits" || kind.kind === "commit_diff" || kind.kind === "git_output") ? (kind as GitTab) : null;
+  return (
+    <Page
+      thread={thread?.meta.id ?? null}
+      worktrees={thread?.meta.worktrees}
+      active={active}
+      onOpenFile={openFile}
+      {...shellHost}
+      {...props}
+    />
+  );
+}
+
+/** Which repository the Changes page shows, for the side panel's heading. */
+export function RepoPicker({ folders }: { folders: Path[] }) {
+  const { thread } = useCurrent();
+  return <Picker folders={folders} thread={thread?.meta.id ?? null} worktrees={thread?.meta.worktrees} />;
+}
+
+/** A git tab's content, by its kind. */
+export function GitTabView({ kind }: { kind: GitTab; active?: boolean }) {
+  switch (kind.kind) {
+    case "git_diff":
+      return (
+        <GitDiffTab
+          key={`${kind.path}:${kind.staged}`}
+          path={kind.path}
+          staged={kind.staged}
+          onOpenFile={openFile}
+          {...shellHost}
+          onFollow={(staged) => {
+            // Turns to the other side, unless that one has its own tab already.
+            const flipped: GitTab = { kind: "git_diff", path: kind.path, staged };
+            const tabs = ws.view()?.tabs ?? [];
+            if (tabs.some((t) => t.kind.kind === "git_diff" && t.kind.path === kind.path && t.kind.staged === staged)) return;
+            const old = tabs.find((t) => t.kind.kind === "git_diff" && t.kind.path === kind.path && t.kind.staged === kind.staged);
+            ws.openTab(flipped);
+            if (old) ws.closeTab(old.id);
+          }}
+        />
+      );
+    case "commits":
+      return <CommitsTab root={kind.root} sha={kind.sha} onOpenFile={openFile} {...shellHost} />;
+    case "commit_diff":
+      return <CommitDiffTab root={kind.root} sha={kind.sha} path={kind.path} onOpenFile={openFile} {...shellHost} />;
+    case "git_output":
+      return <GitOutputTab root={kind.root} />;
+  }
+}

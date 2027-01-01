@@ -1,11 +1,12 @@
 //! Commit graph layout, after Gitflow's. Commits arrive newest first; each row records which lanes
 //! pass straight through, which lanes join into the commit's node from above, and
-//! which lanes leave the node towards its parents below. Rows are painted
+//! which lanes leave the node towards its parents below. Rows can be painted
 //! independently, so the graph virtualizes with the commit list.
 //!
 //! Lanes are reused once free but never shift sideways, so a line only bends at a
 //! commit, the way Zed's and most desktop git graphs read.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Seg {
     /// A lane passing through this row without touching the commit.
     Pass { lane: usize, color: usize },
@@ -15,7 +16,7 @@ pub enum Seg {
     Leave { to: usize, color: usize },
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize)]
 pub struct Row {
     pub lane: usize,
     pub color: usize,
@@ -23,6 +24,7 @@ pub struct Row {
     pub segs: Vec<Seg>,
 }
 
+#[derive(Clone, Debug, serde::Serialize)]
 pub struct Graph {
     pub rows: Vec<Row>,
     pub lanes: usize,
@@ -107,89 +109,6 @@ pub fn layout<'a>(commits: impl IntoIterator<Item = (&'a str, &'a [String])>) ->
     Graph {
         rows,
         lanes: widest,
-    }
-}
-
-pub mod paint {
-    use super::{Row, Seg};
-    use gpui::*;
-
-    pub const LANE: f32 = 14.;
-    pub const PAD: f32 = 10.;
-
-    pub fn width(lanes: usize) -> f32 {
-        PAD * 2. + LANE * lanes.max(1) as f32
-    }
-
-    /// Paint one row into `bounds`. `colors` maps a color index to an RGB value.
-    pub fn row(
-        row: &Row,
-        bounds: Bounds<Pixels>,
-        colors: &dyn Fn(usize) -> u32,
-        node_fill: u32,
-        head: bool,
-        window: &mut Window,
-    ) {
-        let x = |lane: usize| bounds.origin.x + px(PAD + LANE * lane as f32 + LANE / 2.);
-        let top = bounds.origin.y;
-        let bottom = bounds.origin.y + bounds.size.height;
-        let mid = top + bounds.size.height / 2.;
-        let cx = x(row.lane);
-        let stroke = |from: Point<Pixels>, to: Point<Pixels>, color: u32, window: &mut Window| {
-            let mut b = PathBuilder::stroke(px(1.6));
-            b.move_to(from);
-            if from.x == to.x {
-                b.line_to(to);
-            } else {
-                // Leave vertically, bend, and arrive vertically.
-                let dy = (to.y - from.y) * 0.62;
-                b.cubic_bezier_to(
-                    to,
-                    point(from.x, from.y + dy),
-                    point(to.x, to.y - dy),
-                );
-            }
-            if let Ok(path) = b.build() {
-                window.paint_path(path, rgb(color));
-            }
-        };
-        for seg in &row.segs {
-            match *seg {
-                Seg::Pass { lane, color } => {
-                    stroke(point(x(lane), top), point(x(lane), bottom), colors(color), window)
-                }
-                Seg::Join { from, color } => {
-                    stroke(point(x(from), top), point(cx, mid), colors(color), window)
-                }
-                Seg::Leave { to, color } => {
-                    stroke(point(cx, mid), point(x(to), bottom), colors(color), window)
-                }
-            }
-        }
-        let color = rgb(colors(row.color));
-        let r = if row.merge { 3.5 } else { 4.5 };
-        let node = Bounds::new(point(cx - px(r), mid - px(r)), size(px(r * 2.), px(r * 2.)));
-        if head {
-            let ring = 7.5;
-            window.paint_quad(
-                outline(
-                    Bounds::new(
-                        point(cx - px(ring), mid - px(ring)),
-                        size(px(ring * 2.), px(ring * 2.)),
-                    ),
-                    color,
-                    BorderStyle::Solid,
-                )
-                .corner_radii(px(ring)),
-            );
-        }
-        if row.merge {
-            // Merge commits read as hollow rings.
-            window.paint_quad(fill(node, rgb(node_fill)).corner_radii(px(r)));
-            window.paint_quad(outline(node, color, BorderStyle::Solid).corner_radii(px(r)));
-        } else {
-            window.paint_quad(fill(node, color).corner_radii(px(r)));
-        }
     }
 }
 

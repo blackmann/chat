@@ -4,7 +4,8 @@
 
 use crate::thread_tool::Role;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum TaskStatus {
     Running,
     /// The child needs the person: a permission or a question.
@@ -39,7 +40,8 @@ impl TaskStatus {
 }
 
 /// Whether a task's result still has to reach the thread that asked for it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Delivery {
     Owed,
     /// Sent to the parent, or read by it with `task_status`.
@@ -61,7 +63,7 @@ impl Delivery {
 }
 
 /// Threads are named by their saved row ids.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct Task {
     pub id: i64,
     pub parent: i64,
