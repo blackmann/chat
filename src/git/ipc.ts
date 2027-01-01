@@ -28,3 +28,18 @@ export const commitDiff = (root: Path, sha: string, parent: string | null, file:
 export const remoteLink = (file: Path, lines: [number, number] | null, permalink: boolean) =>
   invoke<string>("git_remote_link", { file, lines, permalink });
 export const pullRequest = (root: Path) => invoke<PullRequest | null>("git_pull_request", { root });
+
+/** Blame as the backend sends it: `lines[n - 1]` indexes `commits` for line n. */
+export interface Blame {
+  commits: { sha: string; author: string; time: number; summary: string; committed: boolean }[];
+  lines: (number | null)[];
+}
+/** An open file's HEAD text (empty when HEAD lacks it) and blame; null outside a repository or when ignored. */
+export const fileInfo = (file: Path) => invoke<{ head: string; blame: Blame } | null>("git_file_info", { file });
+/** Blame for `text` as `file`'s contents (a diff's side); null outside a repository. */
+export const blameText = (file: Path, text: string) => invoke<Blame | null>("git_blame_text", { file, text });
+/** A line lookup (1-based) over a blame. */
+export const blameLookup = (blame: Blame | null) => (line: number) => {
+  const i = blame?.lines[line - 1];
+  return i == null ? null : (blame!.commits[i] ?? null);
+};

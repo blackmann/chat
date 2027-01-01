@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
 import { ipc, on, useSettings, type Path } from "../ipc";
 import { DiffView, ImageDiff, type ImageSide } from "../editor";
+import { useDiffLsp } from "../lsp";
+import { Markdown } from "../markdown";
 import { Button, Stat } from "../ui";
+import { useBlameShown, useDiffBlame } from "./diff-blame";
 import { blockCount } from "./conflicts";
 import { ConflictView } from "./conflict-view";
 import * as git from "./ipc";
@@ -21,14 +24,48 @@ const MIME: Record<string, string> = {
 const image = (data: ImageData | null): ImageSide | null =>
   data && { src: `data:${MIME[data.format] ?? "application/octet-stream"};base64,${data.bytes}`, bytes: Math.floor((data.bytes.length * 3) / 4) - (data.bytes.endsWith("==") ? 2 : data.bytes.endsWith("=") ? 1 : 0) };
 
+export const renderMarkdown = (text: string) => <Markdown text={text} />;
+
+export interface DiffBodyProps {
+  path: string;
+  diff: { ok: Diff } | { error: string } | null;
+  stacked: boolean;
+  /** The file, absolute: its language server answers about the diff's words. */
+  file?: Path | null;
+  /** Blame both sides, opening a commit where its card says (Git's diffs; not a commit's). */
+  onOpenCommit?: (sha: string) => void;
+  /** Draw DiffView's own header (the thread's diff), "New file" when `isNew`. */
+  header?: boolean;
+  isNew?: boolean;
+}
+
 /** A diff as read, or why it can't be drawn: loading, binary, large, or an error. */
-export function DiffBody({ path, diff, stacked }: { path: string; diff: { ok: Diff } | { error: string } | null; stacked: boolean }) {
+export function DiffBody({ path, diff, stacked, file = null, onOpenCommit, header, isNew }: DiffBodyProps) {
+  const settings = useSettings();
+  const text = diff && "ok" in diff && diff.ok.kind === "text" ? diff.ok : null;
+  const lsp = useDiffLsp(text ? file : null, text?.new ?? null);
+  const shown = useBlameShown();
+  const blame = useDiffBlame(text && onOpenCommit && shown ? file : null, text?.old ?? null, text?.new ?? null);
   if (!diff) return <DiffView path={path} state={{ kind: "loading" }} />;
   if ("error" in diff) return <DiffView path={path} state={{ kind: "error", message: diff.error }} />;
   const d = diff.ok;
   switch (d.kind) {
     case "text":
-      return <DiffView path={path} old={d.old} new={d.new} />;
+      return (
+        <DiffView
+          path={path}
+          old={isNew ? null : d.old}
+          new={d.new}
+          header={header}
+          tabWidth={settings?.tab_width ?? undefined}
+          guides={settings?.indent_guides ?? true}
+          lsp={lsp}
+          renderMarkdown={renderMarkdown}
+          blame={blame}
+          showBlame={shown && !!blame}
+          onOpenCommit={onOpenCommit}
+        />
+      );
     case "image":
       return <ImageDiff old={image(d.old)} new={image(d.new)} stacked={stacked} />;
     case "large":
@@ -157,7 +194,7 @@ export function GitDiffTab({ path, staged, onOpenFile, onFollow, ...host }: GitD
             }
           />
         ) : (
-          <DiffBody path={path} diff={diff} stacked={stacked} />
+          <DiffBody path={path} diff={diff} stacked={stacked} file={path} onOpenCommit={root ? (sha) => host.onOpen({ kind: "commits", root, sha }) : undefined} />
         )}
       </div>
     </div>

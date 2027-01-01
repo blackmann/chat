@@ -321,6 +321,13 @@ export function Composer({ threadId, projectId, variant = "main", placeholder, o
       focus: () => view.current?.focus(),
       setText: (text) => view.current && load(view.current, plain(text)),
       insertText: (text) => view.current && insertPlain(view.current, text, "input.type"),
+      replaceChip: (old, next) => {
+        const v = view.current;
+        const at = v?.state.field(chipField).find((p) => p.chip.sent === old.sent);
+        if (!v || !at) return;
+        v.dispatch(replaceSpec(v.state, next ? chipDraft(next) : emptyDraft(), at.pos, at.pos + 1, "input"));
+      },
+      submit: () => submit(),
     });
     const undrop = registerDrop(threadId, (paths) => void addPaths(paths));
     return () => {

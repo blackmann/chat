@@ -214,7 +214,19 @@ export function ProjectSearchView({ project, roots, isDirty, onOpen, onReplaced 
         </div>
         {s.showReplace && (
           <div className="psearch-row">
-            <Field icon="replace" inputRef={replaceInput} value={s.replace} placeholder="Replace with…" onChange={(v) => type("replace", v)} />
+            <Field
+              icon="replace"
+              inputRef={replaceInput}
+              value={s.replace}
+              placeholder="Replace with…"
+              onChange={(v) => type("replace", v)}
+              // Enter in the replace field replaces every match, as ⌘ ↵ does anywhere.
+              onKeyDown={(e) => {
+                if (e.key !== "Enter" || secondaryEnter(e) || e.nativeEvent.isComposing) return;
+                e.preventDefault();
+                void replaceAll();
+              }}
+            />
             <Button variant="outline" size="sm" disabled={s.results.length === 0} tooltip="Replace every match" keys="secondary-enter" onClick={() => void replaceAll()}>
               Replace all
             </Button>

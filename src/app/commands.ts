@@ -1,4 +1,5 @@
 import { openPreferences } from "../prefs";
+import { openBrowser } from "../browser";
 // Every command the app's keys, the menu bar, tooltips and (later) the ⌘ K
 // launcher reach, in one place: main.rs's key bindings and the menu's
 // actions. A binding is spelled as ui/keys.ts spells it (`secondary-shift-]`,
@@ -13,6 +14,10 @@ import * as ws from "./workspace";
 import { chrome, setChrome } from "./chrome-state";
 import { goBack, goForward } from "./navigation";
 import { openProjectSearch } from "../search";
+import { EditorView } from "@codemirror/view";
+import { openSearchPanel } from "@codemirror/search";
+import { threadFind } from "../chat";
+import { newThreadWindow } from "./popouts";
 
 export interface Command {
   id: string;
@@ -45,6 +50,33 @@ function searchProject() {
   ws.openTab({ kind: "search" });
 }
 
+/** ⌘ F, as find.rs: the editor's own find in a file's tab, else the
+ *  thread's, bringing the chat tab forward. Terminals and focused editors
+ *  take the key themselves before it gets here. */
+function find(): boolean {
+  const el = document.querySelector<HTMLElement>('.pane[data-kind="file"]:not([hidden]) .cm-editor');
+  const editor = el && EditorView.findFromDOM(el);
+  if (editor) {
+    editor.focus();
+    openSearchPanel(editor);
+    return true;
+  }
+  const thread = ws.currentThread();
+  if (ws.isDetached || thread == null) return false;
+  ws.closeDashboard();
+  const fresh = ws.activeTab()?.kind.kind !== "chat";
+  const chat = ws.view()?.tabs.find((t) => t.kind.kind === "chat");
+  if (chat) ws.activate(chat.id);
+  return threadFind(thread, "open", fresh);
+}
+
+/** ⌘ G, ⌘ ⇧ G: through the thread's matches while its find bar is open. */
+function stepFind(ask: "next" | "previous"): boolean {
+  const thread = ws.currentThread();
+  if (ws.isDetached || thread == null || ws.activeTab()?.kind.kind !== "chat") return false;
+  return threadFind(thread, ask);
+}
+
 const saveActiveTab = () => {
   const tab = ws.activeTab();
   return tab ? run(`save:${tab.id}`) : false;
@@ -54,7 +86,7 @@ export const COMMANDS: Command[] = [
   { id: "toggle_threads", title: "Toggle threads", keys: ["secondary-b"], menu: "toggle_threads", run: ws.toggleThreads },
   { id: "toggle_side", title: "Toggle side panel", keys: ["secondary-alt-b"], menu: "toggle_side", run: ws.toggleSide },
   { id: "new_thread", title: "New thread", keys: ["secondary-n"], menu: "new_thread", run: ws.newThread },
-  { id: "new_window", title: "New window", keys: ["secondary-shift-n"], menu: "new_window", run: () => ipc.openWindow().catch(() => {}) },
+  { id: "new_window", title: "New window", keys: ["secondary-shift-n"], menu: "new_window", run: () => void newThreadWindow() },
   { id: "add_project", title: "Add project", keys: ["secondary-o"], menu: "add_project", run: () => chrome.set({ ...chrome.get(), newProject: !chrome.get().newProject }) },
   { id: "close_tab", title: "Close tab", keys: ["secondary-w"], menu: "close_tab", run: ws.closeActive },
   { id: "save", title: "Save", keys: ["secondary-s"], menu: "save", run: saveActiveTab },
@@ -64,7 +96,7 @@ export const COMMANDS: Command[] = [
   { id: "show_changes", title: "Changes", keys: ["secondary-2"], menu: "show_changes", run: () => ws.showSide("changes") },
   { id: "show_files", title: "Files", keys: ["secondary-3"], menu: "show_files", run: () => ws.showSide("files") },
   { id: "open_terminal", title: "Terminal", keys: ["ctrl-`", "secondary-shift-t"], menu: "open_terminal", run: () => chrome.set({ ...chrome.get(), terminalAsk: Date.now() }) },
-  { id: "open_browser", title: "Browser", keys: ["secondary-shift-b"], menu: "open_browser", run: () => void ws.openTab({ kind: "browser", id: Date.now() }) },
+  { id: "open_browser", title: "Browser", keys: ["secondary-shift-b"], menu: "open_browser", run: () => void openBrowser() },
   { id: "preferences", title: "Settings", keys: ["secondary-,"], menu: "preferences", run: () => void openPreferences() },
   { id: "word_wrap", title: "Word wrap", menu: "word_wrap", run: () => true },
   { id: "add_to_chat", title: "Add to chat", keys: ["secondary-l"] },
@@ -72,9 +104,9 @@ export const COMMANDS: Command[] = [
   { id: "find_references", title: "Find references", keys: ["shift-f12"] },
   { id: "go_back", title: "Go back", keys: ["ctrl--"], run: goBack },
   { id: "go_forward", title: "Go forward", keys: ["ctrl-shift--"], run: goForward },
-  { id: "find", title: "Find", keys: ["secondary-f"] },
-  { id: "find_next", title: "Find next", keys: ["secondary-g"] },
-  { id: "find_previous", title: "Find previous", keys: ["secondary-shift-g"] },
+  { id: "find", title: "Find", keys: ["secondary-f"], run: find },
+  { id: "find_next", title: "Find next", keys: ["secondary-g"], run: () => stepFind("next") },
+  { id: "find_previous", title: "Find previous", keys: ["secondary-shift-g"], run: () => stepFind("previous") },
   { id: "find_in_files", title: "Go to file", keys: ["secondary-shift-o"], run: () => {
     if (!(ws.store.get().sideOpen && ws.store.get().side === "files")) ws.showSide("files");
     setChrome({ findFile: chrome.get().findFile + 1 });
@@ -84,6 +116,8 @@ export const COMMANDS: Command[] = [
   { id: "go_to_symbol", title: "Go to symbol", keys: ["secondary-t"], run: () => setChrome({ launcher: { prefix: "#", key: Date.now() } }) },
   { id: "go_to_symbol_in_file", title: "Go to symbol in file", keys: ["secondary-r"], run: () => setChrome({ launcher: { prefix: "@", key: Date.now() } }) },
   { id: "toggle_dashboard", title: "Usage dashboard", run: ws.toggleDashboard },
+  // On the Mac the menu bar's Quit Chat owns ⌘ Q.
+  { id: "quit", title: "Quit", otherKeys: ["secondary-q"], run: () => void ipc.quitApp().catch(() => {}) },
 ];
 
 const byId = new Map(COMMANDS.map((c) => [c.id, c]));

@@ -451,7 +451,9 @@ function Stepper({ s, role }: { s: Settings; role: FontRole }) {
 /** The menu for one font: a default, suggestions that are installed, then everything. */
 function fontEntries(s: Settings, role: FontRole, names: string[]): MenuEntry[] {
   const current = s[FONT_KEY[role]] ?? null;
-  const item = (label: string, family: string | null, font: string): MenuEntry => ({
+  // Only the default and suggestions preview themselves: drawing every
+  // installed family in its own face just to open the menu is slow.
+  const item = (label: string, family: string | null, font?: string): MenuEntry => ({
     label,
     font,
     checked: current === family,
@@ -470,7 +472,7 @@ function fontEntries(s: Settings, role: FontRole, names: string[]): MenuEntry[] 
     out.push(...installed.map((f) => item(f, f, `"${f}"`)));
   }
   out.push("separator", { section: "All installed fonts" });
-  out.push(...names.map((n) => item(n, n, `"${n}"`)));
+  out.push(...names.map((n) => item(n, n)));
   return out;
 }
 

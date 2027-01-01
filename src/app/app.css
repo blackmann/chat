@@ -1481,6 +1481,7 @@ html[data-dragging] * {
   height: 38px;
   align-items: center;
   gap: 8px;
+  padding-right: 8px;
 }
 .detached-title {
   display: flex;
@@ -1503,6 +1504,64 @@ html[data-dragging] * {
   min-height: 0;
   display: flex;
   padding: 0 6px 6px;
+}
+/* The window's tabs, under its title bar (a press there moves the window; tabs drag on their own). */
+.popout-strip {
+  height: 34px;
+  flex-shrink: 0;
+  display: flex;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  background: var(--chrome);
+  border-bottom: 1px solid var(--border);
+}
+.popout-strip::-webkit-scrollbar {
+  display: none;
+}
+.app.detached[data-drop-over] .popout-strip {
+  background: var(--blue-tint);
+}
+.popout-tab {
+  height: 100%;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px 0 12px;
+  border-right: 1px solid var(--border);
+  color: var(--muted);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.popout-tab:hover,
+.popout-tab[data-active] {
+  color: var(--text);
+}
+.popout-tab[data-active] {
+  background: var(--background);
+}
+.popout-tab-glyph {
+  color: var(--muted);
+}
+.popout-tab[data-active] .popout-tab-glyph {
+  color: var(--blue);
+}
+.popout-tab-close {
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  opacity: 0;
+}
+.popout-tab:hover .popout-tab-close,
+.popout-tab[data-active] .popout-tab-close {
+  opacity: 1;
+}
+.popout-tab-close:hover {
+  background: var(--hover);
 }
 .detached .sheet {
   border-radius: var(--curve);

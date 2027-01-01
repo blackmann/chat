@@ -10,6 +10,7 @@ import { home } from "./env";
 import { linkEntries, openWithItem } from "./menus";
 import { relative, tilde } from "./tabs";
 import { openTab, view } from "./workspace";
+import { Prototypes, ThreadServers } from "../browser";
 
 /** Files listed before the rest are summed up as "N more". */
 const SHOWN = 12;
@@ -25,7 +26,7 @@ const toolsOf = (blocks: Block[]) => blocks.flatMap((b) => (typeof b === "object
 const working = (t: ToolCall) => t.status === "Running" || t.status === "Pending";
 
 export function ContextPage() {
-  const { project, thread, roots } = useCurrent();
+  const { project, thread, roots, view: shown } = useCurrent();
   const [planFolded, setPlanFolded] = useState(false);
   const [filesFolded, setFilesFolded] = useState(false);
   const [instructions, setInstructions] = useState<[Path, string][]>([]);
@@ -111,6 +112,8 @@ export function ContextPage() {
               {subagents.length > SHOWN && <div className="side-more">{subagents.length - SHOWN} more</div>}
             </>
           )}
+          <ThreadServers thread={shown?.thread ?? null} project={project?.id ?? null} />
+          <Prototypes project={project?.id ?? null} />
           {meta && meta.files.length > 0 && (
             <>
               <div className="side-section clickable" role="button" onClick={() => setFilesFolded(!filesFolded)}>

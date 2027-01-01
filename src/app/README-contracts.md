@@ -169,3 +169,25 @@ Shell mounts:
 - Confetti: src/git/confetti.ts's `throwConfetti` (the settings window uses it to preview the choice).
 - Dev: `#prefs`, `#dashboard`, `#usage`, `#missions` (mocked in a browser or with `?mock`;
   `?theme=dark|light`; `#missions?phase=offered|showing|waiting|recall|missed|solved`).
+
+## The browser tab and canvases (src/browser)
+
+Backend: `src-tauri/src/browser.rs` (pages: one child webview `page-<id>` per browser tab, under the
+interface; commands `page_*`, event `page` with a `PageView`), `browser_serve.rs` (`chat://files/<path>`,
+per-page allowed folders, the canvas viewer and its `?board`), `browser_agent.rs` (agents' `browser_*` /
+`canvas_*` tools), `dev_servers.rs`. Page webviews may call no app command (lib.rs wraps the handler) and
+the capability is granted by webview label (`ui`, `ui-*`, `settings`), so pages get no plugin either.
+
+- Tab kind `{ kind: "browser", id }`: `id` is the backend's page id. Open one with `openBrowser(url?)`
+  (a blank tab when no url; typed text is normalized: `:3000`, paths, bare domains, searches). Body:
+  `<BrowserTab id />` (drawn only while shown; unmounting hides and parks the page).
+- Names/marks: `browserTabName(id)` / `browserGlyph(id)`; views that name tabs call `usePages()` to follow titles.
+- Canvases: `openCanvas(folderOrPath)` (chat's `openCanvas` action, `chat://canvas/<folder>` links)
+  shows the tab already on it or opens one.
+- `startBrowser()` once per main window (app.tsx): annotations → chips in the showing thread's composer
+  (`composerBus.insertChip`, `.replaceChip` on pin edits, `.submit` for ⌘↵ Send), agents' pages get tabs
+  (`ws.openTabIn`), closed tabs close their pages, canvases get the app's palette (`browser_theme`).
+- Context page: `<ThreadServers thread project />` (Servers: what the thread's agent started, open/stop)
+  and `<Prototypes project />` (the project's canvases), mounted before Files.
+- Where the page shows, `.app` is masked away (`data-cut`), so only overlays (covers, outside `.app`)
+  draw over it.

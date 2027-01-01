@@ -145,6 +145,9 @@ struct State {
     fresh: HashMap<String, Vec<String>>,
     /// Counts each server's idle timers, so a file opened since calls one off.
     idle: HashMap<u64, u64>,
+    /// How many views hold each file open (a file tab and its diffs), so the
+    /// last to close closes it and a diff's open doesn't replace an editor's text.
+    holds: HashMap<PathBuf, usize>,
     dirty: bool,
     sampling: bool,
     /// Shut down on the way out: nothing starts again.
@@ -552,6 +555,14 @@ impl Lsp {
     /// `text` is what the editor shows; without it, what's on disk.
     pub fn open(&self, path: &Path, text: Option<String>) {
         let Some(language) = lsp::language_id(path) else { return };
+        {
+            let mut st = self.lock();
+            *st.holds.entry(path.to_path_buf()).or_default() += 1;
+            // Already open without text of its own: an editor's copy stays.
+            if text.is_none() && st.servers.values().any(|s| s.has(path)) {
+                return;
+            }
+        }
         let Some(text) = text.or_else(|| read_text(path)) else { return };
         let env = chat_core::agent::shell_path();
         let mut st = self.lock();
@@ -574,6 +585,10 @@ impl Lsp {
 
     pub fn close(&self, path: &Path) {
         let mut st = self.lock();
+        match st.holds.get_mut(path) {
+            Some(n) if *n > 1 => return *n -= 1,
+            _ => drop(st.holds.remove(path)),
+        }
         st.adopted.remove(path);
         let mut idle = Vec::new();
         for (id, server) in st.servers.iter_mut() {
@@ -1018,6 +1033,21 @@ pub fn lsp_change(lsp: S<'_, Lsp>, path: PathBuf, text: String) {
 #[tauri::command]
 pub fn lsp_close(lsp: S<'_, Lsp>, path: PathBuf) {
     lsp.close(&path)
+}
+
+/// How `text` (a diff's new side) lines up with the server's copy of `path`:
+/// for each line of `text`, the server's line it is unchanged as, and back.
+#[derive(Serialize)]
+pub struct LineMap {
+    to_server: Vec<Option<usize>>,
+    from_server: Vec<Option<usize>>,
+}
+
+#[tauri::command]
+pub fn lsp_line_map(lsp: S<'_, Lsp>, path: PathBuf, text: String) -> Option<LineMap> {
+    let st = lsp.lock();
+    let doc = st.servers.values().find(|s| s.has(&path))?.text(&path)?;
+    Some(LineMap { to_server: position::line_map(&text, doc), from_server: position::line_map(doc, &text) })
 }
 
 #[tauri::command]

@@ -5,15 +5,19 @@
 // folders to move; Finder's files drop in to be copied; ⌘ ⌫ sends the row
 // last clicked to the Trash.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ipc, type Entry, type Path } from "../ipc";
+import { ipc, useSettings, type Entry, type Path } from "../ipc";
+import { notice } from "../lsp";
 import { confirm, EmptyState, FileIcon, Icon, Line, Resizer, ScrollArea, SectionHeading, splitPath, toast, useContextMenu, type MenuEntry } from "../ui";
 import { Tooltip } from "../ui";
 import { changeMark, changeWeight, entryStatus, useCurrent, useGit } from "./current";
 import { startDrag } from "./drag";
+import { announceMoved, announceTrashed, dragOut, moveCursorLines, movedTo, outside } from "./file-events";
+import { dropEdits, moveEdits, saveAllBuffers, unsavedUnder } from "./file-tab";
 import { onDrop } from "./drops";
 import { home } from "./env";
 import { linkEntries, openDetached, openWithItem, revealItem, TRASH } from "./menus";
 import { tabName } from "./names";
+import { usePages } from "../browser";
 import { tabMenuEntries } from "./tab-strip";
 import { useChrome } from "./chrome-state";
 import { FindFile } from "../search";
@@ -63,6 +67,8 @@ export function FilesPage() {
 
 /** Every tab but the chat, pinned ones held still above the rest. */
 function OpenTabs({ tabs, active, roots }: { tabs: Tab[]; active: number; roots: Path[] }) {
+  // Pages' titles name their tabs.
+  usePages();
   const pinned = tabs.filter(fixed);
   const rest = tabs.filter((t) => !fixed(t));
   const row = (t: Tab) => <OpenTab key={t.id} tab={t} active={t.id === active} roots={roots} others={tabs.some((o) => o.id !== t.id && !fixed(o))} />;
@@ -128,7 +134,16 @@ interface Row {
   entry: Entry;
 }
 
+/** How long a drag rests on a closed folder before it opens, as in Finder. */
+const SPRING_DELAY = 600;
+
+/** Paths handed to macOS from a Files row: dropped back on the page, they move rather than copy. */
+let draggedOut: Path[] | null = null;
+if (typeof document !== "undefined") document.addEventListener("pointerdown", () => (draggedOut = null), true);
+
 function Tree({ roots, expanded, showing }: { roots: Path[]; expanded: Path[]; showing: Path | null }) {
+  const { thread } = useCurrent();
+  const settings = useSettings();
   const [listings, setListings] = useState<Map<Path, Entry[]>>(new Map());
   const [selected, setSelected] = useState<Path | null>(null);
   const [creating, setCreating] = useState<Creating | null>(null);
@@ -164,11 +179,23 @@ function Tree({ roots, expanded, showing }: { roots: Path[]; expanded: Path[]; s
   }, [gitKey]);
 
   // Git's view of every file, by absolute path; the thread's edits outside any repository count too.
+  const changes = thread?.meta.changes;
   const changed = useMemo(() => {
     const map = new Map<Path, string>();
-    for (const s of snapshots) for (const e of s?.entries ?? []) map.set(`${s!.root}/${e.path}`, entryStatus(e));
+    const repos: Path[] = [];
+    snapshots.forEach((s, i) => {
+      if (!s) return;
+      repos.push(roots[i], s.root);
+      for (const e of s.entries) map.set(`${s.root}/${e.path}`, entryStatus(e));
+    });
+    // Inside a repository Git has the final word: a committed file is clean
+    // even though the thread's agent touched it.
+    for (const c of changes ?? []) {
+      if (repos.some((r) => c.path === r || c.path.startsWith(r + "/"))) continue;
+      if (!map.has(c.path)) map.set(c.path, c.created ? "A" : "M");
+    }
     return map;
-  }, [snapshots]);
+  }, [snapshots, changes, roots.join("\n")]);
   const inside = (folder: Path) => {
     let best: string | null = null;
     for (const [path, status] of changed) {
@@ -178,6 +205,35 @@ function Tree({ roots, expanded, showing }: { roots: Path[]; expanded: Path[]; s
   };
 
   const toggle = (path: Path) => ws.setExpanded(open.has(path) ? expanded.filter((p) => p !== path) : [...expanded, path]);
+
+  /** `dir` and the folders above it, open (a project's only folder is the page itself). */
+  const shownIn = (dir: Path, list: Path[] = expanded) => {
+    const root = roots.filter((r) => dir === r || dir.startsWith(r + "/")).sort((a, b) => b.length - a.length)[0];
+    if (!root) return list;
+    const add: Path[] = [];
+    for (let d = dir; d.length >= root.length; d = parentOf(d)) {
+      if (d !== root || !single) add.push(d);
+      if (d === root) break;
+    }
+    return [...new Set([...list, ...add])];
+  };
+
+  // A drag resting on a closed folder opens it after a moment.
+  const spring = useRef<{ path: Path; timer: number } | null>(null);
+  const springAt = (path: Path | null) => {
+    if (spring.current?.path === path) return;
+    if (spring.current) window.clearTimeout(spring.current.timer);
+    spring.current = null;
+    if (!path) return;
+    const timer = window.setTimeout(() => {
+      spring.current = null;
+      const now = ws.view()?.expanded ?? [];
+      if (!now.includes(path)) ws.setExpanded([...now, path]);
+    }, SPRING_DELAY);
+    spring.current = { path, timer };
+  };
+  /** The closed folder row under (x, y), if any. */
+  const closedAt = (el: Element | null) => el?.closest<HTMLElement>(".tree-row[data-closed]")?.dataset.closed ?? null;
 
   const rows: Row[] = [];
   const walk = (dir: Path, depth: number) => {
@@ -193,25 +249,36 @@ function Tree({ roots, expanded, showing }: { roots: Path[]; expanded: Path[]; s
       if (open.has(root)) walk(root, 1);
     }
 
-  const create = async (name: string) => {
+  /** Make what was named; a name that can't be used says why and keeps the field open. */
+  const create = async (name: string): Promise<string | null> => {
     const at = creating;
-    setCreating(null);
-    if (!at || !name.trim()) return;
-    try {
-      const made = await ipc.createPath(at.dir, name.trim(), at.folder);
-      if (!roots.includes(at.dir) || !single) ws.setExpanded([...new Set([...expanded, at.dir])]);
-      await refresh();
-      setSelected(made);
-      if (!at.folder) ws.openTab({ kind: "file", path: made });
-    } catch (error) {
-      toast({ title: `Couldn't make ${name.trim()}`, detail: String(error), tone: "failed" });
+    const trimmed = name.trim().replace(/\/+$/, "");
+    if (!at || !trimmed) {
+      setCreating(null);
+      return null;
     }
+    let made: Path;
+    try {
+      made = await ipc.createPath(at.dir, trimmed, at.folder);
+    } catch (error) {
+      return String(error);
+    }
+    setCreating(null);
+    ws.setExpanded(shownIn(at.folder ? made : parentOf(made)));
+    await refresh();
+    setSelected(made);
+    if (!at.folder) ws.openTab({ kind: "file", path: made });
+    return null;
   };
   const startCreate = (dir: Path, folder: boolean) => {
-    if (dir !== single && !open.has(dir)) ws.setExpanded([...expanded, dir]);
+    ws.setExpanded(shownIn(dir));
     setCreating({ dir, folder });
   };
-  filesRequests.create = (folder) => startCreate(selectedDir(selected, listings, roots), folder);
+  // The heading's New file goes beside the file showing, or at the top of the project.
+  filesRequests.create = (folder) => {
+    const beside = showing ? parentOf(showing) : null;
+    startCreate(beside && roots.some((r) => beside === r || beside.startsWith(r + "/")) ? beside : roots[0], folder);
+  };
   useEffect(
     () => () => {
       filesRequests.create = null;
@@ -224,58 +291,81 @@ function Tree({ roots, expanded, showing }: { roots: Path[]; expanded: Path[]; s
     if (roots.includes(path)) return;
     const name = path.split("/").pop();
     const dir = [...listings.values()].flat().find((e) => e.path === path)?.dir ?? false;
-    const yes = await confirm({
-      title: `Move “${name}” to the ${TRASH}?`,
-      detail: dir ? `Everything inside goes with it. You can get it back from the ${TRASH}.` : `You can get it back from the ${TRASH}.`,
-      action: `Move to ${TRASH}`,
-      danger: true,
-    });
+    const lost = unsavedUnder(path);
+    const detail = dir
+      ? lost
+        ? `Everything inside goes with it, and unsaved edits to its files are lost. You can get the rest back from the ${TRASH}.`
+        : `Everything inside goes with it. You can get it back from the ${TRASH}.`
+      : lost
+        ? `Your unsaved edits are lost. You can get the rest back from the ${TRASH}.`
+        : `You can get it back from the ${TRASH}.`;
+    const yes = await confirm({ title: `Move “${name}” to the ${TRASH}?`, detail, action: `Move to ${TRASH}`, danger: true });
     if (!yes) return;
     try {
       await ipc.trashPath(path);
-      // What was open on it, or inside it, closes.
-      for (const t of ws.view()?.tabs ?? []) {
-        const p = "path" in t.kind ? (t.kind as { path: Path }).path : null;
-        if (p && (p === path || p.startsWith(path + "/"))) await ws.closeTab(t.id, { force: true });
-      }
-      if (selected === path) setSelected(null);
-      refresh();
     } catch (error) {
-      toast({ title: `Couldn't move ${name} to the ${TRASH}`, detail: String(error), tone: "failed" });
+      return notice(`Couldn't move to the ${TRASH}: ${error}`);
     }
+    // Dropped before anything closes: closing would save them, and write the file back.
+    dropEdits(path);
+    announceTrashed(path);
+    // What was open on it, or inside it, closes.
+    for (const t of ws.view()?.tabs ?? []) {
+      if (t.kind.kind === "file" && movedTo(t.kind.path, path, path) != null) await ws.closeTab(t.id, { force: true });
+    }
+    ws.setExpanded((ws.view()?.expanded ?? []).filter((p) => movedTo(p, path, path) == null));
+    if (selected && movedTo(selected, path, path) != null) setSelected(null);
+    refresh();
   };
 
   const move = async (from: Path, dir: Path) => {
     if (from === dir || parentOf(from) === dir || dir.startsWith(from + "/")) return;
+    // Edits that save themselves are written before the file goes; those
+    // waiting for ⌘ S travel with their editor.
+    if ((settings?.save_mode ?? "focus_change") !== "manual") await saveAllBuffers(from);
+    let to: Path;
     try {
-      const to = await ipc.movePath(from, dir);
-      // Tabs follow what moved.
-      for (const t of ws.view()?.tabs ?? []) {
-        if (t.kind.kind === "file" && (t.kind.path === from || t.kind.path.startsWith(from + "/"))) {
-          const moved = to + t.kind.path.slice(from.length);
-          await ws.closeTab(t.id, { force: true });
-          ws.openTab({ kind: "file", path: moved }, { show: false });
-        }
-      }
-      refresh();
+      to = await ipc.movePath(from, dir);
     } catch (error) {
-      toast({ title: "Couldn't move it", detail: String(error), tone: "failed" });
+      return notice(`Couldn't move: ${error}`);
     }
+    // Held edits, cursor lines, tabs (pinned and all) and open folders follow
+    // what moved; a tab keeps its place, and its server hears the new path.
+    moveEdits(from, to);
+    moveCursorLines(from, to);
+    for (const t of ws.view()?.tabs ?? []) {
+      const moved = t.kind.kind === "file" ? movedTo(t.kind.path, from, to) : null;
+      if (moved != null) ws.replaceTab(t.id, { kind: "file", path: moved });
+    }
+    announceMoved(from, to);
+    const now = (ws.view()?.expanded ?? []).map((p) => movedTo(p, from, to) ?? p);
+    ws.setExpanded(shownIn(dir, now));
+    setSelected((s) => (s ? (movedTo(s, from, to) ?? s) : s));
+    refresh();
   };
 
   // Finder's files dropped on a folder (or beside a file) are copied in.
   useEffect(
     () =>
-      onDrop("files", async (paths, target) => {
+      onDrop(
+        "files",
+        async (paths, target) => {
+        springAt(null);
         const dir = target.dataset.dir;
         if (!dir) return;
+        // A row dragged out and back: moved, as a drag within the page is.
+        const own = draggedOut && draggedOut.length === paths.length && paths.every((p, i) => p === draggedOut![i]);
+        draggedOut = null;
+        if (own) return void move(paths[0], dir);
         const copied = await ipc.copyInto(paths, dir).catch((e) => [{ Err: String(e) }]);
         const failed = copied.flatMap((c) => ("Err" in c ? [c.Err] : []));
         if (failed.length === 1) toast({ title: "Couldn't copy", detail: failed[0], tone: "failed" });
         else if (failed.length) toast({ title: `Couldn't copy ${failed.length} items`, detail: failed[0], tone: "failed" });
         if (dir !== single && !open.has(dir)) ws.setExpanded([...expanded, dir]);
         refresh();
-      }),
+        },
+        (on, target) => springAt(on ? closedAt(target) : null),
+      ),
     [refresh, single, open],
   );
 
@@ -294,7 +384,7 @@ function Tree({ roots, expanded, showing }: { roots: Path[]; expanded: Path[]; s
   };
 
   const creatingRow = (dir: Path, depth: number): ReactNode =>
-    creating && creating.dir === dir ? <NewRow key="creating" depth={depth} folder={creating.folder} onDone={create} /> : null;
+    creating && creating.dir === dir ? <NewRow key="creating" depth={depth} folder={creating.folder} onDone={create} onCancel={() => setCreating(null)} /> : null;
 
   const rendered: ReactNode[] = [];
   if (single) rendered.push(creatingRow(single, 0));
@@ -320,20 +410,39 @@ function Tree({ roots, expanded, showing }: { roots: Path[]; expanded: Path[]; s
         onMenu={() => setSelected(entry.path)}
         onCreate={startCreate}
         onTrash={trash}
-        onDragStart={(event) =>
-          startDrag(event, {
+        onDragStart={(event) => {
+          // Out of the window, the drag is macOS's: to Finder or any app.
+          let handing = false;
+          const drag = startDrag(event, {
             onMove: (x, y) => {
-              const over = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-dir]");
+              if (outside(x, y)) {
+                setLanding(null);
+                springAt(null);
+                if (handing) return;
+                handing = true;
+                void dragOut([entry.path]).then((began) => {
+                  handing = false;
+                  if (!began) return;
+                  draggedOut = [entry.path];
+                  drag?.();
+                });
+                return;
+              }
+              const element = document.elementFromPoint(x, y);
+              const over = element?.closest<HTMLElement>("[data-dir]");
               setLanding(over?.dataset.dir ?? null);
+              const closed = closedAt(element);
+              springAt(closed === entry.path ? null : closed);
             },
             onEnd: (_, __, cancelled) => {
+              springAt(null);
               setLanding((to) => {
                 if (to && !cancelled) move(entry.path, to);
                 return null;
               });
             },
-          })
-        }
+          });
+        }}
       />,
     );
     if (entry.dir && open.has(entry.path)) rendered.push(creatingRow(entry.path, depth + 1));
@@ -366,14 +475,6 @@ function newEntries(dir: Path, start: (dir: Path, folder: boolean) => void): Men
 }
 
 const parentOf = (path: Path) => path.slice(0, path.lastIndexOf("/")) || "/";
-
-/** Where the heading's New file goes: into the folder picked, beside the file picked, or the first root. */
-function selectedDir(selected: Path | null, listings: Map<Path, Entry[]>, roots: Path[]): Path {
-  if (!selected) return roots[0];
-  const entry = [...listings.values()].flat().find((e) => e.path === selected);
-  if (!entry) return roots.includes(selected) ? selected : roots[0];
-  return entry.dir ? entry.path : parentOf(entry.path);
-}
 
 interface TreeRowProps {
   entry: Entry;
@@ -420,6 +521,7 @@ function TreeRow({ entry, depth, expanded, active, selected, lit, status, root, 
         data-ignored={entry.ignored || undefined}
         data-drop-zone="files"
         data-dir={into}
+        data-closed={entry.dir && !expanded ? entry.path : undefined}
         role="treeitem"
         aria-expanded={entry.dir ? expanded : undefined}
         onClick={onSelect}
@@ -440,20 +542,33 @@ function TreeRow({ entry, depth, expanded, active, selected, lit, status, root, 
   );
 }
 
-/** A file or folder being named where it will be. */
-function NewRow({ depth, folder, onDone }: { depth: number; folder: boolean; onDone: (name: string) => void }) {
+/** A file or folder being named where it will be. Enter makes it (a name
+ *  that can't be used says why by the field, which stays open); Escape or a
+ *  click away drops it. */
+function NewRow({ depth, folder, onDone, onCancel }: { depth: number; folder: boolean; onDone: (name: string) => Promise<string | null>; onCancel: () => void }) {
   const [name, setName] = useState("");
   const done = useRef(false);
-  const finish = (value: string) => {
+  const input = useRef<HTMLInputElement>(null);
+  const finish = async (value: string | null) => {
     if (done.current) return;
+    if (value == null) {
+      done.current = true;
+      return onCancel();
+    }
     done.current = true;
-    onDone(value);
+    const why = await onDone(value);
+    if (why == null) return;
+    done.current = false;
+    const box = input.current?.getBoundingClientRect();
+    notice(why, box ? { x: box.left, y: box.bottom + 8 } : undefined);
+    input.current?.focus();
   };
   return (
     <div className="tree-row tree-new" style={{ paddingLeft: 8 + depth * 14 }}>
       <span className="tree-spacer" />
       <Icon name={folder ? "folder" : "file"} size={14} className="muted" />
       <input
+        ref={input}
         autoFocus
         className="tree-input"
         value={name}
@@ -462,10 +577,10 @@ function NewRow({ depth, folder, onDone }: { depth: number; folder: boolean; onD
         onChange={(e) => setName(e.target.value)}
         onKeyDown={(e) => {
           e.stopPropagation();
-          if (e.key === "Enter") finish(name);
-          if (e.key === "Escape") finish("");
+          if (e.key === "Enter") void finish(name);
+          if (e.key === "Escape") void finish(null);
         }}
-        onBlur={() => finish(name)}
+        onBlur={() => !done.current && void finish(null)}
       />
     </div>
   );

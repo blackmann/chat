@@ -19,6 +19,7 @@ import type {
   SavedTabs,
   Settings,
   ThreadId,
+  PopTab,
   ThreadPlace,
   ThreadSnapshot,
   ThreadSummary,
@@ -119,3 +120,14 @@ export const unwatchFile = (path: Path) => invoke<void>("unwatch_file", { path }
 
 /** Another window like the main one; says its label. */
 export const openWindow = () => invoke<string>("open_window");
+/** Show a tab in a window of its own: the one holding it, else `into` (a label), else a new one at screen point `at`. Says which. */
+export const popoutShow = (tab: PopTab, into?: string | null, at?: [number, number] | null) => invoke<string>("popout_show", { tab, into: into ?? null, at: at ?? null });
+/** This window's tabs, for the backend to know who holds what. */
+export const popoutTabs = (tabs: PopTab[]) => invoke<void>("popout_tabs", { tabs });
+/** Back to the main window, out of this one. */
+export const popoutAttach = (tab: PopTab) => invoke<void>("popout_attach", { tab });
+/** The main window takes `tab`: whichever window holds it lets go. */
+export const popoutRelease = (tab: PopTab) => invoke<boolean>("popout_release", { tab });
+/** A new thread nothing shows, in `project` or the main window's. */
+export const freshThread = (project?: ProjectId | null) => invoke<ThreadId>("fresh_thread", { project: project ?? null });
+export const quitApp = () => invoke<void>("quit_app");

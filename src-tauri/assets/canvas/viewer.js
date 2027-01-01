@@ -129,7 +129,7 @@
 
   // ── Platform and frames: changes go to the app, which saves canvas.json ──
   const send = (change) => {
-    try { window.ipc.postMessage(JSON.stringify({ kind: "canvas_edit", change })); } catch (_) {}
+    try { window.__chatPost(JSON.stringify({ kind: "canvas_edit", change })); } catch (_) {}
   };
   const frameName = (id) => board?.frames?.find((f) => f.id === id)?.name || id;
   // The picker speaks for the selected screen if there is one, else for all.
@@ -538,7 +538,7 @@
     // A pin's comment, changed.
     if (picked.pin) {
       picked.pin.comment = comment;
-      try { window.ipc.postMessage(JSON.stringify({ kind: "annotation_edit", id: picked.pin.id, comment })); } catch (_) {}
+      try { window.__chatPost(JSON.stringify({ kind: "annotation_edit", id: picked.pin.id, comment })); } catch (_) {}
       closeCard();
       drawPins();
       return;
@@ -566,7 +566,7 @@
     const r = at.r;
     requestAnimationFrame(() => requestAnimationFrame(() => {
       try {
-        window.ipc.postMessage(JSON.stringify({
+        window.__chatPost(JSON.stringify({
           kind: "annotation", id: note.id, comment, send, ...info, scope: p.whole ? "screen" : p.area ? "area" : null,
           rect: { x: r.left, y: r.top, width: r.width, height: r.height },
           viewport: { width: data.frame.width, height: data.frame.height },
@@ -581,7 +581,7 @@
     const note = picked?.pin;
     if (!note) return;
     notes.splice(notes.indexOf(note), 1);
-    try { window.ipc.postMessage(JSON.stringify({ kind: "annotation_remove", id: note.id })); } catch (_) {}
+    try { window.__chatPost(JSON.stringify({ kind: "annotation_remove", id: note.id })); } catch (_) {}
     closeCard();
     drawPins();
   };
@@ -600,13 +600,13 @@
   const toggleAnnotating = () => {
     const on = !annotating;
     annotate(on);
-    try { window.ipc.postMessage(JSON.stringify({ kind: on ? "annotate_on" : "annotate_off" })); } catch (_) {}
+    try { window.__chatPost(JSON.stringify({ kind: on ? "annotate_on" : "annotate_off" })); } catch (_) {}
   };
   $("annotate-button").onclick = toggleAnnotating;
   $("play-annotate").onclick = toggleAnnotating;
   const stopAnnotating = () => {
     annotate(false);
-    try { window.ipc.postMessage(JSON.stringify({ kind: "annotate_off" })); } catch (_) {}
+    try { window.__chatPost(JSON.stringify({ kind: "annotate_off" })); } catch (_) {}
   };
   const arrows = (e) => {
     if (picked || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return false;

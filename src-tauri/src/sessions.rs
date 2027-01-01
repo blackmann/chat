@@ -123,6 +123,13 @@ impl Core {
         if let Some(blank) = self.projects[p].threads.iter().find(|t| t.is_blank() && !t.hidden) {
             return Some(blank.id);
         }
+        self.fresh_thread(project)
+    }
+
+    /// A new thread at the top of `project`, even beside an untouched one:
+    /// a window of its own wants one nothing else shows (detached.rs).
+    pub fn fresh_thread(&mut self, project: u64) -> Option<usize> {
+        let p = self.project_index(project)?;
         self.next_thread += 1;
         let mut thread = Thread::new(self.next_thread, self.starting_agent(p));
         thread.picks = self.starting_picks(p, thread.agent);

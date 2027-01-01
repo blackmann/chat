@@ -110,15 +110,17 @@ pub fn write(path: &Path, text: &str) -> Result<(), String> {
 /// Make a file or folder in `dir`; `name` may hold folders (`a/b.rs`), made
 /// on the way. Says where it is.
 pub fn create(dir: &Path, name: &str, folder: bool) -> Result<PathBuf, String> {
-    let name = name.trim().trim_matches('/');
+    // A name may be a path ("ui/button.rs"): the folders on the way are made too.
+    let name = name.trim().trim_end_matches('/');
     if name.is_empty() {
         return Err("Type a name.".into());
     }
-    if Path::new(name).components().any(|c| matches!(c, std::path::Component::ParentDir | std::path::Component::RootDir)) {
-        return Err("The name can't leave the folder.".into());
+    if !Path::new(name).components().all(|c| matches!(c, std::path::Component::Normal(_))) {
+        return Err("That name can't be used.".into());
     }
     let path = dir.join(name);
-    if path.exists() {
+    // A dangling link is there too.
+    if std::fs::symlink_metadata(&path).is_ok() {
         return Err(format!("{name} already exists."));
     }
     if folder {

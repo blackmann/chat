@@ -3,6 +3,7 @@
 // workspace.rs's TabKind and saved_tabs.rs had them.
 import type { Path, Row, SavedTab, SavedTabKind, SavedTabs } from "../ipc";
 import type { IconName } from "../ui";
+import { browserGlyph } from "../browser/store";
 
 export type TabKind =
   | { kind: "chat" }
@@ -91,7 +92,7 @@ export function tabGlyph(kind: TabKind): IconName {
     case "git_output":
       return "branch";
     case "browser":
-      return "globe";
+      return browserGlyph(kind.id);
     case "commits":
       return "graph";
     case "subagent":

@@ -1,11 +1,11 @@
 // Loaded into every page the browser tab shows, before the page's own
-// scripts. It reports to the app with window.ipc.postMessage(JSON), and the
+// scripts. It reports to the app with window.__chatPost(JSON), and the
 // app calls back through window.__chat.
 (() => {
   if (window.top !== window || window.__chat) return;
   const post = (message) => {
     try {
-      window.ipc.postMessage(JSON.stringify(message));
+      window.__chatPost(JSON.stringify(message));
     } catch (_) {}
   };
   const show = (value) => {

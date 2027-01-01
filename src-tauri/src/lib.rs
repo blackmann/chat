@@ -2,10 +2,14 @@
 //! servers, terminals and browser pages, and talks to the interface (React, in
 //! `src/`) through commands and events.
 pub mod browser;
+pub mod browser_agent;
+pub mod browser_serve;
 pub mod chat_extra;
 pub mod commands;
 pub mod compose;
 pub mod debug;
+pub mod dev_servers;
+pub mod drag_out;
 pub mod emit;
 pub mod files;
 pub mod fonts;
@@ -15,6 +19,7 @@ pub mod lsp;
 pub mod mentions;
 pub mod menu;
 pub mod missions;
+pub mod popouts;
 pub mod project_search;
 pub mod prefs_window;
 pub mod projects;
@@ -53,6 +58,8 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        // Local files for the browser tab's pages: chat://files/<path>.
+        .register_asynchronous_uri_scheme_protocol(browser_serve::SCHEME, browser::serve_scheme)
         .setup(|app| {
             let handle = app.handle().clone();
             let rt = tauri::async_runtime::handle().inner().clone();
@@ -74,8 +81,14 @@ pub fn run() {
             remote.init();
             app.manage(remote);
             app.manage(self_update::SelfUpdate::new(state.clone(), Arc::new(emit::Tauri(handle.clone()))));
-            let wrap = state.with(|c| c.settings.word_wrap);
-            app.set_menu(menu::build(&handle, wrap)?)?;
+            app.manage(popouts::Popouts::default());
+            // The menu bar is the Mac's; elsewhere it would sit in every window.
+            #[cfg(target_os = "macos")]
+            {
+                let wrap = state.with(|c| c.settings.word_wrap);
+                app.set_menu(menu::build(&handle, wrap)?)?;
+            }
+            browser::init(&handle, &state);
             window::open_main(&handle)?;
             debug::serve(&handle);
             listen_for_notification_clicks(&handle, &state);
@@ -99,16 +112,21 @@ pub fn run() {
                 WindowEvent::Destroyed => {
                     app.with(|c| c.forget_window(window.label()));
                     layers::forget(&window::ui_label(window.label()));
+                    if let Some(b) = browser::get() {
+                        b.forget_window(window.label());
+                    }
                 }
                 _ => {}
             }
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler({
+        let commands: Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + Sync> = Box::new(tauri::generate_handler![
             lsp::lsp_servers,
             lsp::lsp_open,
             lsp::lsp_change,
             lsp::lsp_close,
             lsp::lsp_navigable,
+            lsp::lsp_line_map,
             lsp::lsp_definition,
             lsp::lsp_references,
             lsp::lsp_hover,
@@ -185,6 +203,12 @@ pub fn run() {
             commands::unwatch_file,
             commands::open_window,
             window::open_detached_window,
+            popouts::popout_show,
+            popouts::popout_tabs,
+            popouts::popout_attach,
+            popouts::popout_release,
+            popouts::fresh_thread,
+            popouts::quit_app,
             prefs_window::open_preferences,
             prefs_window::edit_settings_file,
             fonts::list_fonts,
@@ -194,6 +218,23 @@ pub fn run() {
             missions::mission_submit,
             missions::mission_put_away,
             layers::layers_set,
+            browser::page_create,
+            browser::page_state,
+            browser::page_place,
+            browser::page_navigate,
+            browser::page_action,
+            browser::page_annotate,
+            browser::page_set_viewport,
+            browser::page_clear_notes,
+            browser::page_close,
+            browser::page_forget_window,
+            browser::page_presets,
+            browser::browser_theme,
+            browser::browser_start,
+            browser::browser_canvases,
+            browser::thread_servers,
+            browser::dev_server_stop,
+            browser::canvas_target,
             chat_extra::resolve_link,
             chat_extra::paths_are_files,
             git::git_watch,
@@ -211,6 +252,9 @@ pub fn run() {
             git::git_commit_diff,
             git::git_remote_link,
             git::git_pull_request,
+            git::git_file_info,
+            git::git_blame_text,
+            drag_out::drag_out,
             remote::remote_view,
             remote::remote_set_enabled,
             remote::remote_pair,
@@ -221,7 +265,16 @@ pub fn run() {
             self_update::update_check,
             self_update::update_install,
             self_update::update_relaunch,
-        ])
+        ]);
+        // Pages reach Tauri's IPC too (and chat:// counts as the app's origin): none of the app's commands are theirs.
+        move |invoke: tauri::ipc::Invoke| {
+            if browser::is_page(invoke.message.webview_ref().label()) {
+                invoke.resolver.reject("Not for pages.");
+                return true;
+            }
+            commands(invoke)
+        }
+        })
         .build(tauri::generate_context!())
         .expect("the app to build")
         .run(|handle, event| match event {

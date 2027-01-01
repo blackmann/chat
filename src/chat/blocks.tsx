@@ -4,7 +4,7 @@
 import { Delete as DeleteGlyph } from "lucide-react";
 import { memo, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import { fileSrc, Markdown } from "../markdown";
-import { ipc, type Block, type Message, type Permission, type Sender, type ThreadId, type ToolCall, type ToolKind } from "../ipc";
+import { ipc, useSettings, type Block, type Message, type Permission, type Sender, type ThreadId, type ToolCall, type ToolKind } from "../ipc";
 import { Icon, keys, Line, Spinner, Stat, Tooltip, useContextMenu, splitPath, type IconName, type MenuEntries } from "../ui";
 import { AskCard } from "./ask";
 import { relativePath, tilde, useChat } from "./context";
@@ -303,6 +303,7 @@ function ToolBlock({ tool, scope, index, thread }: { tool: ToolCall; scope: stri
 
 function ToolLine({ tool, scope, index }: { tool: ToolCall; scope: string; index: number }) {
   const chat = useChat();
+  const tabWidth = useSettings()?.tab_width ?? 4;
   const [glyph, verb] = VERBS[tool.kind] ?? VERBS.Other;
   const candidates = useMemo(() => {
     const out: string[] = [];
@@ -332,7 +333,7 @@ function ToolLine({ tool, scope, index }: { tool: ToolCall; scope: string; index
     </div>
   );
   if (!open) return <div>{line}</div>;
-  const { lines, hidden } = outputTail(output);
+  const { lines, hidden } = outputTail(output, tabWidth);
   return (
     <div>
       {line}

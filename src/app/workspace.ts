@@ -217,6 +217,19 @@ export function openTab(kind: TabKind, opts: OpenOptions = {}): number | null {
   return tab.id;
 }
 
+/** Open a tab in `project`'s tabs, showing or not: the current project's as
+ *  openTab does, another's put away with it. False when that project hasn't
+ *  shown in this window yet (it has no tabs to add to). */
+export function openTabIn(project: ProjectId, kind: TabKind, opts: OpenOptions = {}): boolean {
+  const s = get();
+  if (s.project === project) return openTab(kind, opts) != null;
+  const v = s.views[project];
+  if (!v) return false;
+  if (v.tabs.some((t) => sameTab(t.kind, kind))) return true;
+  setView(project, { ...v, tabs: [...v.tabs, newTab(kind)] });
+  return true;
+}
+
 /** Change what a tab holds in place (a git diff whose file moved between staged and unstaged); an open tab of that kind goes. */
 export function replaceTab(id: number, kind: TabKind) {
   const project = get().project;
@@ -244,6 +257,12 @@ export function guardClose(tab: number, guard: CloseGuard): () => void {
   return () => {
     if (guards.get(tab) === guard) guards.delete(tab);
   };
+}
+
+/** Whether tab `id` may go now, asking its guard (unsaved edits) if it has one. */
+export async function mayClose(id: number): Promise<boolean> {
+  const guard = guards.get(id);
+  return !guard || (await guard());
 }
 
 /** Close a tab, unless it stays (the chat, a pinned tab) or its guard says no. */
@@ -416,9 +435,8 @@ async function restoreTabs(project: ProjectId) {
   if (!tabs.includes(chat)) tabs.unshift(chat);
   // Whatever opened meanwhile stays, after them.
   for (const t of v.tabs) if (!tabs.some((k) => tabKey(k.kind) === tabKey(t.kind))) tabs.push(t);
-  // The chat leads, then the pinned, then the rest, whatever the saved order.
-  const ordered = [chat, ...tabs.filter((t) => t !== chat && t.pinned), ...tabs.filter((t) => t !== chat && !t.pinned)];
-  setView(project, { ...get().views[project], tabs: ordered });
+  // Where each was saved, as saved_tabs.rs sorted them.
+  setView(project, { ...get().views[project], tabs });
 }
 
 const parentOf = (path: Path) => path.replace(/\/[^/]*\/?$/, "") || "/";

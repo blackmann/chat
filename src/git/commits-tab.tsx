@@ -521,7 +521,7 @@ function CommitFileDiff({ root, detail, path, onOpenFile, host }: { root: Path; 
         )}
       </PaneHeader>
       <div className="git-tab-body">
-        <DiffBody path={path} diff={asBody(diff)} stacked={stacked} />
+        <DiffBody path={path} diff={asBody(diff)} stacked={stacked} file={file?.status === "D" ? null : `${root}/${path}`} />
       </div>
     </div>
   );
@@ -563,7 +563,7 @@ export function CommitDiffTab({ root, sha, path, onOpenFile, ...host }: CommitDi
           </Button>
         )}
       </div>
-      <div className="git-tab-body">{error ? <EmptyState icon="commit" title="Couldn't read this commit" detail={error} /> : <DiffBody path={path} diff={asBody(diff)} stacked={stacked} />}</div>
+      <div className="git-tab-body">{error ? <EmptyState icon="commit" title="Couldn't read this commit" detail={error} /> : <DiffBody path={path} diff={asBody(diff)} stacked={stacked} file={file?.status === "D" ? null : `${root}/${path}`} />}</div>
     </div>
   );
 }

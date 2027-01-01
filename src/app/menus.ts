@@ -4,6 +4,7 @@ import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { ipc, type Editors, type Path } from "../ipc";
 import { isMac, toast, type MenuEntry, type MenuItem } from "../ui";
+import { popOut } from "./popouts";
 
 let editors: Editors | null = null;
 let loading: Promise<Editors> | null = null;
@@ -64,9 +65,8 @@ export function linkEntries(path: Path, inRepo: boolean, lines: [number, number]
   return ["separator", { label: link, icon: "link", onSelect: () => copyLink(path, lines, false) }, { label: permalink, icon: "commit", onSelect: () => copyLink(path, lines, true) }];
 }
 
-/** A window of its own for a file or a thread. */
+/** A window of its own for a file or a thread (by its id), or the one already showing it. */
 export function openDetached(params: { file?: Path; thread?: number; project?: number }) {
-  const strings: Record<string, string> = {};
-  for (const [k, v] of Object.entries(params)) if (v != null) strings[k] = String(v);
-  invoke<string>("open_detached_window", { params: strings }).catch((error) => toast({ title: "Couldn't open a window", detail: String(error), tone: "failed" }));
+  if (params.file != null) void popOut({ kind: "file", path: params.file });
+  else if (params.thread != null) void popOut({ kind: "thread", thread: params.thread });
 }

@@ -18,7 +18,8 @@ import "./git.css";
 
 export { ChangesPage, RepoPicker, GitTabView, shellHost } from "./shell";
 export { ChangesPage as ChangesView, RepoPicker as RepoPickerView, type ChangesPageProps } from "./changes-page";
-export { GitDiffTab, type GitDiffTabProps } from "./git-diff-tab";
+export { GitDiffTab, DiffBody, renderMarkdown, type GitDiffTabProps } from "./git-diff-tab";
+export { blameShown, useBlameShown, useDiffBlame } from "./diff-blame";
 export { CommitsTab, CommitDiffTab, Avatar, type CommitsTabProps, type CommitDiffTabProps } from "./commits-tab";
 export { ConflictView } from "./conflict-view";
 export { GitOutputTab } from "./git-output-tab";

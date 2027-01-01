@@ -68,7 +68,7 @@ export function on<K extends keyof Events>(event: K, handler: (payload: Events[K
 }
 
 /** Listen to events sent to this window alone (the menu, notification clicks). */
-export function onWindow<K extends "menu" | "notify_clicked">(event: K, handler: (payload: Events[K]) => void): () => void {
+export function onWindow<K extends "menu" | "notify_clicked" | "popout_add" | "popout_take" | "popout_attach">(event: K, handler: (payload: Events[K]) => void): () => void {
   let unlisten: UnlistenFn | undefined;
   let stopped = false;
   // The interface is a child webview of its window; the backend emits to the window's label.

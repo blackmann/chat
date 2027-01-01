@@ -37,12 +37,40 @@ const dirty = (b: Buffer | undefined) => !!b && b.text !== b.saved;
 /** Whether a file has edits not yet on disk. */
 export const unsaved = (path: Path) => dirty(buffers.get(path));
 
+const under = (path: Path, dir: Path) => path === dir || path.startsWith(dir + "/");
+
+/** Whether any file at or inside `dir` has unsaved edits. */
+export const unsavedUnder = (dir: Path) => [...buffers].some(([p, b]) => under(p, dir) && dirty(b));
+
+/** Forget edits at or inside `dir` (it went to the Trash): closing their tabs
+ *  after this can't save them back and bring the file back. */
+export function dropEdits(dir: Path) {
+  for (const p of [...buffers.keys()]) if (under(p, dir)) buffers.delete(p);
+}
+
+/** What was at `from` is now at `to` (a move): held edits and preview modes
+ *  follow, so a tab retargeted to the new path keeps its unsaved text. */
+export function moveEdits(from: Path, to: Path) {
+  const moved = (p: Path) => to + p.slice(from.length);
+  for (const [p, b] of [...buffers]) {
+    if (!under(p, from)) continue;
+    buffers.delete(p);
+    buffers.set(moved(p), b);
+  }
+  for (const [p, m] of [...previews]) {
+    if (!under(p, from)) continue;
+    previews.delete(p);
+    previews.set(moved(p), m);
+  }
+}
+
 /** Writes every held edit, for a restart (the in-app update). A file whose
  *  disk copy changed under the edits isn't overwritten, so that one fails. */
-export async function saveAllBuffers(): Promise<boolean> {
+export async function saveAllBuffers(dir?: Path): Promise<boolean> {
   let ok = true;
   for (const [path, b] of buffers) {
-    if (!dirty(b)) continue;
+    // Only those at or inside `dir`, given one (a move saves what goes).
+    if (!dirty(b) || (dir != null && !under(path, dir))) continue;
     if (b.conflict) { ok = false; continue; }
     try {
       await ipc.writeFile(path, b.text);
@@ -55,11 +83,13 @@ export async function saveAllBuffers(): Promise<boolean> {
 }
 
 /** Lines to show when the file next shows: `revealInFile` from a link or a definition. */
-const reveals = new Map<Path, { lines: [number, number]; seq: number }>();
+type Select = (text: string) => { from: number; to: number } | null;
+const reveals = new Map<Path, { lines: [number, number]; seq: number; select?: Select }>();
 const revealListeners = new Set<() => void>();
 let revealSeq = 0;
-export function revealInFile(path: Path, lines: [number, number]) {
-  reveals.set(path, { lines, seq: ++revealSeq });
+/** `select`, given the editor's text, picks offsets to select there (a search match). */
+export function revealInFile(path: Path, lines: [number, number], select?: Select) {
+  reveals.set(path, { lines, seq: ++revealSeq, select });
   revealListeners.forEach((l) => l());
 }
 
@@ -172,6 +202,9 @@ export function FileTab({ tabId, path, active }: { tabId: number; path: Path; ac
       if (!r || !active || !editor.current) return;
       reveals.delete(path);
       editor.current.revealLines({ from: r.lines[0], to: r.lines[1] });
+      const view = editor.current.view;
+      const range = view && r.select?.(view.state.doc.toString());
+      if (view && range && range.to <= view.state.doc.length) view.dispatch({ selection: { anchor: range.from, head: range.to } });
     };
     show();
     revealListeners.add(show);
@@ -251,7 +284,7 @@ export function FileTab({ tabId, path, active }: { tabId: number; path: Path; ac
 
   let body;
   if (!read) body = <div className="file-loading" />;
-  else if (read.kind === "missing" && !buffer) body = <EmptyState icon="file-text" title={shown} detail="This file is no longer there." />;
+  else if (read.kind === "missing" && !buffer) body = <EmptyState icon="file-text" title={shown} detail="This file is no longer open." />;
   else if (read.kind === "binary" && image) body = <div className="file-picture"><img src={convertFileSrc(path)} alt={shown} /></div>;
   else if (read.kind === "binary") body = <EmptyState icon="file-text" title={shown} detail="This file isn't text." />;
   else if (read.kind === "too_large") body = <EmptyState icon="file-text" title={shown} detail={`This file is too large to open here (${Math.round(read.size / 1024 / 1024)} MB).`} />;

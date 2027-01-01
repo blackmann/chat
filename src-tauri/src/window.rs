@@ -49,7 +49,7 @@ fn encode(value: &str) -> String {
 pub fn open(app: &AppHandle, label: &str, kind: Kind, params: &[(&str, &str)]) -> tauri::Result<Window> {
     let (width, height) = match kind {
         Kind::Main => (1440., 900.),
-        Kind::Detached => (960., 760.),
+        Kind::Detached => (900., 760.),
     };
     // From a config: it's the only way a plain window takes the overlay title bar.
     let config: tauri::utils::config::WindowConfig = serde_json::from_value(serde_json::json!({
@@ -57,8 +57,8 @@ pub fn open(app: &AppHandle, label: &str, kind: Kind, params: &[(&str, &str)]) -
         "title": "Chat",
         "width": width,
         "height": height,
-        "minWidth": if kind == Kind::Main { 980. } else { 480. },
-        "minHeight": if kind == Kind::Main { 600. } else { 320. },
+        "minWidth": if kind == Kind::Main { 980. } else { 420. },
+        "minHeight": if kind == Kind::Main { 600. } else { 300. },
         "center": true,
         "focus": !quiet(),
         "titleBarStyle": "Overlay",
@@ -83,6 +83,17 @@ pub fn open(app: &AppHandle, label: &str, kind: Kind, params: &[(&str, &str)]) -
         LogicalSize::new(size.width, size.height),
     )?;
     crate::layers::install(&ui)?;
+    // A window of its own going lets go of what it held (popouts.rs).
+    if kind == Kind::Detached {
+        let (handle, label) = (app.clone(), label.to_string());
+        window.on_window_event(move |event| {
+            if let tauri::WindowEvent::Destroyed = event
+                && let Some(popouts) = handle.try_state::<crate::popouts::Popouts>()
+            {
+                popouts.forget(&label);
+            }
+        });
+    }
     Ok(window)
 }
 

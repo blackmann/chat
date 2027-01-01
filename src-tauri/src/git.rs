@@ -506,6 +506,50 @@ pub async fn git_remote_link(file: PathBuf, lines: Option<(usize, usize)>, perma
     blocking(move || git::remote_link(&file, lines, permalink)).await
 }
 
+/// Blame as the editor takes it: each line's commit (1-based lines at index
+/// line - 1), with the commits listed once.
+#[derive(Serialize)]
+pub struct Blame {
+    commits: Vec<BlameCommit>,
+    lines: Vec<Option<usize>>,
+}
+
+#[derive(Serialize)]
+pub struct BlameCommit {
+    sha: String,
+    author: String,
+    time: i64,
+    summary: String,
+    committed: bool,
+}
+
+impl From<git::FileInfo> for Blame {
+    fn from(info: git::FileInfo) -> Self {
+        let commits = info.commits.into_iter().map(|c| BlameCommit { committed: c.committed(), sha: c.sha, author: c.author, time: c.time, summary: c.summary }).collect();
+        Blame { commits, lines: info.blame }
+    }
+}
+
+/// An open file's Git side: HEAD's text for change bars (empty when HEAD
+/// doesn't have it, so every line shows as added) and blame.
+#[derive(Serialize)]
+pub struct FileGit {
+    head: String,
+    blame: Blame,
+}
+
+/// None outside a repository, or for a file Git ignores.
+#[tauri::command]
+pub async fn git_file_info(file: PathBuf) -> Option<FileGit> {
+    blocking(move || git::file_info(&file)).await.map(|mut info| FileGit { head: std::mem::take(&mut info.head), blame: info.into() })
+}
+
+/// Blame for `text` as `file`'s contents (a diff's side); None outside a repository.
+#[tauri::command]
+pub async fn git_blame_text(file: PathBuf, text: String) -> Option<Blame> {
+    blocking(move || git::blame_text(&file, &text)).await.map(Blame::from)
+}
+
 #[tauri::command]
 pub async fn git_pull_request(root: PathBuf) -> Result<Option<PullRequest>, ()> {
     Ok(blocking(move || git::pull_request(&root)).await)

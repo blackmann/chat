@@ -14,6 +14,10 @@ export interface ComposerHandle {
   setText(text: string): void;
   /** Type `text` at the caret, as if typed; optional. */
   insertText?(text: string): void;
+  /** Swap the chip that sends what `old` sends for `next`, or take it out (`null`); optional. */
+  replaceChip?(old: Chip, next: Chip | null): void;
+  /** Send what's written, as the send button does; optional. */
+  submit?(): void;
 }
 
 type Op = (handle: ComposerHandle) => void;
@@ -56,6 +60,13 @@ export const composerBus = {
       h.focus();
       h.insertText?.(text);
     });
+  },
+  /** A chip changed where it came from (a page's annotation edited or taken out). */
+  replaceChip(thread: ThreadId, old: Chip, next: Chip | null) {
+    run(thread, (h) => h.replaceChip?.(old, next));
+  },
+  submit(thread: ThreadId) {
+    run(thread, (h) => h.submit?.());
   },
   /** Whether a composer for `thread` is up. */
   has(thread: ThreadId) {

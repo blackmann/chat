@@ -233,11 +233,11 @@ export function outputImages(output: string, isFile: (path: string) => boolean):
   return { text, pictures };
 }
 
-/** Tabs as spaces to the next stop of 4, as the old syntax module's `expand_tabs`. */
-export function expandTabs(line: string): string {
+/** Tabs as spaces to the next stop of `width` (the settings' tab width), as the old syntax module's `expand_tabs`. */
+export function expandTabs(line: string, width = 4): string {
   if (!line.includes("\t")) return line;
   let out = "";
-  for (const c of line) out += c === "\t" ? " ".repeat(4 - (out.length % 4)) : c;
+  for (const c of line) out += c === "\t" ? " ".repeat(width - (out.length % width)) : c;
   return out;
 }
 
@@ -245,8 +245,8 @@ export function expandTabs(line: string): string {
 export const TOOL_OUTPUT_LINES = 200;
 
 /** The last lines of `output`, and how many came before them. */
-export function outputTail(output: string): { lines: string[]; hidden: number } {
-  const all = output ? output.split("\n").map(expandTabs) : [];
+export function outputTail(output: string, tabWidth = 4): { lines: string[]; hidden: number } {
+  const all = output ? output.split("\n").map((l) => expandTabs(l, tabWidth)) : [];
   const hidden = Math.max(0, all.length - TOOL_OUTPUT_LINES);
   return { lines: all.slice(hidden), hidden };
 }

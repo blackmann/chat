@@ -3,22 +3,23 @@
 // transcript keeps its place, an editor its undo, a shell its screen; the
 // rest are drawn only while they show. A tab gone out of date says why.
 import { useEffect, useState } from "react";
+import { BrowserTab } from "../browser";
 import { ChatView, SubagentView, ThreadPane } from "../chat";
 import { DiffView, type DiffState } from "../editor";
-import { GitTabView, type GitTab } from "../git";
+import { DiffBody, GitTabView, useSnapshotFor, type GitTab } from "../git";
 import { ipc, useSettings, type ProjectId, type ThreadId } from "../ipc";
 import { ServerLogView } from "../lsp";
-import { ProjectSearchView } from "../search";
-import { EmptyState, Icon } from "../ui";
+import { matchRange, ProjectSearchView } from "../search";
+import { Icon } from "../ui";
 import { TerminalView } from "../terminal/terminal-view";
 import { chatActions } from "./actions";
 import { useCurrent, useGit } from "./current";
 import { useMissing } from "./env";
-import { FileTab, unsaved } from "./file-tab";
+import { FileTab, revealInFile, unsaved } from "./file-tab";
 import { staleReason } from "./names";
 import { openFile } from "./shell";
 import type { Tab } from "./tabs";
-import { terminalId } from "./workspace";
+import { openTab, terminalId } from "./workspace";
 
 export { ChatView };
 
@@ -84,10 +85,16 @@ function Pane({ tab, shown, project, roots, thread }: { tab: Tab; shown: boolean
     case "server_log":
       return <ServerLogView name={kind.name} root={kind.root} />;
     case "search":
-      return <ProjectSearchView project={project} roots={roots} isDirty={unsaved} onOpen={(path, line) => openFile(path, [line + 1, line + 1])} />;
+      return <ProjectSearchView project={project} roots={roots} isDirty={unsaved} onOpen={openMatch} />;
     case "browser":
-      return <EmptyState icon="globe" title="The browser tab" detail="Coming to this build soon." />;
+      return <BrowserTab id={kind.id} />;
   }
+}
+
+/** A search result's file, at its line, with the match selected when there's one. */
+function openMatch(path: string, line: number, first: [number, number] | null) {
+  openFile(path, [line + 1, line + 1]);
+  if (first) revealInFile(path, [line + 1, line + 1], (text) => matchRange(text, line, first));
 }
 
 /** The thread's change to a file: before its first edit, after its last. */
@@ -110,5 +117,18 @@ function ThreadDiff({ thread, path }: { thread: ThreadId; path: string }) {
       live = false;
     };
   }, [thread, path, change?.adds, change?.dels]);
-  return <DiffView path={path} old={sides?.[0] ?? null} new={sides?.[1] ?? ""} state={state} header />;
+  const root = useSnapshotFor(path)?.root;
+  if (state || !sides) return <DiffView path={path} old={sides?.[0] ?? null} new={sides?.[1] ?? ""} state={state} header />;
+  // Drawn as Git's diffs are, with blame and the file's language server; the header says it's the thread's.
+  return (
+    <DiffBody
+      path={path}
+      diff={{ ok: { kind: "text", old: sides[0] ?? "", new: sides[1] } }}
+      stacked={false}
+      file={path}
+      header
+      isNew={sides[0] === null}
+      onOpenCommit={root ? (sha) => void openTab({ kind: "commits", root, sha }) : undefined}
+    />
+  );
 }

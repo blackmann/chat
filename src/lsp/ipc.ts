@@ -77,6 +77,8 @@ export const lsp = {
   change: (path: Path, text: string) => invoke<void>("lsp_change", { path, text }),
   close: (path: Path) => invoke<void>("lsp_close", { path }),
   navigable: (path: Path) => invoke<boolean>("lsp_navigable", { path }),
+  /** How `text`'s lines (0-based) line up with the server's copy of `path`, both ways; null when no server has it. */
+  lineMap: (path: Path, text: string) => invoke<{ to_server: (number | null)[]; from_server: (number | null)[] } | null>("lsp_line_map", { path, text }),
   /** Rejects with why it can't be looked up ("rust-analyzer starting…"). */
   definition: (path: Path, at: At, word?: string) => invoke<Place[]>("lsp_definition", { path, at, word: word ?? null }),
   references: (path: Path, at: At) => invoke<Place[]>("lsp_references", { path, at }),

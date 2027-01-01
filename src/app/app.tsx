@@ -23,10 +23,12 @@ import { isMac } from "../ui";
 import { Content } from "./content";
 import { useCurrent } from "./current";
 import { Detached } from "./detached";
+import { attached, popOut } from "./popouts";
 import { startDrops } from "./drops";
 import { initEnv } from "./env";
 import { startKeys } from "./keys";
 import { startLayers } from "./layers";
+import { startBrowser } from "../browser";
 import { Rail } from "./rail";
 import { SidePanel } from "./side-panel";
 import { ThreadsPanel } from "./threads-panel";
@@ -45,6 +47,7 @@ export function App() {
     document.documentElement.dataset.platform = isMac ? "mac" : "other";
     const stops = [
       startLayers(),
+      startBrowser(),
       startKeys(),
       startDrops(),
       startNavigation(),
@@ -76,6 +79,7 @@ export function App() {
         onWindow("menu", ({ action }) => runMenu(action)),
         on("open_paths", opened),
         onWindow("notify_clicked", ({ project, thread }) => ws.goToThread(project, thread)),
+        onWindow("popout_attach", attached),
       );
     } else stops.push(onWindow("menu", ({ action }) => runMenu(action)));
     return () => stops.forEach((stop) => stop());
@@ -88,10 +92,12 @@ export function App() {
   return ws.isDetached ? <Detached /> : <Main />;
 }
 
-/** Folders and files opened with the app: folders show as projects, files open in tabs. */
+/** Folders and files opened with the app: folders show as projects, files in
+ *  windows of their own (main.rs); settings.json from Settings in a tab here. */
 function opened(list: Opened[]) {
   for (const o of list) {
     if (o.kind === "project") ws.selectProject(o.project);
+    else if (o.kind === "file") void popOut({ kind: "file", path: o.path });
     else ws.openTab({ kind: "file", path: o.path });
   }
 }
@@ -111,6 +117,8 @@ function useFonts() {
     set("--editor-size", settings?.editor_font_size, "px");
     set("--terminal-font", settings?.terminal_font ? `"${settings.terminal_font}", var(--mono-font)` : null);
     set("--terminal-size", settings?.terminal_font_size, "px");
+    // Tab stops for code drawn as text (Markdown blocks, search rows, hover cards).
+    set("--tab-width", settings?.tab_width);
   }, [settings]);
 }
 

@@ -75,6 +75,14 @@ export function useLinkHandler(thread: ThreadId | null, project: ProjectId | nul
 /** The find bar as the last thread left it, for the next one this window shows. */
 let carriedFind = { open: false, query: "" };
 
+/** Find in the thread, asked for from outside the chat (⌘ F on another tab, the launcher). */
+type FindAsk = "open" | "next" | "previous";
+const finders = new Map<ThreadId, (ask: FindAsk, fresh: boolean) => boolean>();
+/** Open the thread's find bar (`fresh`: the chat tab just came forward, so closing goes to the composer), or step it; false when nothing did. */
+export function threadFind(thread: ThreadId, ask: FindAsk, fresh = false): boolean {
+  return finders.get(thread)?.(ask, fresh) ?? false;
+}
+
 export function ChatView({ threadId, active = true, actions = {}, escInterrupts = false }: ChatViewProps) {
   const view = useThread(threadId);
   if (threadId === null)
@@ -188,6 +196,27 @@ function ThreadChat({ thread, view, active, actions, escInterrupts }: { thread: 
     if (resolveReveal(thread, el, h, rowsRef.current)) nudge((n) => n + 1);
     comments.paintMarks();
   };
+
+  // Asked for from the shell: the latest closures, under a stable registration.
+  const finder = useRef<(ask: FindAsk, fresh: boolean) => boolean>(() => false);
+  finder.current = (ask, fresh) => {
+    if (ask === "open") {
+      openFind();
+      // What had focus was in the tab just left, out of sight (find.rs).
+      if (fresh) returnFocus.current = null;
+      return true;
+    }
+    if (!findRef.current.open) return false;
+    onStep(ask === "next");
+    return true;
+  };
+  useEffect(() => {
+    const ask = (a: FindAsk, fresh: boolean) => finder.current(a, fresh);
+    finders.set(thread, ask);
+    return () => {
+      if (finders.get(thread) === ask) finders.delete(thread);
+    };
+  }, [thread]);
 
   // A search result picked while this thread shows, or before it did.
   useEffect(() => {

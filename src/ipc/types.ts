@@ -422,7 +422,11 @@ export interface ThreadPlace {
   thread: ThreadId;
 }
 
-export type Opened = { kind: "project"; project: ProjectId } | { kind: "file"; path: Path };
+/** Opened with the app (a file goes to a window of its own), or a file for a tab here (settings.json). */
+export type Opened = { kind: "project"; project: ProjectId } | { kind: "file"; path: Path } | { kind: "tab"; path: Path };
+
+/** What a window of its own holds in a tab (popouts.rs). */
+export type PopTab = { kind: "file"; path: Path } | { kind: "thread"; thread: ThreadId };
 
 export interface Bootstrap {
   settings: Settings;
@@ -532,4 +536,7 @@ export interface Events {
   menu: { action: MenuAction };
   open_paths: Opened[];
   file_changed: FileChanged;
+  popout_add: PopTab;
+  popout_take: PopTab;
+  popout_attach: PopTab;
 }

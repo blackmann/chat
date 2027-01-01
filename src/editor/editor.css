@@ -447,7 +447,7 @@
 
 .code-block,
 .hover-card-code {
-  tab-size: 4;
+  tab-size: var(--tab-width, 4);
 }
 .code-block {
   margin: 0;

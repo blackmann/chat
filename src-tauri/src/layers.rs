@@ -83,6 +83,11 @@ pub fn install<R: Runtime>(ui: &Webview<R>) -> tauri::Result<()> {
     })
 }
 
+/// An installed interface webview's native view (macOS: its WKWebView), by label: pages go under it.
+pub fn ui_view(label: &str) -> Option<usize> {
+    VIEWS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(_, l)| l.as_str() == label).map(|(v, _)| *v)
+}
+
 /// The interface webview is gone: forget its shape.
 pub fn forget(label: &str) {
     SHAPES.lock().unwrap_or_else(|e| e.into_inner()).remove(label);

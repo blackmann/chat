@@ -4,6 +4,7 @@ import type { Block, Path, ThreadMeta, ThreadSummary, ToolCall } from "../ipc";
 import { splitPath } from "../ui";
 import { home } from "./env";
 import { searchTabName } from "../search";
+import { browserTabName, page } from "../browser/store";
 import { folderName, relative, tilde, type TabKind } from "./tabs";
 
 export interface NameContext {
@@ -62,7 +63,7 @@ export function tabName(kind: TabKind, ctx: NameContext): [name: string, detail:
     case "git_output":
       return ["Git output", many ? folderName(kind.root) : ""];
     case "browser":
-      return ["Browser", ""];
+      return browserTabName(kind.id);
     case "commits":
       return ["Commits", many ? folderName(kind.root) : ""];
     case "commit_diff": {
@@ -113,7 +114,7 @@ export function tabTip(kind: TabKind, ctx: NameContext): string {
       return k ? `${k} subagent · ${name}` : `Subagent · ${name}`;
     }
     case "browser":
-      return "Browser";
+      return page(kind.id)?.url ?? "Browser";
   }
 }
 

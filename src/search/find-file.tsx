@@ -40,9 +40,18 @@ export interface FindFileProps {
   focusKey?: number;
 }
 
+/** What the box held when it last closed: it opens with it again, selected. */
+let kept = "";
+
 /** The box and the files under it; fills the Files page while it's open. */
-export function FindFile({ roots, onOpen, onClose, focusKey = 0 }: FindFileProps) {
-  const [query, setQuery] = useState("");
+export function FindFile({ roots, onOpen, onClose: close, focusKey = 0 }: FindFileProps) {
+  const [query, setQueryState] = useState(kept);
+  const setQuery = (q: string) => {
+    kept = q;
+    setQueryState(q);
+  };
+  // What had focus before the box took it, to give it back on closing.
+  const before = useRef<HTMLElement | null>(null);
   const [selected, setSelected] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -51,9 +60,19 @@ export function FindFile({ roots, onOpen, onClose, focusKey = 0 }: FindFileProps
   const pick = Math.min(selected, Math.max(0, found.length - 1));
 
   useLayoutEffect(() => {
+    const now = document.activeElement;
+    if (now instanceof HTMLElement && now !== document.body && !now.closest(".find-file")) before.current = now;
     input.current?.focus();
     input.current?.select();
+    setSelected(0);
   }, [focusKey]);
+
+  const onClose = () => {
+    const back = before.current;
+    before.current = null;
+    close();
+    if (back?.isConnected) back.focus();
+  };
 
   useLayoutEffect(() => {
     list.current?.querySelector(`[data-row="${pick}"]`)?.scrollIntoView({ block: "nearest" });

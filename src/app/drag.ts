@@ -16,7 +16,9 @@ export interface DragOptions {
   onEnd: (x: number, y: number, cancelled: boolean) => void;
 }
 
-export function startDrag(event: ReactPointerEvent<HTMLElement>, options: DragOptions) {
+/** Starts following the press; says how to call the drag off (as if Escape
+ *  were pressed), for one handed elsewhere (to macOS, out of the window). */
+export function startDrag(event: ReactPointerEvent<HTMLElement>, options: DragOptions): (() => void) | undefined {
   if (event.button !== 0) return;
   const source = event.currentTarget;
   const from = { x: event.clientX, y: event.clientY };
@@ -53,6 +55,8 @@ export function startDrag(event: ReactPointerEvent<HTMLElement>, options: DragOp
     document.removeEventListener("pointerup", up, true);
     document.removeEventListener("keydown", key, true);
     if (!dragging) return;
+    // Once: a drag called off may still hear its button come up.
+    dragging = false;
     ghost?.remove();
     delete document.documentElement.dataset.dragging;
     // The click that ends a drag isn't one.
@@ -74,4 +78,5 @@ export function startDrag(event: ReactPointerEvent<HTMLElement>, options: DragOp
   document.addEventListener("pointermove", move, true);
   document.addEventListener("pointerup", up, true);
   document.addEventListener("keydown", key, true);
+  return () => finish(from.x, from.y, true);
 }

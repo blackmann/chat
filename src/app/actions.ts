@@ -1,7 +1,7 @@
 // What the chat views open things through (src/chat's ChatActions), wired to the shell.
 import type { ChatActions } from "../chat";
 import { ipc, projectsStore, threadsStore } from "../ipc";
-import { toast } from "../ui";
+import { openCanvas } from "../browser";
 import { openFile } from "./shell";
 import * as ws from "./workspace";
 
@@ -16,7 +16,7 @@ export const chatActions: ChatActions = {
       .catch(() => {});
   },
   openChild: (row) => void ws.openTab({ kind: "thread", row }),
-  openCanvas: () => toast({ title: "Canvases are coming to this build.", duration: 3000 }),
+  openCanvas: (folder) => void openCanvas(folder),
   reviewChanges: () => {
     if (!(ws.store.get().sideOpen && ws.store.get().side === "changes")) ws.showSide("changes");
   },

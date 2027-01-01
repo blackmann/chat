@@ -48,6 +48,6 @@ pub fn edit_settings_file(app: State<'_, App>, handle: AppHandle) -> Result<(), 
         app.with(|c| c.settings.save()).map_err(|e| e.to_string())?;
     }
     crate::window::raise(&handle, crate::state::MAIN);
-    let _ = handle.emit_to(crate::state::MAIN, emit::OPEN_PATHS, serde_json::json!([{ "kind": "file", "path": path }]));
+    let _ = handle.emit_to(crate::state::MAIN, emit::OPEN_PATHS, serde_json::json!([{ "kind": "tab", "path": path }]));
     Ok(())
 }

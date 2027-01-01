@@ -14,6 +14,7 @@
 import "./lsp.css";
 
 export { useLsp, look, goToPlace, navigable, type LspEditorProps } from "./use-lsp";
+export { useDiffLsp, type DiffLspProps, type DiffAt, type DiffHighlight } from "./use-diff-lsp";
 export { LspBadge, ServersButton, ServerLogView, serversMenu, serverMenu, type ServersButtonProps } from "./components";
 export { LspFloating, notice, showLocations, pointer } from "./floating";
 export { jump, goBack, goForward, canGoBack, canGoForward, setNavigationHost, navigation, useNavigation, type Spot, type NavigationHost } from "./navigation";

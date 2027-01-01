@@ -6,6 +6,7 @@
 // along its run (pinned or not). Files dropped on the strip open in tabs.
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Button, FileIcon, Icon, MenuPopover, Tooltip, useContextMenu, type MenuEntry } from "../ui";
+import { openBrowser, usePages } from "../browser";
 import { keysFor } from "./commands";
 import { useChrome } from "./chrome-state";
 import { useCurrent, useGit } from "./current";
@@ -14,6 +15,7 @@ import { onDrop } from "./drops";
 import { home, useMissing } from "./env";
 import { linkEntries, openDetached, openWithItem } from "./menus";
 import { staleReason, tabName, tabTip } from "./names";
+import { popOutTab, takeFiles } from "./popouts";
 import { fixed, folderName, tabGlyph, type Tab } from "./tabs";
 import * as ws from "./workspace";
 
@@ -21,6 +23,8 @@ const FADE = 28;
 
 export function TabStrip() {
   const { view, project, roots, threads, thread } = useCurrent();
+  // Pages' titles name their tabs.
+  usePages();
   const missing = useMissing();
   const snapshots = useGit(roots);
   const scroller = useRef<HTMLDivElement>(null);
@@ -64,9 +68,7 @@ export function TabStrip() {
   // Files dropped on the strip open in tabs.
   useEffect(
     () =>
-      onDrop("tabs", (paths) => {
-        for (const path of paths) ws.openTab({ kind: "file", path });
-      }),
+      onDrop("tabs", takeFiles),
     [],
   );
 
@@ -130,7 +132,7 @@ export function TabStrip() {
       </div>
       <Button ref={terminalButton} variant="ghost" size="md" icon="terminal" tooltip={picking ? undefined : "Terminal"} keys={keysFor("open_terminal")} selected={picking} onClick={openTerminal} />
       <MenuPopover open={picking} anchor={terminalButton.current} entries={folderEntries} width={240} align="end" onClose={() => setPicking(false)} />
-      <Button variant="ghost" size="md" icon="globe" tooltip="Browser" keys={keysFor("open_browser")} onClick={() => ws.openTab({ kind: "browser", id: Date.now() })} />
+      <Button variant="ghost" size="md" icon="globe" tooltip="Browser" keys={keysFor("open_browser")} onClick={() => void openBrowser()} />
     </div>
   );
 }
@@ -146,7 +148,7 @@ export function tabMenuEntries(tab: Tab, { others, inRepo, missing }: { others: 
     entries.push(openWithItem(kind.path, false), ...linkEntries(kind.path, inRepo));
   }
   if (kind.kind === "file") entries.push({ label: "Open in new window", icon: "external-link", onSelect: () => openDetached({ file: kind.path }) });
-  if (kind.kind === "thread") entries.push({ label: "Open in new window", icon: "external-link", onSelect: () => openDetached({ thread: kind.row }) });
+  if (kind.kind === "thread") entries.push({ label: "Open in new window", icon: "external-link", onSelect: () => void popOutTab(kind) });
   if (kind.kind === "terminal" || kind.kind === "browser" || kind.kind === "file") {
     entries.push({ label: tab.pinned ? "Unpin" : "Pin", icon: "pin", onSelect: () => ws.togglePin(tab.id) });
   }
@@ -194,7 +196,11 @@ function TabButton({ tab, index, active, several, label, detail, tip, stale, oth
         // Indexes in the strip count the chat, which isn't in the scroller.
         if (over >= 0 && over + 1 !== index) ws.moveTab(tab.id, over + 1);
       },
-      onEnd: () => {},
+      // A file's tab let go outside the window opens in a window of its own there (detached.rs's tear-off).
+      onEnd: (x, y, cancelled) => {
+        if (cancelled || kind.kind !== "file" || (x >= 0 && y >= 0 && x < innerWidth && y < innerHeight)) return;
+        void popOutTab(kind, [screenX + x, screenY + y]);
+      },
     });
   };
 

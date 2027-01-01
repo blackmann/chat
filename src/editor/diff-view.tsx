@@ -17,17 +17,18 @@ import {
 } from "@codemirror/view";
 import { defaultKeymap } from "@codemirror/commands";
 import type { Language } from "@codemirror/language";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { EmptyState, Pill, Stat } from "../ui";
-import { BlameCardBody, FloatingCard } from "./cards";
+import { isMac } from "../ui/keys";
+import { BlameCardBody, FloatingCard, HoverCardBody } from "./cards";
 import { diffRows, diffSpan, diffText, type Bar, type DiffModel, type DiffRow } from "./diff";
 import "./editor.css";
 import { FindBar, hiddenPanel } from "./find-bar";
 import { highlightLines, useLanguage, type LineSpans } from "./highlight";
-import { blame, setBlame, setSymbol, symbolField, symbolHighlights } from "./marks";
+import { blame, indentGuides, linkField, setBlame, setLink, setSymbol, symbolField, symbolHighlights } from "./marks";
 import { PaneHeader } from "./pane-header";
 import { pickedField, pickGutter, rangeOf, setPicked } from "./pick";
-import { wordAt } from "./text";
+import { DEFAULT_TAB_WIDTH, wordAt } from "./text";
 import type { BlameEntry, LineRange } from "./types";
 import { useCard } from "./use-card";
 
@@ -72,7 +73,31 @@ export interface DiffViewProps {
   showBlame?: boolean;
   onOpenCommit?: (sha: string) => void;
   writeClipboard?: (text: string) => void;
+  tabWidth?: number;
+  /** Indent guides; on by default. */
+  guides?: boolean;
+  /** The file's language server, asked about a row's word (src/lsp's `useDiffLsp`). */
+  lsp?: DiffLsp;
+  /** The app's Markdown renderer, for hover docs. */
+  renderMarkdown?: (text: string) => ReactNode;
   className?: string;
+}
+
+/** A word in a row: which side's line (1-based) it's on, and where (UTF-16). */
+export interface DiffAt {
+  side: "old" | "new";
+  line: number;
+  character: number;
+  word: string;
+}
+
+/** What a language server answers about a diff's words; highlights come back as new-side lines. */
+export interface DiffLsp {
+  highlights: (at: DiffAt) => Promise<{ line: number; from: number; to: number; write: boolean }[] | null>;
+  definition: (at: DiffAt) => Promise<boolean>;
+  onDefinition: (at: DiffAt) => void;
+  onReferences: (at: DiffAt) => void;
+  hover: (at: DiffAt) => Promise<string | null>;
 }
 
 // ── Extensions ──────────────────────────────────────────────────────────────
@@ -265,15 +290,21 @@ interface BodyProps extends DiffViewProps {
   language: Language | null;
 }
 
-function DiffBody({ model, old, now, language, onPickLines, onAddPicked, blame: blameOf, showBlame, onOpenCommit, writeClipboard }: BodyProps) {
+/** ⌘ alone (with or without ⇧), as the file editor takes it. */
+const isLinkMod = (e: MouseEvent) => (isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.altKey;
+
+function DiffBody({ model, old, now, language, onPickLines, onAddPicked, blame: blameOf, showBlame, onOpenCommit, writeClipboard, tabWidth = DEFAULT_TAB_WIDTH, guides = true, lsp, renderMarkdown, path }: BodyProps) {
   const host = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<EditorView | null>(null);
   const shown = useMemo(() => shownOf(model), [model]);
   // Each side coloured once, when the grammar's in; the rows draw plain until then.
   const colours = useMemo(() => (language ? { before: highlightLines(old ?? "", language), after: highlightLines(now, language) } : null), [language, old, now]);
-  const latest = useRef({ onPickLines, onAddPicked, blameOf });
-  latest.current = { onPickLines, onAddPicked, blameOf };
+  const latest = useRef({ onPickLines, onAddPicked, blameOf, lsp });
+  latest.current = { onPickLines, onAddPicked, blameOf, lsp };
   const blameCard = useCard<BlameEntry>(300);
+  const hoverCard = useCard<{ markdown: string }>(450);
+  const cards = useRef({ hoverCard, blameCard });
+  cards.current = { hoverCard, blameCard };
   const [findOpen, setFindOpen] = useState(false);
   const [findVersion, setFindVersion] = useState(0);
   const [findFocus, setFindFocus] = useState(0);
@@ -286,6 +317,47 @@ function DiffBody({ model, old, now, language, onPickLines, onAddPicked, blame: 
   };
 
   useLayoutEffect(() => {
+    /** The word under a point and where it is in its side's file. */
+    const wordAtPoint = (v: EditorView, x: number, y: number) => {
+      const pos = v.posAtCoords({ x, y }, false);
+      const line = v.state.doc.lineAt(pos);
+      const box = v.coordsAtPos(pos, 1);
+      const at = box && x < box.left && pos > line.from ? pos - 1 : pos;
+      const word = wordAt(line.text, at - line.from);
+      if (!word) return null;
+      const row = shown.rows[line.number - 1];
+      const side = row?.kind === "del" ? "old" : "new";
+      const n = side === "old" ? row?.old : row?.new;
+      const text = line.text.slice(word.from, word.to);
+      return { from: line.from + word.from, to: line.from + word.to, text, at: n ? { side, line: n, character: word.from, word: text } as DiffAt : null };
+    };
+    /** Rows showing new-side line n, for the server's highlights. */
+    const rowsOf = new Map<number, number[]>();
+    shown.rows.forEach((row, i) => {
+      if (row.kind !== "del" && row.new) rowsOf.set(row.new, [...(rowsOf.get(row.new) ?? []), i + 1]);
+    });
+    let linkAsked: string | null = null;
+    const checkLink = (v: EditorView, x: number, y: number, held: boolean) => {
+      const server = latest.current.lsp;
+      const word = held && server ? wordAtPoint(v, x, y) : null;
+      const current = v.state.field(linkField);
+      if (!word?.at || !server) {
+        linkAsked = null;
+        if (current) v.dispatch({ effects: setLink.of(null) });
+        v.dom.classList.remove("cm-linking");
+        return;
+      }
+      const key = `${word.from}:${word.to}`;
+      if (linkAsked === key) return;
+      linkAsked = key;
+      if (current) v.dispatch({ effects: setLink.of(null) });
+      v.dom.classList.remove("cm-linking");
+      void server.definition(word.at).then((found) => {
+        if (!found || linkAsked !== key) return;
+        v.dispatch({ effects: setLink.of({ from: word.from, to: word.to }) });
+        v.dom.classList.add("cm-linking");
+      });
+    };
     const made = new EditorView({
       parent: host.current!,
       state: EditorState.create({
@@ -297,12 +369,14 @@ function DiffBody({ model, old, now, language, onPickLines, onAddPicked, blame: 
           })),
           diffExtensions(shown, colours),
           EditorState.readOnly.of(true),
+          EditorState.tabSize.of(tabWidth),
+          guides ? indentGuides : [],
           highlightActiveLine(),
           symbolHighlights,
           search({ top: true, createPanel: hiddenPanel }),
           blame(() => ({
-            onEnter: (entry, at) => blameCard.want(entry.sha, at, () => entry),
-            onLeave: () => blameCard.leave(),
+            onEnter: (entry, at) => cards.current.blameCard.want(entry.sha, at, () => entry),
+            onLeave: () => cards.current.blameCard.leave(),
           })),
           keymap.of([
             {
@@ -336,16 +410,61 @@ function DiffBody({ model, old, now, language, onPickLines, onAddPicked, blame: 
           EditorView.domEventHandlers({
             mousedown(event, v) {
               setTouched(true);
+              cards.current.hoverCard.hide();
+              const server = latest.current.lsp;
+              if (event.button === 0 && server && isLinkMod(event)) {
+                // ⌘-click: to the definition; with ⇧, the references.
+                event.preventDefault();
+                const word = wordAtPoint(v, event.clientX, event.clientY);
+                if (word?.at) (event.shiftKey ? server.onReferences : server.onDefinition)(word.at);
+                return true;
+              }
               if (event.button !== 0 || event.shiftKey || event.altKey || event.detail > 1) return false;
-              // A plain click picks the word under it, matched as text on both sides.
-              const pos = v.posAtCoords({ x: event.clientX, y: event.clientY }, false);
-              const line = v.state.doc.lineAt(pos);
-              const box = v.coordsAtPos(pos, 1);
-              const at = box && event.clientX < box.left && pos > line.from ? pos - 1 : pos;
-              const word = wordAt(line.text, at - line.from);
-              const effects: StateEffect<unknown>[] = [setSymbol.of(word ? { word: line.text.slice(word.from, word.to), id: Date.now(), server: null } : null)];
+              // A plain click picks the word under it, matched as text on both sides until the server says where it's used.
+              const word = wordAtPoint(v, event.clientX, event.clientY);
+              const id = Date.now();
+              const effects: StateEffect<unknown>[] = [setSymbol.of(word ? { word: word.text, id, server: null } : null)];
               if (v.state.field(pickedField)) effects.push(setPicked.of(null));
               v.dispatch({ effects });
+              if (word?.at && server) {
+                void server.highlights(word.at).then((found) => {
+                  const mark = v.state.field(symbolField);
+                  if (!found || !mark || mark.id !== id) return;
+                  const ranges = found.flatMap((h) =>
+                    (rowsOf.get(h.line) ?? []).map((n) => {
+                      const line = v.state.doc.line(n);
+                      return { from: Math.min(line.to, line.from + h.from), to: Math.min(line.to, line.from + h.to), write: h.write };
+                    }),
+                  );
+                  v.dispatch({ effects: setSymbol.of({ ...mark, server: ranges }) });
+                });
+              }
+              return false;
+            },
+            mousemove(event, v) {
+              if (event.buttons) return false;
+              const server = latest.current.lsp;
+              if (!server) return false;
+              checkLink(v, event.clientX, event.clientY, isLinkMod(event));
+              const word = wordAtPoint(v, event.clientX, event.clientY);
+              if (!word?.at) {
+                cards.current.hoverCard.leave();
+                return false;
+              }
+              const at = word.at;
+              cards.current.hoverCard.want(`${word.from}:${word.to}`, { x: event.clientX, y: event.clientY }, async () => {
+                const markdown = await server.hover(at);
+                return markdown?.trim() ? { markdown } : null;
+              });
+              return false;
+            },
+            mouseleave(_, v) {
+              cards.current.hoverCard.leave();
+              checkLink(v, 0, 0, false);
+              return false;
+            },
+            keyup(event, v) {
+              if (event.key === "Meta" || event.key === "Control") checkLink(v, 0, 0, false);
               return false;
             },
           }),
@@ -357,7 +476,7 @@ function DiffBody({ model, old, now, language, onPickLines, onAddPicked, blame: 
       made.destroy();
       setView(null);
     };
-  }, [shown, colours]);
+  }, [shown, colours, tabWidth, guides]);
 
   // A removed row was last written in the old side; the rest, in the new.
   useEffect(() => {
@@ -375,6 +494,11 @@ function DiffBody({ model, old, now, language, onPickLines, onAddPicked, blame: 
     <div className="diff-body">
       <div ref={host} className="code-editor-host cm-diff" data-touched={touched || undefined} />
       {view && findOpen && <FindBar view={view} version={findVersion} focusKey={findFocus} />}
+      {hoverCard.card && (
+        <FloatingCard at={hoverCard.card.at} offset={{ x: 0, y: 18 }} className="hover-card" onEnter={hoverCard.enterCard} onLeave={hoverCard.leaveCard}>
+          <HoverCardBody markdown={hoverCard.card.value.markdown} lang={path} renderMarkdown={renderMarkdown} />
+        </FloatingCard>
+      )}
       {blameCard.card && (
         <FloatingCard at={blameCard.card.at} offset={{ x: -12, y: 14 }} className="blame-card" onEnter={blameCard.enterCard} onLeave={blameCard.leaveCard}>
           <BlameCardBody

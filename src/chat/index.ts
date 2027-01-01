@@ -14,7 +14,7 @@
 // - revealParagraph(thread, block, nth, query) — a content search result:
 //   call after showing the thread; it's scrolled to and flashed once drawn.
 // - composerBus — how the chat and a thread's composer talk (bus.ts).
-export { ChatView, type ChatViewProps } from "./chat-view";
+export { ChatView, threadFind, type ChatViewProps } from "./chat-view";
 export { SubagentView, ThreadPane } from "./panes";
 export { revealParagraph } from "./find";
 export { composerBus, useDraft, type ComposerHandle } from "./bus";

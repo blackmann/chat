@@ -150,7 +150,7 @@
   min-width: 0;
   overflow: hidden;
   white-space: pre;
-  tab-size: 4;
+  tab-size: var(--tab-width, 4);
   font-family: var(--mono-font);
   font-size: var(--mono-size);
   font-weight: var(--mono-weight);
