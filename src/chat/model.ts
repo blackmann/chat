@@ -290,7 +290,8 @@ export function shownTasks(tasks: Task[], blocks: Block[]): Task[] {
   let since: number | null = null;
   for (let i = blocks.length - 1; i >= 0; i--) {
     const m = userOf(blocks[i]);
-    if (m && m.from === "Person") {
+    // One the person wrote with its time: an untimed one (restored from an old save) doesn't count.
+    if (m && m.from === "Person" && m.at != null) {
       since = m.at;
       break;
     }

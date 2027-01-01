@@ -5,6 +5,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import { openExternal, type LinkTarget } from "../markdown";
 import { ipc, OBJ, useProjects, useSettings, useThread, type ProjectId, type ThreadId, type ThreadView } from "../ipc";
 import { EmptyState, isMac, keys } from "../ui";
+import { primeAsks, unprimeAsks } from "./ask";
 import { TranscriptRow } from "./blocks";
 import { useDraft } from "./bus";
 import { useComments } from "./comments";
@@ -71,6 +72,9 @@ export function useLinkHandler(thread: ThreadId | null, project: ProjectId | nul
   );
 }
 
+/** The find bar as the last thread left it, for the next one this window shows. */
+let carriedFind = { open: false, query: "" };
+
 export function ChatView({ threadId, active = true, actions = {}, escInterrupts = false }: ChatViewProps) {
   const view = useThread(threadId);
   if (threadId === null)
@@ -85,6 +89,13 @@ export function ChatView({ threadId, active = true, actions = {}, escInterrupts 
 
 function ThreadChat({ thread, view, active, actions, escInterrupts }: { thread: ThreadId; view: ThreadView; active: boolean; actions: ChatActions; escInterrupts: boolean }) {
   const meta = view.meta;
+  // Questions waiting as the thread comes up (once its blocks are in) leave the keys where they are.
+  const primed = useRef(false);
+  if (!primed.current && !meta.unloaded) {
+    primed.current = true;
+    primeAsks(thread, view.blocks);
+  }
+  useEffect(() => () => unprimeAsks(thread), [thread]);
   const settings = useSettings();
   const projects = useProjects();
   const project = projects.find((p) => p.id === meta.project) ?? null;
@@ -126,7 +137,11 @@ function ThreadChat({ thread, view, active, actions, escInterrupts }: { thread: 
   const comments = useComments({ thread, root, layer: flags, blocks: view.blocks, queued: meta.queued });
 
   // ── Find ──
-  const [find, setFind] = useState<FindState>(closedFind);
+  const [find, setFind] = useState<FindState>(() => ({ ...closedFind(), ...carriedFind }));
+  // The bar and its query are the window's, not the thread's: they stay as another thread shows (find.rs).
+  useEffect(() => {
+    carriedFind = { open: find.open, query: find.query };
+  }, [find.open, find.query]);
   const findRef = useRef(find);
   findRef.current = find;
   const rowsRef = useRef(rows);

@@ -101,6 +101,9 @@ describe("hand-offs", () => {
   it("show those going and those since the person last wrote", () => {
     const blocks: Block[] = [{ User: { text: "hi", at: 100, from: "Person" } }];
     expect(shownTasks([task("running", 0), task("completed", 50), task("completed", 150)], blocks).map((t) => t.created_at)).toEqual([0, 150]);
+    // A later message without a time is passed over for the last one with one.
+    const untimed: Block[] = [...blocks, { User: { text: "again", at: null, from: "Person" } }];
+    expect(shownTasks([task("completed", 50), task("completed", 150)], untimed).map((t) => t.created_at)).toEqual([150]);
     expect(taskStatus(task("running", 0), true)).toBe("Needs you");
     expect(taskStatus(task("completed", 0), false)).toBe("Completed");
   });

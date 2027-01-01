@@ -4,6 +4,7 @@
 import { useCurrent } from "../app/current";
 import * as ws from "../app/workspace";
 import type { Path } from "../ipc";
+import { EmptyState } from "../ui";
 import { ChangesPage as Page, RepoPicker as Picker, type ChangesPageProps } from "./changes-page";
 import { CommitDiffTab, CommitsTab } from "./commits-tab";
 import { GitDiffTab } from "./git-diff-tab";
@@ -71,6 +72,8 @@ export function GitTabView({ kind }: { kind: GitTab; active?: boolean }) {
         />
       );
     case "commits":
+      // A graph tab that names no repository has nothing to read (the old tab before the Git panel opened one).
+      if (!kind.root) return <EmptyState icon="graph" title="Commits" detail="Open the commit graph from the Git panel." />;
       return <CommitsTab root={kind.root} sha={kind.sha} onOpenFile={openFile} {...shellHost} />;
     case "commit_diff":
       return <CommitDiffTab root={kind.root} sha={kind.sha} path={kind.path} onOpenFile={openFile} {...shellHost} />;

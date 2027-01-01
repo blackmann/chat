@@ -9,7 +9,7 @@ import { EmptyState, ScrollArea, Spinner } from "../ui";
 import { Meta, SubagentMark, TranscriptRow } from "./blocks";
 import { LazyComposer, useLinkHandler } from "./chat-view";
 import { Ctx, type ChatActions, type ChatContext } from "./context";
-import { usePlace } from "./footer";
+import { placeGone, usePlace } from "./footer";
 import { findSubagent, rowPlan, rowKey, subagentTitle, working, type Row } from "./model";
 import { Transcript, type TranscriptHandle } from "./transcript";
 import { isOpen, useUiVersion } from "./ui-state";
@@ -95,6 +95,7 @@ export function ThreadPane({ row, actions = {} }: { row: SavedRow; actions?: Cha
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [view?.blocks, live, settings?.activity, uiVersion, scope],
   );
+  if (id === null && placeGone(row)) return <EmptyState icon="subagent" title="Thread not found" detail="It was deleted." />;
   if (id === null || !view || !ctx || !meta) return <div className="chat" />;
   const agent = settings?.agents[meta.agent]?.name ?? meta.agent_name;
   const header = (

@@ -15,6 +15,9 @@ import { going, roleName, shownTasks, taskStatus } from "./model";
 const places = new Map<Row, ThreadId | null>();
 const waiters = new Map<Row, Promise<ThreadId | null>>();
 
+/** Whether the backend said no thread is saved as `row` (it was deleted). */
+export const placeGone = (row: Row) => places.has(row) && places.get(row) === null;
+
 /** The in-memory id of the thread saved as `row`, once the backend says. */
 export function usePlace(row: Row | null): ThreadId | null {
   const [, redraw] = useState(0);
@@ -124,8 +127,9 @@ function ChildCard({ task }: { task: Task }) {
   const chat = useChat();
   const id = usePlace(task.child);
   const child = useThread(id);
-  if (id !== null && !child) return null;
-  const status = taskStatus(task, child?.meta.state === "Waiting");
+  // Only a thread that's there gets a card (a deleted child has none, as the old list left it out).
+  if (id === null || !child) return null;
+  const status = taskStatus(task, child.meta.state === "Waiting");
   const onClick = (e: MouseEvent) => {
     if (isMac ? e.metaKey : e.ctrlKey) chat.actions.openThread?.(task.child);
     else chat.actions.openChild?.(task.child);
@@ -142,7 +146,7 @@ function ChildCard({ task }: { task: Task }) {
             </span>
           )}
           <span style={{ flexShrink: 0, color: "var(--muted)" }}>{`${roleName(task.role)} hand-off`}</span>
-          <span className="chat-ellipsis">{child?.meta.title ?? ""}</span>
+          <span className="chat-ellipsis">{child.meta.title}</span>
           <span className="chat-child-status">{status}</span>
         </div>
       </Tooltip>

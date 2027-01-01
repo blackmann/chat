@@ -12,6 +12,18 @@ const typedAnswers = new Map<string, string>();
 const errors = new Map<string, string>();
 /** Cards seen waiting, so a new one takes the keys once. */
 const seen = new Set<string>();
+/** Threads whose chat is up, with what was waiting when it came up already seen. */
+const primed = new Set<ThreadId>();
+
+/** The chat shows `thread`, its blocks read in: questions already waiting don't
+ *  take the keys, only one that arrives while it shows does (the old app's Event::Ask). */
+export function primeAsks(thread: ThreadId, blocks: Block[]) {
+  primed.add(thread);
+  for (const b of blocks) if (typeof b === "object" && "Ask" in b && b.Ask.outcome === null) seen.add(`${thread}:${b.Ask.id}`);
+}
+
+/** The chat no longer shows `thread`. */
+export const unprimeAsks = (thread: ThreadId) => void primed.delete(thread);
 
 function choiceValues(kind: QuestionKind): string[] {
   if (kind === "Yes") return ["true", "false"];
@@ -77,7 +89,7 @@ export function AskCard({ ask, thread }: { ask: Ask; thread: ThreadId | null }) 
 
   // A new card waiting takes the keys, unless a message is being typed.
   useEffect(() => {
-    if (!keyed || thread === null || seen.has(id)) return;
+    if (!keyed || thread === null || !primed.has(thread) || seen.has(id)) return;
     seen.add(id);
     const active = document.activeElement;
     const typing = composerBus.draft(thread).text.trim() !== "" && active instanceof HTMLElement && active.isContentEditable;

@@ -7,6 +7,7 @@ import "@xterm/xterm/css/xterm.css";
 import "./terminal.css";
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type KeyboardEvent } from "react";
 import { Button } from "../ui/button";
+import { EmptyState } from "../ui/empty-state";
 import { Icon } from "../ui/icon";
 import { isMac } from "../ui/keys";
 import { findLabel } from "./logic";
@@ -110,8 +111,10 @@ export function TerminalView({ id, cwd, active, fontFamily, fontSize, fontWeight
   const { find } = state;
   return (
     <div ref={wrapper} className="terminal">
-      {(state.exit !== null || state.error) && <div className="terminal-ended">{state.error ?? "Shell exited · close this tab to start again"}</div>}
-      <div ref={host} className="terminal-host" />
+      {state.exit !== null && !state.error && <div className="terminal-ended">Shell exited · close this tab to start again</div>}
+      {/* A shell that never started says so in place of its screen, as the old pane did; the host stays for the session. */}
+      {state.error && <EmptyState icon="terminal" title="Could not start terminal" detail={state.error} />}
+      <div ref={host} className="terminal-host" hidden={!!state.error} />
       {find.open && (
         <div className="terminal-find">
           <label className="terminal-find-field">

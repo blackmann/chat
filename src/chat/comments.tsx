@@ -135,8 +135,8 @@ export function useComments({ thread, root, layer, blocks, queued }: Props): Com
     // Marked while the chip stays in the draft; once sent, the message's chip keeps it marked.
     if (p.span) liveMarks.push({ thread, sent: chip.sent, span: p.span });
     setPending(null);
+    // Only the chip goes in: the keys stay off the composer, as the old app left them.
     composerBus.insertChip(thread, chip);
-    composerBus.focus(thread);
   };
 
   const paintMarks = () => {
