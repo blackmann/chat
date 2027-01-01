@@ -14,3 +14,4 @@ src-tauri/target/
 src-tauri/gen/
 spikes/**/target/
 spikes/**/gen/
+/target-release/

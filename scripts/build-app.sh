@@ -19,7 +19,7 @@ app="build/Chat.app"
 rm -rf "$app"
 mkdir -p build
 # The workspace's target folder is at the root, beside src-tauri.
-ditto "target/$mode/bundle/macos/Chat.app" "$app"
+ditto "${CARGO_TARGET_DIR:-target}/$mode/bundle/macos/Chat.app" "$app"
 # macOS remembers privacy grants (Documents, Screen Recording, ...) by the
 # app's signature. An ad-hoc signature is just a hash of this build, so every
 # update would look like a new app and ask again. A real identity keeps the
