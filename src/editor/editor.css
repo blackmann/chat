@@ -14,28 +14,6 @@
   --diff-line: max(20px, var(--editor-line));
 }
 
-/* ── Syntax ──────────────────────────────────────────────────────────────── */
-
-.sx-keyword { color: var(--syntax-keyword); }
-.sx-comment { color: var(--syntax-comment); }
-.sx-string { color: var(--syntax-string); }
-.sx-string-special { color: var(--syntax-string-special); }
-.sx-number { color: var(--syntax-number); }
-.sx-type { color: var(--syntax-type); }
-.sx-function { color: var(--syntax-function); }
-.sx-property { color: var(--syntax-property); }
-.sx-attribute { color: var(--syntax-attribute); }
-.sx-tag { color: var(--syntax-tag); }
-.sx-label { color: var(--syntax-label); }
-.sx-special { color: var(--syntax-variable-special); }
-.sx-operator { color: var(--syntax-operator); }
-.sx-preproc { color: var(--syntax-preproc); }
-.sx-link { color: var(--syntax-link-text); }
-.sx-url { color: var(--syntax-link-uri); }
-.sx-strong { font-weight: 600; }
-.sx-emphasis { font-style: italic; }
-.sx-invalid { color: var(--red); }
-
 /* ── The editor ──────────────────────────────────────────────────────────── */
 
 .code-editor,

@@ -263,23 +263,6 @@
   height: auto;
 }
 
-/* Syntax colours: Atom's One Light and One Dark. */
-.hl-keyword { color: var(--syntax-keyword); }
-.hl-comment { color: var(--syntax-comment); }
-.hl-string { color: var(--syntax-string); }
-.hl-escape { color: var(--syntax-string-escape); }
-.hl-number { color: var(--syntax-number); }
-.hl-constant { color: var(--syntax-constant); }
-.hl-function { color: var(--syntax-function); }
-.hl-type { color: var(--syntax-type); }
-.hl-property { color: var(--syntax-property); }
-.hl-attribute { color: var(--syntax-attribute); }
-.hl-operator { color: var(--syntax-operator); }
-.hl-preproc { color: var(--syntax-preproc); }
-.hl-title { color: var(--syntax-title); }
-.hl-em { font-style: italic; }
-.hl-link { color: var(--syntax-link-uri); }
-
 /* Pictures in messages: at most 560×420, framed, below their text. */
 .md-figured {
   display: flex;

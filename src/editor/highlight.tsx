@@ -2,6 +2,7 @@ import type { Language } from "@codemirror/language";
 import { highlightTree, tags as t, tagHighlighter } from "@lezer/highlight";
 import { memo, useSyncExternalStore, type ReactNode } from "react";
 import { languageFor, languageVersion, loadLanguage, onLanguageLoaded } from "./languages";
+import "./syntax.css";
 
 /*
  * Syntax colours by class, one per role the GPUI app's tree-sitter theme

@@ -354,21 +354,6 @@
   box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
 }
 
-/* Syntax colours in the preview, as markdown.css has them. */
-.prefs-preview-code .hl-keyword { color: var(--syntax-keyword); }
-.prefs-preview-code .hl-comment { color: var(--syntax-comment); }
-.prefs-preview-code .hl-string { color: var(--syntax-string); }
-.prefs-preview-code .hl-escape { color: var(--syntax-string-escape); }
-.prefs-preview-code .hl-number { color: var(--syntax-number); }
-.prefs-preview-code .hl-constant { color: var(--syntax-constant); }
-.prefs-preview-code .hl-function { color: var(--syntax-function); }
-.prefs-preview-code .hl-type { color: var(--syntax-type); }
-.prefs-preview-code .hl-property { color: var(--syntax-property); }
-.prefs-preview-code .hl-attribute { color: var(--syntax-attribute); }
-.prefs-preview-code .hl-operator { color: var(--syntax-operator); }
-.prefs-preview-code .hl-preproc { color: var(--syntax-preproc); }
-.prefs-preview-code .hl-title { color: var(--syntax-title); }
-
 /* The confetti's canvas (src/git/confetti.ts), in a window without git's styles. */
 .git-confetti {
   position: fixed;
