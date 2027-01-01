@@ -1,5 +1,5 @@
 //! The usage widget: opens from the rail's limit item. The weekly limit is
-//! a bar across the week, split into a pill per day, and the five-hour one a wedge on a clock face, so how
+//! a bar across the week, split into rounded pills, and the five-hour one a wedge on a clock face, so how
 //! much is used reads against how much time has gone.
 use super::ui::*;
 use super::*;
@@ -212,9 +212,9 @@ fn with_alpha(color: u32, a: f32) -> Hsla {
 
 /// The weekly bar's used part blends from blue into amber, then red at the cap.
 const RAMP: [f32; 4] = [0., 0.6, 0.85, 1.];
-/// The week's bar is split into a rounded pill per day.
-const DAYS: usize = 7;
-const DAY_GAP: f32 = 2.;
+/// The week's bar is split into rounded pills, three a day (eight hours each).
+const PIECES: usize = 21;
+const PIECE_GAP: f32 = 2.;
 
 /// The ramp's colour `t` of the way along the week.
 fn ramp_at(t: f32, stops: [u32; 4]) -> Hsla {
@@ -229,22 +229,22 @@ fn ramp_at(t: f32, stops: [u32; 4]) -> Hsla {
 }
 
 fn paint_bar(b: Bounds<Pixels>, used: f32, colors: crate::theme::Palette, window: &mut Window) {
-    let radius = px(4.);
     let h = b.size.height;
-    let gap = px(DAY_GAP);
-    let day_w = (b.size.width - gap * (DAYS - 1) as f32) / DAYS as f32;
+    let gap = px(PIECE_GAP);
+    let day_w = (b.size.width - gap * (PIECES - 1) as f32) / PIECES as f32;
+    let radius = (day_w / 2.).min(px(2.));
     let used = used.clamp(0., 1.);
     let stops = [colors.fill_blue, colors.fill_blue, colors.fill_amber, colors.fill_red];
-    for i in 0..DAYS {
+    for i in 0..PIECES {
         let left = b.left() + (day_w + gap) * i as f32;
         let day = Bounds::new(point(left, b.top()), size(day_w, h));
         window.paint_quad(fill(day, with_alpha(colors.fill_blue, 0.14)).corner_radii(radius));
-        // How much of this day's share of the limit is used.
-        let filled = (used * DAYS as f32 - i as f32).clamp(0., 1.);
+        // How much of this piece's share of the limit is used.
+        let filled = (used * PIECES as f32 - i as f32).clamp(0., 1.);
         if filled <= 0. {
             continue;
         }
-        let (t0, t1) = (i as f32 / DAYS as f32, (i as f32 + filled) / DAYS as f32);
+        let (t0, t1) = (i as f32 / PIECES as f32, (i as f32 + filled) / PIECES as f32);
         let shown = Bounds::new(day.origin, size(day_w * filled, h));
         let right = if filled >= 1. { radius } else { px(0.) };
         let corners = Corners { top_left: radius, bottom_left: radius, top_right: right, bottom_right: right };
