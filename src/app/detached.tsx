@@ -18,8 +18,8 @@ import { startDrag } from "./drag";
 import { onDrop } from "./drops";
 import { home } from "./env";
 import { moveCursorLines, movedTo } from "./file-events";
-import { dropEdits, FileTab, moveEdits, saveAllBuffers } from "./file-tab";
-import { here, popOut, projectOf, sameTab } from "./popouts";
+import { dropEdits, FileTab, moveEdits, revealInFile, saveAllBuffers } from "./file-tab";
+import { here, local, popOut, sameTab } from "./popouts";
 import { relative, tilde } from "./tabs";
 import { mayClose, params, roots } from "./workspace";
 
@@ -82,16 +82,17 @@ function step(by: number) {
 
 /** Back into the main window: a file in a tab beside the chat, a thread in its chat. */
 async function attach(tab: PopTab) {
-  if (!(await remove(tab))) return;
+  const held = get().tabs.find((h) => sameTab(h.tab, tab));
+  if (!held || (tab.kind === "file" && !(await mayClose(held.id)))) return;
+  // Asked for before it leaves: the window goes with its last tab, and its asks with it.
   await ipc.popoutAttach(tab).catch(() => {});
+  await remove(tab, false);
 }
 
-/** ⌘ N here: a new thread in a tab of this window (`into`); ⌘ ⇧ N: in a window of its own. */
+/** ⌘ N here: a new thread in a tab of this window (`into`); ⌘ ⇧ N: in a window of its own. Both in the project the main window shows. */
 async function newThread(into: string | null) {
-  const current = activeHeld()?.tab;
-  const project = current?.kind === "thread" ? projectOf(current.thread) : null;
   try {
-    const thread = await ipc.freshThread(project);
+    const thread = await ipc.freshThread(null);
     if (into) show({ kind: "thread", thread });
     await ipc.popoutShow({ kind: "thread", thread }, into);
   } catch {
@@ -142,9 +143,18 @@ export function Detached() {
   useEffect(() => {
     void report();
     const label = here();
+    // A link in a thread here to a file this window holds shows that tab.
+    local.showFile = (path, lines) => {
+      if (!get().tabs.some((h) => h.tab.kind === "file" && h.tab.path === path)) return false;
+      show({ kind: "file", path });
+      if (lines) revealInFile(path, lines);
+      return true;
+    };
     const stops = [
+      () => (local.showFile = null),
       onWindow("popout_add", show),
-      onWindow("popout_take", (tab) => void remove(tab)),
+      // It went to another window, which asked about its edits already.
+      onWindow("popout_take", (tab) => void remove(tab, false)),
       // Files from Finder open in tabs here.
       onDrop("popout", (paths) => {
         for (const path of paths) void ipc.popoutShow({ kind: "file", path }, label).then(() => show({ kind: "file", path }), () => {});

@@ -539,4 +539,16 @@ export interface Events {
   popout_add: PopTab;
   popout_take: PopTab;
   popout_attach: PopTab;
+  popouts: PopTab[];
+  popout_open: MainAsk;
 }
+
+/** What a window of its own asks the main window to open (src/app/actions.ts). */
+export type MainAsk =
+  | { do: "file"; path: Path; lines: [number, number] | null }
+  | { do: "diff"; thread: ThreadId; path: Path }
+  | { do: "subagent"; thread: ThreadId; tool: string }
+  | { do: "thread"; row: Row }
+  | { do: "child"; row: Row }
+  | { do: "canvas"; folder: string }
+  | { do: "changes" };

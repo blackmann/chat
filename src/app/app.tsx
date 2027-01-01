@@ -23,7 +23,8 @@ import { isMac } from "../ui";
 import { Content } from "./content";
 import { useCurrent } from "./current";
 import { Detached } from "./detached";
-import { attached, popOut } from "./popouts";
+import { perform } from "./actions";
+import { attached, followPopouts, popOut } from "./popouts";
 import { startDrops } from "./drops";
 import { initEnv } from "./env";
 import { startKeys } from "./keys";
@@ -80,6 +81,8 @@ export function App() {
         on("open_paths", opened),
         onWindow("notify_clicked", ({ project, thread }) => ws.goToThread(project, thread)),
         onWindow("popout_attach", attached),
+        onWindow("popout_open", (ask) => void perform(ask)),
+        followPopouts(),
       );
     } else stops.push(onWindow("menu", ({ action }) => runMenu(action)));
     return () => stops.forEach((stop) => stop());

@@ -208,6 +208,8 @@ pub fn run() {
             popouts::popout_attach,
             popouts::popout_release,
             popouts::fresh_thread,
+            popouts::popouts_held,
+            popouts::popout_open,
             popouts::quit_app,
             prefs_window::open_preferences,
             prefs_window::edit_settings_file,

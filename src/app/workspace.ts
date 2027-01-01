@@ -185,7 +185,12 @@ export interface OpenOptions {
   pinned?: boolean;
   /** Part of a jump (a link, a definition): Back returns to where it was from. */
   jump?: boolean;
+  /** In this window even if a window of its own holds it (it's coming back from there). */
+  here?: boolean;
 }
+
+/** What windows of their own hold (popouts.ts fills these in): opening one of those brings its window forward instead. */
+export const elsewhere: { holds: (kind: TabKind) => boolean; show: (kind: TabKind) => void } = { holds: () => false, show: () => {} };
 
 /** Open a tab, or show it if it's open already. A terminal starts pinned, at
  *  the end of the pinned run beside the chat; anything else goes last. */
@@ -194,6 +199,11 @@ export function openTab(kind: TabKind, opts: OpenOptions = {}): number | null {
   if (s.project == null) return null;
   const v = s.views[s.project];
   if (!v) return null;
+  // Already in a window of its own: bring that forward instead (workspace.rs's open).
+  if (!opts.here && elsewhere.holds(kind)) {
+    elsewhere.show(kind);
+    return null;
+  }
   if (s.dashboard) update({ dashboard: false });
   const show = opts.show !== false;
   const found = v.tabs.find((t) => sameTab(t.kind, kind));

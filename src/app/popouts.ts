@@ -4,10 +4,26 @@
 // here again. The windows themselves are detached.tsx; popouts.rs knows who
 // holds what.
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { ipc, projectsStore, threadStore, threadsStore, type Path, type PopTab, type ProjectId, type ThreadId } from "../ipc";
+import { ipc, onWindow, projectsStore, threadStore, threadsStore, type Path, type PopTab, type ProjectId, type ThreadId } from "../ipc";
 import { toast } from "../ui";
 import type { TabKind } from "./tabs";
 import * as ws from "./workspace";
+
+/** What windows of their own hold, as the backend last said (the main window's copy). */
+let held: PopTab[] = [];
+
+/** Start following what windows of their own hold, so files open in one come forward rather than open here too. */
+export function followPopouts(): () => void {
+  ws.elsewhere.holds = (kind) => kind.kind === "file" && held.some((t) => t.kind === "file" && t.path === kind.path);
+  ws.elsewhere.show = (kind) => {
+    if (kind.kind === "file") void ipc.popoutShow({ kind: "file", path: kind.path }).catch(() => {});
+  };
+  ipc.popoutsHeld().then((now) => (held = now), () => {});
+  return onWindow("popouts", (now) => (held = now));
+}
+
+/** What a window of its own does itself when its thread opens a file it holds (detached.tsx sets it). */
+export const local: { showFile: ((path: Path, lines: [number, number] | null) => boolean) | null } = { showFile: null };
 
 export const sameTab = (a: PopTab, b: PopTab) => (a.kind === "file" ? b.kind === "file" && a.path === b.path : b.kind === "thread" && a.thread === b.thread);
 
@@ -66,14 +82,14 @@ export async function popOutTab(kind: TabKind, at?: [number, number]) {
 export function takeFiles(paths: Path[]) {
   for (const path of paths) {
     ipc.popoutRelease({ kind: "file", path }).catch(() => false);
-    ws.openTab({ kind: "file", path });
+    ws.openTab({ kind: "file", path }, { here: true });
   }
 }
 
 /** Something coming back from its window (Move to main window). */
 export function attached(tab: PopTab) {
   if (tab.kind === "file") {
-    ws.openTab({ kind: "file", path: tab.path });
+    ws.openTab({ kind: "file", path: tab.path }, { here: true });
     return;
   }
   const project = projectOf(tab.thread);

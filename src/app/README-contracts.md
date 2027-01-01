@@ -113,7 +113,9 @@ reports holes and covers to `layers_set`.
 What the shell mounts, and with what:
 - Chat tab: `<ChatView threadId active actions={chatActions} />` (kept mounted, hidden, while other
   tabs show). `chatActions` (actions.ts) routes openFile/openDiff/openSubagent/openThread/openChild/
-  reviewChanges/threadTitle to the shell; openCanvas is a "coming" toast for now.
+  reviewChanges/openCanvas/threadTitle to the shell, and `diffMenu(thread, path, { file, repo })`
+  is the diff row's menu. In a window of its own the same asks go to the main window
+  (`popout_open` → actions.ts's `perform`), which comes forward.
 - `subagent` tab: `<SubagentView threadId toolId actions />`; `thread` tab: `<ThreadPane row actions />`.
 - Thread search hits: `goToThread(project, thread)` then `revealParagraph(thread, block, nth, query)`.
 - git tab kinds: `<GitTabView kind active />`; side panel: `<ChangesPage folders projectId />`, and
@@ -127,14 +129,23 @@ What the shell offers (import from `src/app/shell.ts`; stable names):
   git_diff, terminal, server_log, git_output {root}, browser, commits {root, sha?}, commit_diff,
   subagent, thread, search). Opening an open tab shows it; a changed kind (commits' `sha`) is
   updated in place. `replaceTab(id, kind)` (workspace.ts) swaps what a tab holds in place.
+  A file a window of its own holds comes forward there instead (null is returned); `here: true`
+  opens it in this window regardless.
+- Windows of their own: popouts.ts (`popOut`, `popOutTab`, `newThreadWindow`, `takeFiles`) on the
+  main window's side, detached.tsx inside them, popouts.rs keeping who holds what (`popouts` tells
+  the main window; `popout_add` / `popout_take` / `popout_attach` move tabs between windows).
 - `openFile(path, lines?)` (1-based, inclusive lines; `jump` so Back returns), `openDiff`,
   `openSubagent`, `openHandoff`, `revealInFile(path, lines)`, `unsaved(path)`.
 - `goToThread(project, thread)`, `selectThread`, `selectProject`, `newThread`, `showSide`,
   `focusComposer(thread?)` (through src/chat/bus.ts), `popOutFile`, `popOutThread`.
 - Commands: registry in commands.ts (`{ id, title, keys, menu?, run }`); `provide(id, handler)`
   gives a command a view's meaning while mounted (last wins; return false to let the key through).
-  File tabs provide `save:<tabId>`. Keys are matched by physical key; a handled key is
-  `preventDefault`ed so the menu bar's accelerator doesn't fire it again.
+  File tabs provide `save:<tabId>`. Keys are matched by physical key. On the Mac a combo the menu
+  bar also binds reaches only the menu: the interface is a child webview, which wry keeps out of
+  key equivalents (`WryWebView::performKeyEquivalent` says no), so the page never hears it and
+  the `menu` event runs the command. `runFrom("key" | "menu", id)` drops a second run from the
+  other side within 250 ms all the same. ⌘ V may likewise arrive only as a `paste` (keys.ts hands
+  one with nothing focused to the composer). Dev: the debug socket takes `!menu <item> [window]`.
 - Keys (keys.ts): a key a view already handled (`defaultPrevented`) goes no further. On the chat
   tab with nothing text-taking focused, typing goes to the composer and ⌘V focuses it. Escape:
   closes the dashboard, then clears a DOM selection, then stops a busy agent.

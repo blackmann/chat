@@ -23,6 +23,11 @@ pub const ADD: &str = "popout_add";
 pub const TAKE: &str = "popout_take";
 /// To the main window: show this tab there again.
 pub const ATTACH: &str = "popout_attach";
+/// To the main window: everything windows of their own hold now, so opening
+/// one of those there brings its window forward instead.
+pub const HELD: &str = "popouts";
+/// To the main window: something a window of its own asks to open there.
+pub const OPEN: &str = "popout_open";
 
 /// Which window holds which tabs, by window label.
 #[derive(Default)]
@@ -44,11 +49,19 @@ impl Popouts {
             tabs.retain(|t| t != tab);
         }
         let _ = handle.emit_to(label, TAKE, tab);
+        self.tell(handle);
     }
 
     /// A window closed: nothing's in it anymore.
-    pub fn forget(&self, label: &str) {
+    pub fn forget(&self, handle: &AppHandle, label: &str) {
         self.lock().remove(label);
+        self.tell(handle);
+    }
+
+    /// Tell the main window what's held now.
+    fn tell(&self, handle: &AppHandle) {
+        let held: Vec<PopTab> = self.lock().values().flatten().cloned().collect();
+        let _ = handle.emit_to(MAIN, HELD, &held);
     }
 }
 
@@ -91,6 +104,7 @@ pub fn popout_show(handle: AppHandle, popouts: State<'_, Popouts>, tab: PopTab, 
     }
     if let Some(into) = into {
         popouts.lock().entry(into.clone()).or_default().push(tab.clone());
+        popouts.tell(&handle);
         let _ = handle.emit_to(into.as_str(), ADD, &tab);
         raise(&handle, &into);
         return Ok(into);
@@ -106,28 +120,63 @@ pub fn popout_show(handle: AppHandle, popouts: State<'_, Popouts>, tab: PopTab, 
     }
     let label = window.label().to_string();
     popouts.lock().insert(label.clone(), vec![tab]);
+    popouts.tell(&handle);
     Ok(label)
 }
 
 const DETACHED: &str = "detached";
 
-/// The window of Chat's (not Settings) under the screen point `at`, in logical points.
+/// The window of Chat's (not Settings) under the screen point `at`, in
+/// logical points: the frontmost of those there.
 fn window_at(handle: &AppHandle, at: (f64, f64)) -> Option<String> {
-    handle.windows().into_iter().find_map(|(label, window)| {
+    let under = handle.windows().into_iter().filter_map(|(label, window)| {
         if label == crate::prefs_window::LABEL || !window.is_visible().unwrap_or(false) || window.is_minimized().unwrap_or(false) {
             return None;
         }
         let scale = window.scale_factor().ok()?;
         let (place, size) = (window.outer_position().ok()?.to_logical::<f64>(scale), window.outer_size().ok()?.to_logical::<f64>(scale));
         let inside = at.0 >= place.x && at.0 < place.x + size.width && at.1 >= place.y && at.1 < place.y + size.height;
-        inside.then_some(label)
-    })
+        inside.then(|| (depth(&window), label))
+    });
+    under.min().map(|(_, label)| label)
+}
+
+/// How far back a window is among the app's (0 the frontmost), as AppKit orders them.
+#[cfg(target_os = "macos")]
+fn depth(window: &Window) -> isize {
+    // AppKit answers on the main thread only, where plain commands run.
+    if objc2::MainThreadMarker::new().is_none() {
+        return isize::MAX;
+    }
+    let Ok(ns) = window.ns_window() else { return isize::MAX };
+    let ns = ns as *mut objc2::runtime::AnyObject;
+    unsafe { objc2::msg_send![ns, orderedIndex] }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn depth(_: &Window) -> isize {
+    0
 }
 
 /// A window says what it holds now.
 #[tauri::command]
-pub fn popout_tabs(window: Window, popouts: State<'_, Popouts>, tabs: Vec<PopTab>) {
+pub fn popout_tabs(handle: AppHandle, window: Window, popouts: State<'_, Popouts>, tabs: Vec<PopTab>) {
     popouts.lock().insert(window.label().to_string(), tabs);
+    popouts.tell(&handle);
+}
+
+/// Everything windows of their own hold (the main window asks as it starts).
+#[tauri::command]
+pub fn popouts_held(popouts: State<'_, Popouts>) -> Vec<PopTab> {
+    popouts.lock().values().flatten().cloned().collect()
+}
+
+/// Something opened from a window of its own (a link in its thread, a jump)
+/// lands in the main window's tabs, so that comes forward (workspace.rs's open).
+#[tauri::command]
+pub fn popout_open(handle: AppHandle, what: serde_json::Value) {
+    let _ = handle.emit_to(MAIN, OPEN, what);
+    raise(&handle, MAIN);
 }
 
 /// Back into the main window, out of the window asking (which drops it itself).
@@ -136,6 +185,8 @@ pub fn popout_attach(handle: AppHandle, window: Window, popouts: State<'_, Popou
     if let Some(tabs) = popouts.lock().get_mut(window.label()) {
         tabs.retain(|t| *t != tab);
     }
+    // Before it's asked to open there: the main window opens what nothing holds.
+    popouts.tell(&handle);
     let _ = handle.emit_to(MAIN, ATTACH, &tab);
     crate::window::raise(&handle, MAIN);
 }

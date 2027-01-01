@@ -90,7 +90,7 @@ pub fn open(app: &AppHandle, label: &str, kind: Kind, params: &[(&str, &str)]) -
             if let tauri::WindowEvent::Destroyed = event
                 && let Some(popouts) = handle.try_state::<crate::popouts::Popouts>()
             {
-                popouts.forget(&label);
+                popouts.forget(&handle, &label);
             }
         });
     }

@@ -10,6 +10,7 @@ import type {
   FileRead,
   Found,
   IconSuggestion,
+  MainAsk,
   Outcome,
   Path,
   ProjectId,
@@ -131,3 +132,7 @@ export const popoutRelease = (tab: PopTab) => invoke<boolean>("popout_release", 
 /** A new thread nothing shows, in `project` or the main window's. */
 export const freshThread = (project?: ProjectId | null) => invoke<ThreadId>("fresh_thread", { project: project ?? null });
 export const quitApp = () => invoke<void>("quit_app");
+/** Everything windows of their own hold now. */
+export const popoutsHeld = () => invoke<PopTab[]>("popouts_held");
+/** From a window of its own: open this in the main window, which comes forward. */
+export const popoutOpen = (what: MainAsk) => invoke<void>("popout_open", { what });
