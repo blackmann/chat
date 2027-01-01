@@ -1,6 +1,7 @@
 // Which repository the Changes page shows: a project folder or a submodule
 // checked out in one, and which checkout of it (worktree): one picked here,
 // else the worktree the thread's agent reported, else the folder itself.
+import { listen } from "@tauri-apps/api/event";
 import { useSyncExternalStore } from "react";
 import type { Path } from "../ipc";
 import { useReads } from "./store";
@@ -32,6 +33,11 @@ const usePicks = () => useSyncExternalStore(subscribe, () => version);
 
 const repoKey = (folders: Path[]) => `repo\n${folders.join("\n")}`;
 const treeKey = (thread: number | null | undefined, folder: Path) => `tree\n${thread ?? ""}\n${folder}`;
+
+// The agent's word is newer than a checkout picked before it (workspace.rs's on_worktree).
+if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
+  listen<{ thread: number; folder: Path }>("worktree_reported", ({ payload }) => pick(treeKey(payload.thread, payload.folder), null)).catch(() => {});
+}
 
 /** Whether two paths name the same folder, spelled with or without a trailing slash. */
 export const sameDir = (a: Path, b: Path) => a.replace(/\/+$/, "") === b.replace(/\/+$/, "");

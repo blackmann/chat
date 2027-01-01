@@ -34,6 +34,7 @@ pub const NOTIFY_CLICKED: &str = "notify_clicked";
 pub const MENU: &str = "menu";
 pub const OPEN_PATHS: &str = "open_paths";
 pub const FILE_CHANGED: &str = "file_changed";
+pub const WORKTREE_REPORTED: &str = "worktree_reported";
 
 pub fn threads(project: u64) -> String {
     format!("threads:{project}")

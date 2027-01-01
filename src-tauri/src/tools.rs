@@ -26,7 +26,12 @@ pub fn listen(app: &App) {
 /// the browser can take it.
 pub fn on_message(app: &App, message: Message, answer: Option<Answer>) {
     match message {
-        Message::Worktree(report) => app.with(|c| c.on_worktree(report)),
+        Message::Worktree(report) => {
+            let said = serde_json::json!({ "thread": report.thread, "folder": report.folder });
+            app.with(|c| c.on_worktree(report));
+            // The agent's word is newer than a checkout picked before it (src/git/place.ts drops the pick).
+            app.0.emit.emit(crate::emit::WORKTREE_REPORTED, said);
+        }
         Message::Title { thread, title } => app.with(|c| c.on_title(thread, title)),
         Message::Browser { thread, call } => {
             let Some(answer) = answer else { return };
