@@ -91,7 +91,7 @@ impl Mission {
         // 4 to 6 digits for now; fitting the length to how the player does comes later.
         let len = 4 + (rng.next() % 3) as usize;
         let pin = (0..len).map(|_| char::from(b'0' + (rng.next() % 10) as u8)).collect();
-        let wait_turns = 2 + (rng.next() % 2) as u32;
+        let wait_turns = 2 + (rng.next() % 4) as u32;
         Mission { id, pin, phase: Phase::Offered, wait_turns, guess: None, created_at: now, ended_at: None }
     }
 
@@ -315,7 +315,7 @@ mod tests {
             let m = Mission::new(1, seed, 0);
             assert!((4..=6).contains(&m.pin.len()), "{}", m.pin);
             assert!(m.pin.bytes().all(|b| b.is_ascii_digit()));
-            assert!((2..=3).contains(&m.wait_turns));
+            assert!((2..=5).contains(&m.wait_turns));
         }
     }
 

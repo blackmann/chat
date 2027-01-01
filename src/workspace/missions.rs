@@ -356,7 +356,6 @@ impl Workspace {
             .child(icon(Glyph::Flame).size(px(13.)).text_color(rgb(if streak > 0 { colors.orange } else { colors.quiet })))
             .child(streak.to_string());
         let note = |text: String| div().text_color(rgb(colors.muted)).child(text);
-        let turns = |t: u32| format!("asks in {t} turn{}", if t == 1 { "" } else { "s" });
         let foot_right = match m.phase {
             Phase::Offered => div()
                 .id("mission-accept")
@@ -371,8 +370,7 @@ impl Workspace {
                 .child("Accept")
                 .on_click(cx.listener(|s, _, window, cx| s.accept_mission(window, cx)))
                 .into_any_element(),
-            Phase::Showing { .. } => note(turns(m.wait_turns)).into_any_element(),
-            Phase::Waiting { turns_left } => note(turns(turns_left)).into_any_element(),
+            Phase::Showing { .. } | Phase::Waiting { .. } => note("asks later".into()).into_any_element(),
             Phase::Recall { tries } => note(format!("{}/{TRIES}", tries + 1)).into_any_element(),
             Phase::Done { .. } => div().into_any_element(),
         };

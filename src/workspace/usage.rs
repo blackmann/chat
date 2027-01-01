@@ -1,5 +1,5 @@
 //! The usage widget: opens from the rail's limit item. The weekly limit is
-//! a bar across the week, and the five-hour one a wedge on a clock face, so how
+//! a bar across the week, split into a pill per day, and the five-hour one a wedge on a clock face, so how
 //! much is used reads against how much time has gone.
 use super::ui::*;
 use super::*;
@@ -212,45 +212,45 @@ fn with_alpha(color: u32, a: f32) -> Hsla {
 
 /// The weekly bar's used part blends from blue into amber, then red at the cap.
 const RAMP: [f32; 4] = [0., 0.6, 0.85, 1.];
+/// The week's bar is split into a rounded pill per day.
+const DAYS: usize = 7;
+const DAY_GAP: f32 = 2.;
+
+/// The ramp's colour `t` of the way along the week.
+fn ramp_at(t: f32, stops: [u32; 4]) -> Hsla {
+    let t = t.clamp(0., 1.);
+    let i = (1..RAMP.len()).find(|&i| t <= RAMP[i]).unwrap_or(RAMP.len() - 1);
+    let span = RAMP[i] - RAMP[i - 1];
+    let k = if span > 0. { (t - RAMP[i - 1]) / span } else { 0. };
+    let (a, b) = (stops[i - 1], stops[i]);
+    let ch = |c: u32, shift: u32| ((c >> shift) & 0xff) as f32;
+    let mix = |shift: u32| (ch(a, shift) + (ch(b, shift) - ch(a, shift)) * k).round() as u32;
+    rgb((mix(16) << 16) | (mix(8) << 8) | mix(0)).into()
+}
 
 fn paint_bar(b: Bounds<Pixels>, used: f32, colors: crate::theme::Palette, window: &mut Window) {
     let radius = px(4.);
-    let (w, h) = (b.size.width, b.size.height);
-    window.paint_quad(fill(b, with_alpha(colors.fill_blue, 0.08)).corner_radii(radius));
-    // Hatching for what's left, at 45° whatever the bar's width.
+    let h = b.size.height;
+    let gap = px(DAY_GAP);
+    let day_w = (b.size.width - gap * (DAYS - 1) as f32) / DAYS as f32;
     let used = used.clamp(0., 1.);
-    let hatch = Bounds::new(point(b.left() + w * used, b.top()), size(w * (1. - used), h));
-    window.with_content_mask(Some(ContentMask { bounds: hatch }), |window| {
-        let step = px(5.);
-        let mut x = b.left() - h;
-        while x < b.right() {
-            let mut line = PathBuilder::stroke(px(1.));
-            line.move_to(point(x, b.bottom()));
-            line.line_to(point(x + h, b.top()));
-            if let Ok(path) = line.build() {
-                window.paint_path(path, with_alpha(colors.fill_blue, 0.45));
-            }
-            x += step;
-        }
-    });
-    if used <= 0. {
-        return;
-    }
     let stops = [colors.fill_blue, colors.fill_blue, colors.fill_amber, colors.fill_red];
-    let shown = Bounds::new(b.origin, size(w * used, h));
-    window.with_content_mask(Some(ContentMask { bounds: shown }), |window| {
-        for i in 0..RAMP.len() - 1 {
-            let seg = Bounds::new(point(b.left() + w * RAMP[i], b.top()), size(w * (RAMP[i + 1] - RAMP[i]), h));
-            let (from, to) = (rgb(stops[i]), rgb(stops[i + 1]));
-            let corners = Corners {
-                top_left: if i == 0 { radius } else { px(0.) },
-                bottom_left: if i == 0 { radius } else { px(0.) },
-                top_right: if i == RAMP.len() - 2 { radius } else { px(0.) },
-                bottom_right: if i == RAMP.len() - 2 { radius } else { px(0.) },
-            };
-            window.paint_quad(fill(seg, linear_gradient(90., linear_color_stop(from, 0.), linear_color_stop(to, 1.))).corner_radii(corners));
+    for i in 0..DAYS {
+        let left = b.left() + (day_w + gap) * i as f32;
+        let day = Bounds::new(point(left, b.top()), size(day_w, h));
+        window.paint_quad(fill(day, with_alpha(colors.fill_blue, 0.14)).corner_radii(radius));
+        // How much of this day's share of the limit is used.
+        let filled = (used * DAYS as f32 - i as f32).clamp(0., 1.);
+        if filled <= 0. {
+            continue;
         }
-    });
+        let (t0, t1) = (i as f32 / DAYS as f32, (i as f32 + filled) / DAYS as f32);
+        let shown = Bounds::new(day.origin, size(day_w * filled, h));
+        let right = if filled >= 1. { radius } else { px(0.) };
+        let corners = Corners { top_left: radius, bottom_left: radius, top_right: right, bottom_right: right };
+        let (from, to) = (ramp_at(t0, stops), ramp_at(t1, stops));
+        window.paint_quad(fill(shown, linear_gradient(90., linear_color_stop(from, 0.), linear_color_stop(to, 1.))).corner_radii(corners));
+    }
 }
 
 /// Where the hour hand points at `t`, on a twelve-hour dial.
