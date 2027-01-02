@@ -263,7 +263,9 @@
   height: auto;
 }
 
-/* Pictures in messages: at most 560×420, framed, below their text. */
+/* Pictures in messages: at most 560×420, framed, below their text. The width's
+   cap is the frame's (with its border): on the picture, the frame would keep
+   the picture's own width and show a gap beside it. */
 .md-figured {
   display: flex;
   flex-direction: column;
@@ -276,8 +278,9 @@
   gap: 8px;
 }
 .md-image {
-  display: inline-flex;
-  max-width: 100%;
+  display: block;
+  box-sizing: border-box;
+  max-width: min(562px, 100%);
   border-radius: 6px;
   overflow: hidden;
   border: 1px solid var(--border);
@@ -285,17 +288,21 @@
 }
 .md-image img {
   display: block;
-  max-width: min(560px, 100%);
+  max-width: 100%;
   max-height: 420px;
   object-fit: contain;
 }
+.md-svg {
+  width: 100%;
+}
 .md-svg img {
-  width: min(560px, 100%);
+  width: 100%;
   height: auto;
   max-height: none;
 }
 /* A web picture's frame is as tall as it will be, so the thread doesn't move when it comes. */
 .md-web-image {
+  display: flex;
   height: 280px;
   min-width: min(373px, 100%);
   align-items: center;

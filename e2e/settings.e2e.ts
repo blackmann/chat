@@ -90,7 +90,7 @@ describe("usage", () => {
     // The mock agent reports its limits when a turn ends.
     await page.see(".usage-battery", undefined, 60_000);
     await settled(page, project);
-    expect(await page.eval(() => document.querySelector(".usage-battery")!.getAttribute("aria-label"))).toMatch(/^5-hour limit · 52% used/);
+    expect(await page.eval(() => document.querySelector(".usage-battery")!.getAttribute("aria-label"))).toMatch(/^5-hour limit · 48% left/);
 
     await clickBattery(page);
     await page.see('[data-testid="usage-popover"]');
