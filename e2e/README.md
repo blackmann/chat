@@ -34,7 +34,8 @@ Things to know when writing a test:
 - A closed side panel stays in the page: check `.app[data-right-shown="true"]`, not visibility.
 - Never click what opens a native dialog or the browser (folder pickers, `openUrl`); `__TAURI_INTERNALS__.invoke` can't be replaced.
 - Every app a run starts is stopped when the run ends, whatever happened to its test (`harness/global-setup.ts`).
-- A known bug is a `test.fails` with the bug in a comment: it turns red when the bug is fixed, and then becomes a plain test.
+- A bug found is a `test.fails` with the bug in a comment until it's fixed: it turns red then, and becomes a plain test. Make sure it fails for the bug, not before reaching it: a `test.fails` passes on any failure.
+- `scripts/mock-agent.py` says what its prompts do ("long", "huge", "hold the turn", "hand off:", `MOCK_MODES=claude`); `standIns()` and `callerIn()` in `harness/tools.ts` make stand-ins for Claude Code and Codex and a caller mid-turn in a mode.
 
 ## The old suite, test by test
 
@@ -48,19 +49,19 @@ Every test of the GPUI app's `src/workspace/e2e.rs`, in its order, and where its
 | `keeps_a_terminal_per_folder` | `terminal.e2e.ts` › each folder of a project has its own terminal tab, and closing one leaves the other's shell running |  |
 | `offers_other_editors` | `files.e2e.ts` › a file's header and a row's menu offer the editors on this machine | Partial: checked against the editors on this machine; stand-in editors can't be injected. |
 | `offers_icons_found_in_the_project` | `files.e2e.ts` › a project's menu offers the pictures in its files as its icon |  |
-| `detaches_a_file_into_its_own_window` | `popouts.e2e.ts` › a file's tab goes out to a window of its own, and comes back |  |
-| `popout_windows_hold_tabs` | `popouts.e2e.ts` › a window holds several tabs: files dropped in, threads, and closes with its last<br>`popouts.e2e.ts` › a file open in a main-window tab, dropped on a window, moves there *(known bug)* | Partial: tear-off needs an OS drag (skipped). |
+| `detaches_a_file_into_its_own_window` | `popouts.e2e.ts` › a file's tab goes out to a window of its own, and comes back<br>`popouts.e2e.ts` › Move to main window brings a tab back |  |
+| `popout_windows_hold_tabs` | `popouts.e2e.ts` › a window holds several tabs: files dropped in, threads, and closes with its last<br>`popouts.e2e.ts` › a file open in a main-window tab, dropped on a window, moves there | Partial: tear-off needs an OS drag (skipped). |
 | `files_dragged_within_the_page_move` | `files.e2e.ts` › a row dragged within the page moves; a file from elsewhere is copied in |  |
-| `new_window_holds_a_new_thread` | `popouts.e2e.ts` › New Window holds a new thread, and what's typed there goes to it<br>`popouts.e2e.ts` › New Thread in the main window doesn't take a window's blank thread *(known bug)* |  |
+| `new_window_holds_a_new_thread` | `popouts.e2e.ts` › New Window holds a new thread, and what's typed there goes to it<br>`popouts.e2e.ts` › New Thread in the main window doesn't take a window's blank thread |  |
 | `edits_and_saves_files` | `editor.e2e.ts` › saves as the settings say, and marks a file changed on disk under unsaved edits |  |
 | `finds_in_the_file_showing` | `editor.e2e.ts` › ⌘ F finds in the file showing, and in the thread on the chat |  |
-| `decorates_the_editor` | `editor.e2e.ts` › draws Git's change bars, picks lines for the chat, and has a right-click menu<br>`editor.e2e.ts` › ⌘ L comments on lines picked in the gutter (the editor swallows the key) *(skipped)* | Partial: the comment box is opened with the gutter's +; cut and paste use a stand-in clipboard. |
+| `decorates_the_editor` | `editor.e2e.ts` › draws Git's change bars, picks lines for the chat, and has a right-click menu<br>`editor.e2e.ts` › ⌘ L comments on lines picked in the gutter | Cut and paste use the stand-in clipboard. |
 | `blame_leads_to_the_commit_graph` | `editor.e2e.ts` › blame's card leads to the commit graph, its files and their diffs |  |
 | `typing_fills_the_composer` | `chat.e2e.ts` › typing with nothing focused starts the message in the composer |  |
 | `commit_field_takes_typing_beside_the_chat` | `git.e2e.ts` › the commit field takes the caret and the typing while the chat shows |  |
 | `submodule_opens_from_its_row` | `git.e2e.ts` › shows as one row in its parent, and opens from it as a repository of its own |  |
 | `composer_chips_edit_as_one_piece` | `composer.e2e.ts` › a chip edits as one piece |  |
-| `annotation_chips_follow_their_pins` | `composer.e2e.ts` › annotation chips follow their pins<br>`composer.e2e.ts` › a swapped chip leaves the caret alone, and one taken out takes its space (known bug) *(known bug)* |  |
+| `annotation_chips_follow_their_pins` | `composer.e2e.ts` › annotation chips follow their pins<br>`composer.e2e.ts` › a swapped chip leaves the caret alone, and one taken out takes its space |  |
 | `image_chips_preview_on_hover` | `composer.e2e.ts` › an image's chip previews it on hover, in the composer and once sent |  |
 | `selects_text_in_code_panes` | `editor.e2e.ts` › selects text in a file and in a diff | Partial: ⌘ C needs the system clipboard (skipped). |
 | `long_diffs_draw_only_what_shows` | `editor.e2e.ts` › a long one draws only the rows in view, wherever it's scrolled to |  |
@@ -69,10 +70,10 @@ Every test of the GPUI app's `src/workspace/e2e.rs`, in its order, and where its
 | `offers_a_pull_request_after_a_push` | `git.e2e.ts` › a push off the main branch offers its pull request; a push of main offers nothing | Partial: the offer and its button are checked, the button isn't clicked (it opens the real browser). |
 | `answers_the_agents_questions` | `chat.e2e.ts` › a question card is answered by pointer |  |
 | `answers_the_agents_questions_from_the_keyboard` | `chat.e2e.ts` › a question card is answered from the keyboard, and Escape skips one |  |
-| `comments_on_the_transcript` | `chat.e2e.ts` › text picked in the transcript is commented on, and stays marked<br>`chat.e2e.ts` › the comment box takes the keys as it opens (known bug) *(known bug)* |  |
+| `comments_on_the_transcript` | `chat.e2e.ts` › text picked in the transcript is commented on, and stays marked<br>`chat.e2e.ts` › the comment box takes the keys as it opens |  |
 | `finds_text_in_the_thread` | `chat.e2e.ts` › ⌘ F finds text in the thread, stepping through matches and wrapping |  |
-| `a_long_thread_lays_out_only_what_is_in_view` | `chat.e2e.ts` › a long thread draws only the rows in view, and find reaches the rest<br>`chat.e2e.ts` › a match in a row that was never drawn is lit once the view reaches it (known bug) *(known bug)* |  |
-| `threads_keep_their_scroll_place` | `chat.e2e.ts` › threads keep their scroll place *(known bug)* |  |
+| `a_long_thread_lays_out_only_what_is_in_view` | `chat.e2e.ts` › a long thread draws only the rows in view, and find reaches the rest<br>`chat.e2e.ts` › a match in a row that was never drawn is lit once the view reaches it |  |
+| `threads_keep_their_scroll_place` | `chat.e2e.ts` › threads keep their scroll place |  |
 | `tabs_come_back_after_a_restart` | `restart.e2e.ts` › come back after a restart, in order, without the one whose file is gone |  |
 | `threads_load_when_opened` | `chat.e2e.ts` › threads come back, each read in when it's opened<br>`restart.e2e.ts` › after a restart the thread on show is there, and another is read in when opened | Partial: what's held in memory isn't the interface's to show; checks the transcript appears and the replay is dropped. |
 | `restart_resumes_the_last_project_and_thread` | `restart.e2e.ts` › a restart opens on the project and thread that were on show |  |
@@ -95,21 +96,21 @@ Every test of the GPUI app's `src/workspace/e2e.rs`, in its order, and where its
 | `drops_files_into_chat` | `chat.e2e.ts` › files dropped on the chat land in the composer as chips |  |
 | `launches_from_command_k` | `launcher.e2e.ts` › ⌘ K goes to an open tab, runs a command, and closes on Escape |  |
 | `finds_symbols_from_command_k` | `launcher.e2e.ts` › # finds the project's symbols and @ the file's, through rust-analyzer *(needs rust-analyzer)* | Partial: the 5,000-symbol list is a todo. |
-| `panels_give_focus_back` | `chat.e2e.ts` › the find bar and the launcher take the keys, and the find bar gives them back<br>`chat.e2e.ts` › closing the launcher gives the keys back to the composer (known bug) *(known bug)* |  |
+| `panels_give_focus_back` | `chat.e2e.ts` › the find bar and the launcher take the keys, and give them back to the composer |  |
 | `working_threads_list_on_hover` | `chat.e2e.ts` › resting on the working mark lists the busy threads, the one waiting first |  |
 | `copies_text_selected_in_the_thread` | `chat.e2e.ts` › a paragraph in the thread can be selected | Partial: the selection is checked; ⌘ C is the webview's own and needs the system clipboard. |
 | `lists_searches_and_reads_threads` | `thread-tools.e2e.ts` › lists, searches and reads the project's threads | Partial: the read's byte cap isn't checked. |
 | `sends_to_a_thread_and_waits_for_its_reply` | — | Not ported again: covered by `src-tauri/tests/state.rs` (`threads_run_persist_and_answer_tools`, the thread tools over the socket). |
 | `a_busy_thread_queues_and_steer_on_idle_is_refused` | `thread-tools.e2e.ts` › a steer to an idle thread is refused, and a busy thread queues |  |
 | `sends_are_refused_where_they_should_be` | `thread-tools.e2e.ts` › sends are refused from a thread at rest, to itself, to nowhere, across projects and up in mode |  |
-| `a_wait_ends_when_its_thread_goes_away_or_times_out` | `thread-tools.e2e.ts` › a wait on a busy thread times out<br>`thread-tools.e2e.ts` › the interface has no way to remove a thread while it's waited on *(todo)* | Partial: timing out is ported, going away is a todo. |
+| `a_wait_ends_when_its_thread_goes_away_or_times_out` | `thread-tools.e2e.ts` › a wait on a busy thread times out<br>`thread-tools.e2e.ts` › a wait ends when its thread goes away | The thread goes with its project (Remove project). |
 | `interrupt_stops_the_turn` | `thread-tools.e2e.ts` › interrupting a thread stops its turn and holds back what was queued |  |
 | `launches_a_thread_in_the_sidebar` | `thread-tools.e2e.ts` › a launched thread shows in the sidebar, sent its first message by the caller |  |
 | `an_agent_adds_a_project` | `thread-tools.e2e.ts` › an agent adds a project to the rail without leaving the one that shows |  |
 | `creates_several_threads_at_once` | `thread-tools.e2e.ts` › several threads are created at once |  |
-| `a_launched_thread_on_another_agent_starts_on_its_picks` | `thread-tools.e2e.ts` › needs a caller in Claude's acceptEdits mode, which the stand-in agent doesn't offer (the mapping is in crates/core/src/rank.rs's tests) *(todo)* |  |
+| `a_launched_thread_on_another_agent_starts_on_its_picks` | `thread-tools.e2e.ts` › a thread launched on another agent lands on that agent's mode for the caller's, and never a broader one | Partial: the project's saved picks aren't checked. |
 | `launch_with_brief_context_carries_the_callers_digest` | `thread-tools.e2e.ts` › a launch with brief context carries the caller's digest to the agent, not to the person | Partial: the stand-in agent echoes only 600 characters. |
-| `picks_for_created_threads_are_not_saved_to_codex` | `thread-tools.e2e.ts` › needs a caller in Claude's bypassPermissions mode, which the stand-in agent doesn't offer *(todo)* |  |
+| `picks_for_created_threads_are_not_saved_to_codex` | `thread-tools.e2e.ts` › a created thread's mode is put on its session, and isn't saved as anyone's default |  |
 | `delegating_starts_a_hidden_child` | `thread-tools.e2e.ts` › delegating starts a hidden child, told its role and who asked |  |
 | `a_long_task_title_is_cut_to_72_characters` | `thread-tools.e2e.ts` › a long task's title is cut to 72 characters |  |
 | `task_status_reads_and_marks_the_result_delivered` | `thread-tools.e2e.ts` › task_status reads the result and marks it delivered |  |
@@ -118,7 +119,7 @@ Every test of the GPUI app's `src/workspace/e2e.rs`, in its order, and where its
 | `a_finished_child_wakes_an_idle_parent` | `handoffs.e2e.ts` › a finished child wakes its idle parent, and typing in the child's tab sends to the child |  |
 | `a_busy_parent_gets_the_result_after_its_turn` | `thread-tools.e2e.ts` › a busy parent that can't be steered gets its children's results after its turn, as one message |  |
 | `children_finishing_together_arrive_as_one_message` | `thread-tools.e2e.ts` › a busy parent that can't be steered gets its children's results after its turn, as one message |  |
-| `results_over_16kb_point_to_task_status` | `thread-tools.e2e.ts` › the stand-in agent has no reply that long to hand back *(todo)* |  |
+| `results_over_16kb_point_to_task_status` | `thread-tools.e2e.ts` › a result too long to hand back whole points to task_status |  |
 | `a_failed_or_stopped_child_says_so` | `thread-tools.e2e.ts` › a failed or stopped child says so |  |
 | `an_unloaded_parent_is_woken` | `handoffs.e2e.ts` › a hand-off cut off by quitting comes back stopped, and its parent, put away, is woken once |  |
 | `owed_results_survive_a_restart` | `handoffs.e2e.ts` › a hand-off cut off by quitting comes back stopped, and its parent, put away, is woken once | Partial: one stopped task, no finished-and-owed one beside it. |
@@ -128,8 +129,8 @@ Every test of the GPUI app's `src/workspace/e2e.rs`, in its order, and where its
 | `typing_in_a_child_tab_sends_to_the_child` | `handoffs.e2e.ts` › a finished child wakes its idle parent, and typing in the child's tab sends to the child |  |
 | `a_childs_approval_shows_above_the_parents_composer` | `handoffs.e2e.ts` › a child's approval shows above the parent's composer, and a question opens the child |  |
 | `a_parent_row_says_how_many_children_run` | `handoffs.e2e.ts` › the parent's row says how many children run |  |
-| `a_thread_without_a_session_is_ranked_by_the_mode_it_reopens_in` | `thread-tools.e2e.ts` › needs threads with saved picks and no session; the ranking is in crates/core/src/rank.rs's tests *(todo)* |  |
-| `a_child_whose_agent_lacks_its_mode_never_runs` | `thread-tools.e2e.ts` › needs a caller in acceptEdits; the refusal is crates/core/src/agent.rs::a_mode_the_agent_lacks_stops_the_session_before_it_runs *(todo)* |  |
+| `a_thread_without_a_session_is_ranked_by_the_mode_it_reopens_in` | `thread-tools.e2e.ts` › a thread without a session is ranked by the mode it reopens in | Partial: not the thread no agent ever opened. |
+| `a_child_whose_agent_lacks_its_mode_never_runs` | `thread-tools.e2e.ts` › a child whose agent lacks its mode never runs |  |
 | `a_permission_answered_in_the_child_tab_answers_the_child` | `handoffs.e2e.ts` › a permission answered in the child's tab answers the child, not the parent |  |
 | `a_question_answered_in_the_child_tab_answers_the_child` | `handoffs.e2e.ts` › a question answered in the child's tab answers the child |  |
 | `launching_needs_a_first_message` | `thread-tools.e2e.ts` › launching needs a first message, and leaves no blank thread behind |  |
@@ -143,7 +144,7 @@ Every test of the GPUI app's `src/workspace/e2e.rs`, in its order, and where its
 | `draws_markdown_and_svg_beside_their_source` | `editor.e2e.ts` › Markdown and SVG show as source, drawn, or both side by side | Partial: mermaid's exact shape isn't compared. |
 | `pulses_only_while_the_window_is_in_front` | `chat.e2e.ts` › a thread's mark turns only while its agent works | Rewritten: marks are CSS animations here, so the test checks nothing turns unless an agent works. |
 | `commit_button_breathes_while_writing` | `git.e2e.ts` › the write button pulses while the agent writes the message, then stops | Checks the CSS animation runs and ends, in place of the old frame count. |
-| `workspace_tabs_live_in_the_title` | `popouts.e2e.ts` › they sit in the title, stay put as the side panel changes, and scroll when there are many<br>`popouts.e2e.ts` › the showing tab stays in view when the side panel narrows the strip *(known bug)* | Partial: no window resize; scrolled by `scrollLeft`. |
+| `workspace_tabs_live_in_the_title` | `popouts.e2e.ts` › they sit in the title, stay put as the side panel changes, and scroll when there are many<br>`popouts.e2e.ts` › the showing tab stays in view when the side panel narrows the strip | Partial: no window resize; scrolled by `scrollLeft`. |
 | `the_launcher_scrolls` | `launcher.e2e.ts` › the launcher's list scrolls when it holds more than fits | Scrolled by `scrollTop` (a made-up wheel event doesn't scroll). |
 | `a_failed_turn_is_tried_again` | `chat.e2e.ts` › a failed turn is tried again, by its button or by Enter |  |
 
@@ -151,23 +152,12 @@ Also new: `browser.e2e.ts` › opens blank, loads a file of the project by its p
 
 ## Bugs these tests found
 
-Each is held by a `test.fails`, a skip or a todo named above.
+All fixed, and their tests now plain passing ones: a thread's scroll place, find lighting a match in a row never drawn, focus back from the launcher, the comment box's focus, a swapped chip's caret, the project menu's pictures, the tree's picked row as the first file opens, ⌘ L on lines picked in the gutter, a jump into a file not yet open, Back to a Git diff, a stopped pull shutting Changes, the Settings search box's focus, New Thread taking a window's blank thread, a main-window file dropped on a window, the showing tab as the strip narrows, and Move to Main Window raising the app under `CHAT_NO_FOCUS`. Also: the working list staying open after a pick (`src/app/rail-status.tsx`), tabs lost when quitting within half a second of changing them, and a `git` read killed under load failing a first reading.
 
-1. `src/chat/transcript.tsx:166`: a thread left scrolled back comes back at its end. The place is noted on unmount, when the scroller is already gone, and the transcript isn't made anew per thread.
-2. `src/chat/find.tsx:91`: Find in a long thread. A match in a row never drawn is scrolled towards but not lit (the six tries run out first), and a step to a far match can stop short of its row.
-3. `src/launcher/launcher.tsx`: closing the launcher with Escape leaves the keys on nothing, not on the composer that had them.
-4. `src/chat/comments.tsx`: the comment box is focused while still hidden for measuring, which WebKit ignores, so typing goes elsewhere until it's clicked.
-5. `src/composer/composer.tsx` (`replaceChip`): swapping a chip moves the caret after it, and a chip taken out leaves its space.
-6. `src/app/rail.tsx:202`: a project's menu asks for icon suggestions after its rows are built, so "Looking for pictures…" never changes until the menu is reopened.
-7. `src/app/files-page.tsx:50`: opening the first file remounts the tree (the split layout), so the row just clicked is no longer picked and ⌘ ⌫ does nothing.
-8. `src/editor/code-editor.tsx:285`: ⌘ L with lines picked in the gutter and no text selected is swallowed by the editor; no comment box.
-9. `src/app/file-tab.tsx:209`: going to a definition or symbol in a file that isn't open yet opens it with the caret on line 1.
-10. `src/app/navigation.ts:14`: Go Back after a ⌘-click from a Git diff doesn't return to the diff.
-11. `src/git/shell.tsx:29`: a pull that stops on a conflict toggles the Changes page shut when it was already open.
-12. `src/prefs/preferences.tsx:235`: unfolding Settings from the search icon doesn't focus the search box.
-13. `src-tauri/src/sessions.rs:123`: New Thread in the main window takes a detached window's blank thread.
-14. `src/app/detached.tsx` (`onDrop`): a file open in a main-window tab and dropped on a detached window ends up open in both.
-15. `src/app/tab-strip.tsx`: the showing tab isn't kept in view when the side panel narrows the strip.
-16. `src-tauri/src/popouts.rs:191`: Move to Main Window raises the window even under `CHAT_NO_FOCUS` (from reading; its test is skipped for that).
+What's still not a test, and why:
 
-Fixed along the way: the working list stayed open after a thread was picked from it (`src/app/rail-status.tsx`).
+- `popouts.e2e.ts`: a tab torn off over nothing (an OS drag, which only real pointer input starts).
+- `editor.e2e.ts`: ⌘ C (the webview's own copy onto the system clipboard, which the suite never touches).
+- `thread-tools.e2e.ts`: a wake left queued over a restart (neither stand-in agent leaves a wake queued).
+- `launcher.e2e.ts`: thousands of symbols (no way to feed the panel symbols).
+- `settings.e2e.ts`: the new project popover's folders (the native folder picker) and pairing's QR code (a live iroh endpoint).

@@ -7,6 +7,11 @@ asks permission first, a plan, usage, switchable model / effort / mode, and
 reloading an earlier session (which replays it, as real agents do).
 A prompt containing "long" answers with some 900 blocks, for a very long
 transcript. A prompt containing "sign in" is refused the way a signed-out agent refuses one.
+A prompt containing "huge" answers with one message of some 17,000 characters,
+and one containing "hold the turn" keeps its turn going until it's stopped.
+With MOCK_MODES=claude in its environment it offers Claude's modes (default,
+acceptEdits, plan, auto, bypassPermissions) in place of its own, asking before
+its edit in default and plan.
 "hand off: <task>" hands the task to a child thread through Chat's own tool
 server (delegate_task), and a hand-off's result Chat sends back gets a reply.
 
@@ -26,7 +31,8 @@ active_turns = {}
 cancelled = threading.Event()
 replies = {}  # request id -> (event, result holder), for requests we send
 next_id = [1000]
-state = {"model": "large", "effort": "high", "mode": "ask"}
+CLAUDE_MODES = os.environ.get("MOCK_MODES") == "claude"
+state = {"model": "large", "effort": "high", "mode": "default" if CLAUDE_MODES else "ask"}
 turns = [0]
 client = {"forms": False}  # what the client said it can do
 servers = {}  # session -> the MCP servers the client offered it
@@ -69,6 +75,12 @@ def select(option_id, name, category, current, values):
 def options():
     return [
         select("mode", "Mode", "mode", state["mode"], [
+            ("default", "Default", "Confirms each edit"),
+            ("acceptEdits", "Accept edits", "Edits without asking"),
+            ("plan", "Plan", "Looks, and changes nothing"),
+            ("auto", "Auto", "Edits freely, you review after"),
+            ("bypassPermissions", "Bypass permissions", "Asks for nothing"),
+        ] if CLAUDE_MODES else [
             ("ask", "Ask first", "Confirms each edit"),
             ("auto", "Auto review", "Edits freely, you review after"),
             ("agent", "Agent", "Codex's name for auto review, for threads handed to a stand-in Codex"),
@@ -189,6 +201,19 @@ def turn(rid, session, prompt, cwd):
         say(session, "agent_message_chunk", "Answer: " + json.dumps(answer, sort_keys=True))
         return finish(rid, session)
 
+    if "hold the turn" in said.lower():
+        # A turn that stays mid-way until it's stopped, for a caller that must be busy in a mode that asks for nothing.
+        say(session, "agent_message_chunk", "Holding.")
+        started = time.time()
+        while not cancelled.is_set() and time.time() - started < 120:
+            time.sleep(0.05)
+        return finish(rid, session)
+
+    if "huge" in said.lower():
+        # One reply past 16 KB, for results too long to hand back whole.
+        update(session, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "x" * 17000}})
+        return finish(rid, session)
+
     if "long" in prompt.lower():
         # A turn of some 900 blocks, to exercise a very long transcript.
         for i in range(300):
@@ -224,7 +249,7 @@ def turn(rid, session, prompt, cwd):
         "newText": "fn main() {\n    // Greet whoever is running this.\n    let name = std::env::var(\"USER\").unwrap_or_default();\n    println!(\"hello, {name}\");\n}\n",
     }]}
     update(session, {"sessionUpdate": "tool_call", "status": "pending", **edit})
-    if state["mode"] == "ask":
+    if state["mode"] in ("ask", "default", "plan"):
         answer = ask("session/request_permission", {"sessionId": session, "toolCall": edit, "options": [
             {"optionId": "yes", "name": "Allow", "kind": "allow_once"},
             {"optionId": "always", "name": "Always allow", "kind": "allow_always"},

@@ -5,12 +5,16 @@
 import { afterEach, describe, expect, test } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
-import { allow, projectsOf, send, settings, start, threadsOf, until, type Started } from "./harness/index.ts";
+import { allow, projectId, projectsOf, send, settings, sleep, start, tempDir, cleanup, threadsOf, until, type Started } from "./harness/index.ts";
 import {
   PLAIN_AGENT,
   busy,
   byRow,
   caller,
+  callerIn,
+  setMode,
+  standIns,
+  threadTitled,
   delegate,
   ended,
   finished,
@@ -146,7 +150,20 @@ describe("sending to threads", () => {
     expect(waited.ok, waited.text).toBe(true);
     expect(waited.value.timedOut).toBe(true);
   });
-  test.todo("a_wait_ends_when_its_thread_goes_away_or_times_out (the going-away half): the interface has no way to remove a thread while it's waited on");
+
+  // Old: a_wait_ends_when_its_thread_goes_away_or_times_out (the going-away half).
+  // A thread goes with its project: Remove project, here without its confirmation.
+  test("a wait ends when its thread goes away", async () => {
+    const { app, page, project, alpha, beta } = await scene();
+    await tool(app, alpha.id, sendCall(beta.row, "make a change"));
+    await waitRow(page, beta.row, "beta to be busy", busy);
+    const waiting = tool(app, alpha.id, { call: "wait", thread: beta.row, timeout_ms: 45_000 });
+    await sleep(400);
+    await page.invoke("remove_project", { project: await projectId(page, project) });
+    const waited = await waiting;
+    expect(waited.ok, waited.text).toBe(false);
+    expect(waited.text).toContain("no longer exists");
+  });
 
   // Old: interrupt_stops_the_turn
   test("interrupting a thread stops its turn and holds back what was queued", async () => {
@@ -255,10 +272,90 @@ describe("starting threads", () => {
     expect(missing.text).toContain("not a folder");
   });
 
-  test.todo("a_launched_thread_on_another_agent_starts_on_its_picks: needs a caller in Claude's acceptEdits mode, which the stand-in agent doesn't offer (the mapping is in crates/core/src/rank.rs's tests)");
-  test.todo("picks_for_created_threads_are_not_saved_to_codex: needs a caller in Claude's bypassPermissions mode, which the stand-in agent doesn't offer");
-  test.todo("a_thread_without_a_session_is_ranked_by_the_mode_it_reopens_in: needs threads with saved picks and no session; the ranking is in crates/core/src/rank.rs's tests");
-  test.todo("a_child_whose_agent_lacks_its_mode_never_runs: needs a caller in acceptEdits; the refusal is crates/core/src/agent.rs::a_mode_the_agent_lacks_stops_the_session_before_it_runs");
+  /** The app with stand-ins for Claude Code and Codex, and a Claude thread mid-turn in `mode`. */
+  async function between(mode: string) {
+    const bin = tempDir("bin");
+    s = await start({ name: "tools", settings: { agents: standIns(bin) } });
+    const stop = s.stop;
+    s.stop = async () => {
+      await stop();
+      cleanup(bin);
+    };
+    const alpha = await callerIn(s.page, s.project, mode);
+    return { ...s, alpha };
+  }
+
+  // Old: a_launched_thread_on_another_agent_starts_on_its_picks (not its saved picks: the project's picks aren't the interface's to set)
+  test("a thread launched on another agent lands on that agent's mode for the caller's, and never a broader one", async () => {
+    const { app, page, alpha } = await between("acceptEdits");
+    const onCodex = (mode: string | null) => launch({ title: "Review", message: "explain the parser", agent: "codex", mode });
+    const denied = await tool(app, alpha.id, onCodex("agent-full-access"));
+    expect(denied.ok).toBe(false);
+    expect(denied.text).toContain("mode_escalation_denied");
+    const out = await tool(app, alpha.id, onCodex(null));
+    expect(out.ok, out.text).toBe(true);
+    expect(out.value.mode, "acceptEdits lands on Codex's workspace-write").toBe("workspace-write");
+    expect((await byRow(page, out.value.threadId)).meta.agent_name).toBe("Codex");
+  });
+
+  // Old: picks_for_created_threads_are_not_saved_to_codex
+  test("a created thread's mode is put on its session, and isn't saved as anyone's default", async () => {
+    const { app, page, config, alpha } = await between("bypassPermissions");
+    // The caller's own pick has been noted by now.
+    await sleep(1500);
+    const picks = () => JSON.stringify([settings(config).project_picks ?? null, settings(config).base_picks ?? null]);
+    const before = picks();
+    const out = await tool(app, alpha.id, launch({ title: "Fix", message: "explain the parser", agent: "Codex", mode: "agent" }));
+    expect(out.ok, out.text).toBe(true);
+    const made = await waitRow(page, out.value.threadId, "the asked-for mode on the session", (t) => t.meta.settings.some((x) => x.id === "mode" && x.current === "agent"));
+    expect(made.meta.agent_name).toBe("Codex");
+    await waitRow(page, out.value.threadId, "its turn to end", (t) => !busy(t));
+    await sleep(1500);
+    expect(picks(), "a created thread's picks aren't saved as anyone's defaults").toBe(before);
+  });
+
+  // Old: a_thread_without_a_session_is_ranked_by_the_mode_it_reopens_in (not the thread no agent ever opened:
+  // every thread here has been shown once). After a restart no thread has a session, only the picks it was left with.
+  test("a thread without a session is ranked by the mode it reopens in", async () => {
+    const bin = tempDir("bin");
+    s = await start({ name: "tools", settings: { agents: standIns(bin) } });
+    const stop = s.stop;
+    s.stop = async () => {
+      await stop();
+      cleanup(bin);
+    };
+    const { app, page, project } = s;
+    const left = async (title: string, mode: string) => {
+      await page.click('.threads-search button[aria-label="New thread"]');
+      const blank = await until("the blank thread", async () => (await threadsOf(page, project)).find((t) => t.blank && !t.hidden));
+      await setMode(page, blank.id, mode);
+      await send(page, title);
+      const found = await threadTitled(page, project, title);
+      await waitRow(page, found.row, `${title} to finish`, (t) => t.meta.state === "Done");
+      return found.row;
+    };
+    const deploy = await left("explain the deploy", "bypassPermissions");
+    const careful = await left("explain with care", "default");
+    await app.relaunch();
+    await page.see(".composer-input .cm-content");
+    const alpha = await callerIn(page, project, "default");
+    const above = await tool(app, alpha.id, sendCall(deploy, "ship it"));
+    expect(above.ok, "reopens in bypassPermissions").toBe(false);
+    expect(above.text).toContain("allows more than your mode");
+    const fine = await tool(app, alpha.id, sendCall(careful, "ship it"));
+    expect(fine.ok, fine.text).toBe(true);
+  });
+
+  // Old: a_child_whose_agent_lacks_its_mode_never_runs
+  test("a child whose agent lacks its mode never runs", async () => {
+    const { app, page, alpha } = await between("acceptEdits");
+    const out = await tool(app, alpha.id, delegate("review parser", { agent: "Codex" }));
+    expect(out.ok, out.text).toBe(true);
+    const task = await waitTask(page, alpha.row, out.value.taskId, "the task to end", ended);
+    expect(task.status).toBe("failed");
+    expect(task.result ?? "").toContain("doesn't offer mode workspace-write");
+    expect(texts(await byRow(page, out.value.childThreadId)), "the agent never answered").toEqual([]);
+  });
 });
 
 describe("hand-offs", () => {
@@ -406,8 +503,28 @@ describe("waking the parent", () => {
     expect(rested.meta.tasks[0].delivery).toBe("owed");
   });
 
-  test.todo("results_over_16kb_point_to_task_status: the stand-in agent has no reply that long to hand back");
-  test.todo("a_queued_wake_is_sent_after_a_restart: a wake is only left queued by state the interface can't reach (queued messages surviving is crates/core/src/store.rs::links_and_queued_messages_survive_a_save_and_load)");
+  // Old: results_over_16kb_point_to_task_status
+  test("a result too long to hand back whole points to task_status", async () => {
+    const { app, page, alpha } = await scene({ settings: { agents: [PLAIN_AGENT] } });
+    const small = await tool(app, alpha.id, delegate("explain the parser", { title: "Small" }));
+    const big = await tool(app, alpha.id, delegate("write a huge report", { title: "Big" }));
+    for (const out of [small, big]) await waitTask(page, alpha.row, out.value.taskId, "the child to finish", ended);
+    await allow(page);
+    const woken = await waitRow(page, alpha.row, "the results to arrive", (t) => fromChat(t).length > 0);
+    const message = fromChat(woken);
+    expect(message).toHaveLength(1);
+    expect(message[0]).toContain(`Delegated task ${small.value.taskId} (Small)`);
+    expect(message[0]).toContain("How the tab strip works");
+    const pointer = `Delegated task ${big.value.taskId} (Big) in child thread ${big.value.childThreadId} [completed]. Use task_status with taskId ${big.value.taskId} to read the result.`;
+    expect(message[0].endsWith(pointer), message[0].slice(-300)).toBe(true);
+    expect(message[0].length).toBeLessThan(16 * 1024);
+    // And there it is, whole.
+    const status = await tool(app, alpha.id, { call: "task_status", task: big.value.taskId });
+    expect(status.ok, status.text).toBe(true);
+    expect(JSON.stringify(status.value)).toContain("x".repeat(2000));
+  });
+
+  test.todo("a_queued_wake_is_sent_after_a_restart: a wake is queued only when it lands on a parent already mid-turn on an agent that can be steered but refuses the steer, which neither stand-in does (a result for a busy parent is steered in or held as owed, never queued); queued messages surviving is crates/core/src/store.rs::links_and_queued_messages_survive_a_save_and_load");
 });
 
 describe("stopping", () => {

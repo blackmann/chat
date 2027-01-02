@@ -2,6 +2,7 @@
 // JSON line to the app's local socket (crates/core/src/worktree_tool.rs),
 // one line back. And what the hand-off tests read: a thread's blocks and
 // the tasks it started.
+import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -154,6 +155,42 @@ export async function finished(page: Page, project: string, title = "explain the
   await send(page, title);
   const found = await threadTitled(page, project, title);
   await until(`${title} to finish`, async () => (await snapshot(page, found.id)).meta.state === "Done", 30_000, 100);
+  return found;
+}
+
+/** Stand-ins for the agents Chat ships, told apart (as Chat tells them) by their
+ *  adapters' file names: the mock behind each, Claude's offering Claude's modes
+ *  and Codex's the mock's own (which has Codex's `agent`, and no `workspace-write`).
+ *  Made in `dir`, a folder of the test's. */
+export function standIns(dir: string) {
+  fs.mkdirSync(dir, { recursive: true });
+  const make = (file: string, env: string) => {
+    const at = path.join(dir, file);
+    fs.writeFileSync(at, `#!/bin/sh\n${env}exec python3 ${JSON.stringify(MOCK_AGENT)} "$@"\n`, { mode: 0o755 });
+    return at;
+  };
+  return [
+    { name: "Claude Code", command: make("claude-agent-acp", "export MOCK_MODES=claude\n"), args: [] },
+    { name: "Codex", command: make("codex-acp", ""), args: [] },
+  ];
+}
+
+/** Put the thread with in-memory id `thread` in `mode`, once its agent has said which modes it has. */
+export async function setMode(page: Page, thread: number, mode: string) {
+  await until("the thread's modes", async () => (await snapshot(page, thread)).meta.settings.some((x) => x.id === "mode"), 30_000, 100);
+  await page.invoke("set_setting", { thread, setting: "mode", choice: mode });
+  await until(`the mode to be ${mode}`, async () => (await snapshot(page, thread)).meta.settings.some((x) => x.id === "mode" && x.current === mode), 30_000, 100);
+}
+
+/** A fresh thread put in `mode` and then mid-turn for as long as the test runs
+ *  (the stand-in agent holds the turn), whatever the mode asks before. */
+export async function callerIn(page: Page, project: string, mode: string, title = "plan it and hold the turn"): Promise<Caller> {
+  await freshThread(page);
+  const blank = await until("the blank thread", async () => (await threadsOf(page, project)).find((t) => t.blank && !t.hidden));
+  await setMode(page, blank.id, mode);
+  await send(page, title);
+  const found = await threadTitled(page, project, title);
+  await until(`${title} to be mid-turn`, async () => (await snapshot(page, found.id)).meta.state === "Running", 30_000, 100);
   return found;
 }
 
