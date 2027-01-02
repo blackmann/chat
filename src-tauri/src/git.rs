@@ -598,7 +598,7 @@ mod tests {
         rt.block_on(async {
             std::fs::write(dir.join("a.txt"), "one\ntwo\n").unwrap();
             let read = g.watch(dir.clone()).await;
-            let snap = read.snapshot.expect("a repository");
+            let snap = read.snapshot.unwrap_or_else(|| panic!("a repository: {:?}", read.error));
             assert_eq!(snap.entries.len(), 1);
             assert!(snap.entries[0].untracked());
             assert_eq!(snap.entries[0].unstaged_stat, Some((2, 0)));

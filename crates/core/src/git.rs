@@ -429,7 +429,27 @@ pub fn init(folder: &Path) -> Result<(), String> {
     run(folder, &["init", "-q"]).map(|_| ())
 }
 fn run(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
-    checked(command(root).args(args).output())
+    let mut output = command(root).args(args).output();
+    // Killed from outside before it said a word: asked again, twice at most.
+    // Seen now and then under load while the login shell starts beside it
+    // (`shell_path`), which left a first reading empty, and failed tests run
+    // in parallel.
+    for _ in 0..2 {
+        if !output.as_ref().is_ok_and(killed) {
+            break;
+        }
+        output = command(root).args(args).output();
+    }
+    checked(output)
+}
+#[cfg(unix)]
+fn killed(output: &Output) -> bool {
+    use std::os::unix::process::ExitStatusExt;
+    output.status.signal() == Some(libc::SIGKILL) && output.stdout.is_empty() && output.stderr.is_empty()
+}
+#[cfg(not(unix))]
+fn killed(_: &Output) -> bool {
+    false
 }
 #[cfg(unix)]
 fn path(bytes: &[u8]) -> PathBuf {
