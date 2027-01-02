@@ -7,6 +7,11 @@ export function pageLib() {
   const w = window as any;
   if (w.__e2e) return;
 
+  // The app runs behind other apps (CHAT_NO_FOCUS), so the document never has
+  // the system's focus; views that ask (CodeMirror's `hasFocus`, which the
+  // composer's menus go by) are told it does, as when the window is in front.
+  document.hasFocus = () => true;
+
   const KEYS: Record<string, [string, string, number]> = {
     enter: ["Enter", "Enter", 13],
     escape: ["Escape", "Escape", 27],
@@ -86,8 +91,9 @@ export function pageLib() {
       const el = lib.need(target, text);
       el.scrollIntoView?.({ block: "nearest", inline: "nearest" });
       lib.mouse(el, "pointerdown", init);
-      lib.mouse(el, "mousedown", init);
-      if (typeof (el as any).focus === "function" && el.matches("input, textarea, select, button, [tabindex], [contenteditable]")) el.focus();
+      // A press the page cancels (to keep a selection, say) doesn't move the focus.
+      const pressed = lib.mouse(el, "mousedown", init);
+      if (pressed && typeof (el as any).focus === "function" && el.matches("input, textarea, select, button, [tabindex], [contenteditable]")) el.focus();
       lib.mouse(el, "pointerup", init);
       lib.mouse(el, "mouseup", init);
       lib.mouse(el, "click", { detail: 1, ...init });

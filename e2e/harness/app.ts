@@ -20,6 +20,8 @@ export const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done
 export async function until<T>(what: string, check: () => Promise<T> | T, timeout = 15_000, every = 60): Promise<NonNullable<T>> {
   const start = Date.now();
   let last: unknown;
+  // CHAT_E2E_TRACE=1 says what each wait is for, to see where a test stalls.
+  if (process.env.CHAT_E2E_TRACE) console.log(`[e2e] waiting for ${what}`);
   for (;;) {
     try {
       const value = await check();
@@ -54,7 +56,7 @@ export class Page {
 
   /** Run `fn` in the page, with the page library first; its value comes back (it must be JSON). */
   async eval<A extends unknown[], R>(fn: InPage<A, R>, ...args: A): Promise<Awaited<R>> {
-    const script = `(() => { try { if (!window.__e2e) (${pageLib.toString()})(); const v = (${fn.toString()})(window.__e2e, ...${JSON.stringify(args)}); return JSON.stringify({ ok: v === undefined ? null : v }); } catch (e) { return JSON.stringify({ err: String((e && e.stack) || e) }); } })()`;
+    const script = `(() => { try { if (!window.__e2e) (${pageLib.toString()})(); const v = (${fn.toString()})(window.__e2e, ...${JSON.stringify(args)}); return JSON.stringify({ ok: v === undefined ? null : v }); } catch (e) { return JSON.stringify({ err: String(e) + (e && e.stack ? "\\n" + e.stack : "") }); } })()`;
     const reply = await this.app.raw(this.label, script);
     let outer: unknown;
     try {
@@ -224,8 +226,18 @@ export class App {
     proc.stderr!.on("data", (d) => (this.output += d));
     this.exited = new Promise((done) => proc.once("exit", () => done()));
     live.add(this);
-    await until("the debug socket", () => fs.existsSync(this.socket) || this.died(), 30_000, 50);
-    await this.main.ready();
+    // Noted for the run's teardown, which stops whatever a worker left behind.
+    if (process.env.CHAT_E2E_PIDS && proc.pid) fs.appendFileSync(process.env.CHAT_E2E_PIDS, `${proc.pid}\n`);
+    try {
+      await until("the debug socket", () => fs.existsSync(this.socket) || this.died(), 30_000, 50);
+      await this.main.ready();
+    } catch (e) {
+      // An app that never came up isn't left on screen.
+      proc.kill("SIGKILL");
+      live.delete(this);
+      this.proc = null;
+      throw e;
+    }
   }
 
   private died(): never | false {
@@ -239,9 +251,23 @@ export class App {
       const stream = net.connect(this.socket);
       const chunks: Buffer[] = [];
       stream.on("data", (c) => chunks.push(c));
-      stream.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
-      stream.on("error", reject);
-      stream.end(`${first}\n${script}`);
+      // An eval answers within the socket's own 10 s; past that nothing is coming.
+      const timer = setTimeout(() => {
+        stream.destroy();
+        reject(new Error(`the debug socket didn't answer ${first}`));
+      }, 20_000);
+      stream.on("end", () => {
+        clearTimeout(timer);
+        resolve(Buffer.concat(chunks).toString("utf8"));
+      });
+      stream.on("error", (e) => {
+        clearTimeout(timer);
+        reject(e);
+      });
+      // Written, and only then ended, a tick later: ended along with the
+      // write, the far side now and then never hears the end (one request in
+      // a hundred or so), and it reads until it does.
+      stream.on("connect", () => stream.write(`${first}\n${script}`, () => setTimeout(() => stream.end(), 0)));
     });
   }
 
@@ -270,23 +296,34 @@ export class App {
     this.proc = null;
     live.delete(this);
     if (proc.exitCode == null) {
-      await this.raw("!quit", "").catch(() => {});
+      // Whatever happens to the ask (the socket may be waiting on a stuck eval), it goes within 8 s.
       const timer = setTimeout(() => proc.kill("SIGKILL"), 8000);
+      void this.raw("!quit", "").catch(() => {});
       await this.exited;
       clearTimeout(timer);
     }
     fs.rmSync(this.socket, { force: true });
   }
 
-  /** Quit and start again on the same settings folder: what a restart brings back. */
-  async relaunch(): Promise<void> {
+  /** Quit and start again on the same settings folder: what a restart brings back.
+   *  `between` runs while the app is down (a file going while it's closed, say). */
+  async relaunch(between?: () => void | Promise<void>): Promise<void> {
     await this.quit();
+    await between?.();
     await this.start();
   }
 }
 
 // Apps a failed test left running go with the test process.
 const live = new Set<App>();
-process.on("exit", () => {
+const killLive = () => {
   for (const app of live) app.proc?.kill("SIGKILL");
-});
+};
+process.on("exit", killLive);
+// A worker told to go (a hung test, ⌃ C) takes its apps with it; `exit` alone isn't heard then.
+for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
+  process.on(signal, () => {
+    killLive();
+    process.exit(1);
+  });
+}

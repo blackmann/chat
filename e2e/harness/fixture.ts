@@ -80,6 +80,8 @@ export function configFor(base: string, projects: string[], more: Record<string,
     agents: [{ name: "Mock", command: "python3", args: [MOCK_AGENT] }],
     notifications: false,
     missions: false,
+    // Off unless a test asks: opening a file otherwise starts its server, or downloads one.
+    language_servers: serversOff(),
     ...more,
   };
   fs.writeFileSync(path.join(config, "settings.json"), JSON.stringify(settings));
@@ -97,4 +99,18 @@ export function cleanup(dir: string) {
   } catch {
     // Still in use.
   }
+}
+
+/** The language servers the app knows out of the box (crates/core/src/lsp/registry.rs). */
+const LANGUAGE_SERVERS = [
+  "rust-analyzer", "typescript-language-server", "vscode-json-language-server", "vscode-css-language-server", "vscode-html-language-server", "gopls",
+  "basedpyright", "pyright", "clangd", "yaml-language-server", "taplo", "sourcekit-lsp", "terraform-ls", "prisma-language-server", "marksman", "astro-ls", "lemminx",
+];
+
+/** A `language_servers` setting that turns the default servers off, but those in
+ *  `keep`: opening a file otherwise starts its server, and downloads one that
+ *  isn't installed (marksman for a README, gopls for a .go file) into the
+ *  test's settings folder. Use as `start({ settings: { language_servers: serversOff() } })`. */
+export function serversOff(keep: string[] = []): unknown[] {
+  return LANGUAGE_SERVERS.filter((name) => !keep.includes(name)).map((name) => ({ name, command: name, languages: [], disabled: true }));
 }

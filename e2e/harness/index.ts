@@ -42,7 +42,12 @@ export async function start(options: StartOptions = {}): Promise<Started> {
   const config = configFor(base, projects, options.settings);
   const app = await App.launch({ config, env: options.env });
   const page = app.main;
-  if (projects.length) await page.see(".composer-input .cm-content");
+  try {
+    if (projects.length) await page.see(".composer-input .cm-content");
+  } catch (e) {
+    await app.quit();
+    throw e;
+  }
   return {
     app,
     page,

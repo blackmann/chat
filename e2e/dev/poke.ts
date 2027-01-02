@@ -15,7 +15,8 @@ const raw = (first: string, script: string) =>
     stream.on("data", (d) => chunks.push(d));
     stream.on("end", () => resolve(Buffer.concat(chunks).toString()));
     stream.on("error", reject);
-    stream.end(`${first}\n${script}`);
+    // Ended a tick after the write: see `App.raw`.
+    stream.on("connect", () => stream.write(`${first}\n${script}`, () => setTimeout(() => stream.end(), 0)));
   });
 const run = async (code: string) => {
   const script = `(() => { try { if (!window.__e2e) (${pageLib.toString()})(); const e2e = window.__e2e; const v = (() => { ${code} })(); if (v && typeof v.then === "function") { e2e.results.__poke = undefined; v.then((x) => (e2e.results.__poke = { ok: x === undefined ? null : x }), (e) => (e2e.results.__poke = { err: String(e) })); return JSON.stringify({ pending: true }); } return JSON.stringify({ ok: v === undefined ? null : v }); } catch (e) { return JSON.stringify({ err: String((e && e.stack) || e) }); } })()`;
