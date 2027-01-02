@@ -78,7 +78,7 @@
   background-color: var(--syntax-active-line);
 }
 .code-editor-host .cm-selectionBackground,
-.code-editor-host .cm-editor.cm-focused .cm-selectionBackground,
+.code-editor-host .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground,
 .code-editor-host .cm-content ::selection {
   background: color-mix(in srgb, var(--blue) 28%, transparent);
 }
