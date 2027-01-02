@@ -99,7 +99,7 @@ impl Core {
         let mut now = serde_json::to_value(&self.settings).map_err(|e| e.to_string())?;
         let (Some(now_map), serde_json::Value::Object(patch)) = (now.as_object_mut(), patch) else { return Err("Settings are an object.".into()) };
         for (key, value) in patch {
-            if !matches!(key.as_str(), "projects" | "last_open" | "project_tabs") {
+            if !matches!(key.as_str(), "projects" | "last_open" | "project_tabs" | "window") {
                 now_map.insert(key, value);
             }
         }

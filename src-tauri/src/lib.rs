@@ -38,6 +38,7 @@ pub mod threads;
 pub mod tools;
 pub mod view;
 pub mod window;
+pub mod window_place;
 
 use state::{App, Options};
 use std::sync::Arc;
@@ -114,6 +115,8 @@ pub fn run() {
                         git.refresh();
                     }
                 }
+                WindowEvent::Moved(_) | WindowEvent::Resized(_) => window_place::moved(window),
+                WindowEvent::CloseRequested { .. } => window_place::keep(window),
                 WindowEvent::Destroyed => {
                     app.with(|c| c.forget_window(window.label()));
                     layers::forget(&window::ui_label(window.label()));
@@ -311,6 +314,9 @@ pub fn run() {
                 }
             }
             RunEvent::Exit => {
+                if let Some(main) = handle.get_window(state::MAIN) {
+                    window_place::keep(&main);
+                }
                 terminal::kill_all(handle);
                 if let Some(lsp) = handle.try_state::<lsp::Lsp>() {
                     lsp.shutdown();

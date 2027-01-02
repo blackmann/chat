@@ -27,7 +27,7 @@ Tests that need `rust-analyzer` skip when it isn't on the `PATH`. Language serve
 | `agents/plain-agent.py` | The stand-in agent without steering, for results held until a turn ends. |
 | `dev/up.ts`, `dev/poke.ts` | For writing tests: keep an app up and run JavaScript in it from a shell. |
 
-The debug socket takes, per connection, a webview's label on the first line and a script after it; `!menu <item> [window]` picks a menu bar item, `!windows` lists windows and webviews, `!quit` leaves as ⌘ Q does.
+The debug socket takes, per connection, a webview's label on the first line and a script after it; `!menu <item> [window]` picks a menu bar item, `!windows` lists windows and webviews, `!place <x> <y> <width> <height>` moves and sizes the main window, `!quit` leaves as ⌘ Q does.
 
 Things to know when writing a test:
 

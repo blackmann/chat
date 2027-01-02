@@ -132,9 +132,7 @@
 .chat-scrubber-preview {
   position: absolute;
   left: 26px;
-  width: max-content;
-  max-width: min(300px, calc(100% - 52px));
-  padding: 8px 10px;
+  overflow: hidden;
   z-index: 1;
   background: var(--popover);
   border: 1px solid var(--popover-border);
@@ -142,7 +140,15 @@
   box-shadow: var(--shadow-lg);
   pointer-events: none;
   animation: chat-scrubber-in 150ms var(--ease-out-quint);
-  transition: top 140ms var(--ease-out-quint);
+  transition:
+    top 200ms var(--ease-out-quint),
+    width 200ms var(--ease-out-quint),
+    height 200ms var(--ease-out-quint);
+}
+/* Its own size, whatever the preview's is on the way to it. */
+.chat-scrubber-said {
+  width: max-content;
+  padding: 8px 10px;
 }
 @keyframes chat-scrubber-in {
   from {

@@ -196,6 +196,9 @@ pub struct Settings {
     /// Where the app was last, to open there again.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_open: Option<LastOpen>,
+    /// Where the main window was left, to open there again.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window: Option<WindowPlace>,
     /// The tabs open beside each project's chat, by what its threads are
     /// filed under, to open again on the next launch.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -239,6 +242,18 @@ pub struct LastOpen {
     pub project: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread: Option<i64>,
+}
+
+/// A window's frame on the desktop, in logical pixels: its corner, and the size inside it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WindowPlace {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub maximized: bool,
 }
 
 /// Setting choices as (id, value).

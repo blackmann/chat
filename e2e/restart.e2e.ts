@@ -169,3 +169,52 @@ describe("threads", () => {
     expect(await page.count('.pane[data-kind="chat"]:not([hidden]) .chat-user')).toBe(0);
   });
 });
+
+describe("the window", () => {
+  let s: Started;
+  beforeAll(async () => {
+    s = await start({ name: "restart-window" });
+  });
+  afterAll(() => s?.stop());
+
+  const saved = () => JSON.parse(fs.readFileSync(path.join(s.config, "settings.json"), "utf8")).window;
+  /** Where the main window is, in logical pixels. */
+  const frame = async (page: Page) => {
+    const ask = <T>(what: string) => page.invoke<T>(`plugin:window|${what}`, { label: "main" });
+    const [scale, at, size] = [await ask<number>("scale_factor"), await ask<{ x: number; y: number }>("outer_position"), await ask<{ width: number; height: number }>("inner_size")];
+    return { x: at.x / scale, y: at.y / scale, width: size.width / scale, height: size.height / scale };
+  };
+
+  test("opens where it was left, at the size it was", async () => {
+    const { app } = s;
+    const moved = { x: 90, y: 70, width: 1100, height: 640 };
+    await app.raw("!place 90 70 1100 640", "");
+    await until("the window to move", async () => JSON.stringify(await frame(app.main)) === JSON.stringify(moved));
+    // Kept once it's still, not only as the app quits.
+    await until("its place to be saved", () => JSON.stringify(saved()) === JSON.stringify(moved));
+    await app.relaunch();
+    await app.main.see(COMPOSER);
+    expect(await frame(app.main)).toEqual(moved);
+    // The interface fills it.
+    expect(await app.main.eval(() => [innerWidth, innerHeight])).toEqual([1100, 640]);
+
+    // Moved just before quitting, that's kept too.
+    await app.raw("!place 130 110 1200 680", "");
+    await app.relaunch();
+    await app.main.see(COMPOSER);
+    expect(await frame(app.main)).toEqual({ x: 130, y: 110, width: 1200, height: 680 });
+  });
+
+  test("left on a screen that's gone, it opens within reach", async () => {
+    const { app } = s;
+    await app.relaunch(() => {
+      const file = path.join(s.config, "settings.json");
+      const settings = JSON.parse(fs.readFileSync(file, "utf8"));
+      fs.writeFileSync(file, JSON.stringify({ ...settings, window: { x: 60_000, y: 40_000, width: 1100, height: 640 } }));
+    });
+    await app.main.see(COMPOSER);
+    const at = await frame(app.main);
+    expect(Math.abs(at.x)).toBeLessThan(20_000);
+    expect(Math.abs(at.y)).toBeLessThan(20_000);
+  });
+});

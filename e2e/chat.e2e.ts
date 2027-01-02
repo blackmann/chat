@@ -294,7 +294,7 @@ describe("the scrubber", () => {
     await send(page, "long one");
     await page.seeText("Paragraph 299", `${CHAT} .chat-text`, 30_000);
     await settled(page, s.project);
-    for (const [i, message] of ["**long** two", "long three"].entries()) {
+    for (const [i, message] of ["**long** two", "long three, with a good deal more to say, so that what the preview shows of it runs over several lines"].entries()) {
       await send(page, message);
       await until("its mark", async () => (await page.count(MARK)) === i + 2);
       await settled(page, s.project);
@@ -324,6 +324,31 @@ describe("the scrubber", () => {
       );
     await point("pointermove", 1);
     await page.see(`${CHAT} .chat-scrubber-text`, "long two");
+
+    // To the next, the same preview eases to its place and size.
+    const eased = await page.evalAsync(async (_, c, m) => {
+      const el = document.querySelector<HTMLElement>(`${c} .chat-scrubber-preview`)!;
+      const box = () => {
+        const b = el.getBoundingClientRect();
+        return [b.top + b.height / 2, b.width, b.height];
+      };
+      const from = box();
+      const mark = document.querySelectorAll(m)[2].getBoundingClientRect();
+      document.querySelectorAll(m)[2].dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: mark.left + 8, clientY: mark.top + mark.height / 2 }));
+      const seen: number[][] = [];
+      for (let i = 0; i < 30; i++) {
+        await new Promise((r) => setTimeout(r, 16));
+        seen.push(box());
+      }
+      return { from, seen, same: el.isConnected, mark: mark.top + mark.height / 2, still: matchMedia("(prefers-reduced-motion: reduce)").matches };
+    }, CHAT, MARK);
+    const to = eased.seen.at(-1)!;
+    expect(eased.same).toBe(true);
+    expect(Math.abs(to[0] - eased.mark), "level with its mark").toBeLessThan(1.5);
+    for (const i of [0, 1, 2]) {
+      expect(to[i], JSON.stringify(eased)).toBeGreaterThan(eased.from[i]);
+      if (!eased.still) expect(eased.seen.some((b) => b[i] > eased.from[i] + 0.5 && b[i] < to[i] - 0.5), JSON.stringify(eased)).toBe(true);
+    }
 
     /** How far below the transcript's top the message showing `text` is. */
     const below = (text: string) =>

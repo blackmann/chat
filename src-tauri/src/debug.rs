@@ -6,8 +6,9 @@
 //! the webview's label on the first line and a script after it; the reply is
 //! the script's value as JSON. A first line of `!menu <item> [window]` picks
 //! a menu bar item instead, as a click or its shortcut would; `!windows`
-//! lists the windows and webviews open, and `!quit` leaves as ⌘Q does (the
-//! end-to-end suite in `e2e/` uses all three).
+//! lists the windows and webviews open, `!place <x> <y> <width> <height>` moves
+//! and sizes the main window, and `!quit` leaves as ⌘Q does (the end-to-end
+//! suite in `e2e/` uses them all).
 use tauri::AppHandle;
 
 #[cfg(all(debug_assertions, unix))]
@@ -42,6 +43,15 @@ pub fn serve(app: &AppHandle) {
                 windows.sort();
                 webviews.sort();
                 let _ = stream.write_all(serde_json::json!({ "windows": windows, "webviews": webviews }).to_string().as_bytes());
+                continue;
+            }
+            if let Some(asked) = label.trim().strip_prefix("!place ") {
+                let at: Vec<f64> = asked.split_whitespace().filter_map(|n| n.parse().ok()).collect();
+                if let (Some(window), [x, y, width, height]) = (app.get_window(crate::state::MAIN), &at[..]) {
+                    let _ = window.set_size(tauri::LogicalSize::new(*width, *height));
+                    let _ = window.set_position(tauri::LogicalPosition::new(*x, *y));
+                }
+                let _ = stream.write_all(b"true");
                 continue;
             }
             if label.trim() == "!quit" {

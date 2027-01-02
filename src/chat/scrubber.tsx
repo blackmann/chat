@@ -20,6 +20,9 @@ const PITCH = 12;
 const LENGTHS = [16, 12, 9, 7];
 /** How near the transcript's top or bottom the preview comes. */
 const EDGE = 8;
+/** The widest the preview is, and the room kept either side of it. */
+const WIDEST = 300;
+const ASIDE = 26;
 
 export function sentRows(rows: Row[], blocks: Block[]): Sent[] {
   const out: Sent[] = [];
@@ -50,6 +53,7 @@ export function excerpt(text: string): string {
 export function Scrubber({ sent, current, onPick }: { sent: Sent[]; current: number; onPick: (row: number) => void }) {
   const strip = useRef<HTMLDivElement>(null);
   const preview = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLDivElement>(null);
   const [over, setOver] = useState<number | null>(null);
   const scrubbing = useRef(false);
   // The thread may have changed under the pointer.
@@ -60,14 +64,22 @@ export function Scrubber({ sent, current, onPick }: { sent: Sent[]; current: num
     return Math.max(0, Math.min(sent.length - 1, Math.floor(((y - box.top) / box.height) * sent.length)));
   };
 
-  // Level with its mark, kept inside the transcript.
+  // Level with its mark, kept inside the transcript, and sized for what it
+  // says: set outright, so it eases from one message's place and size to the next's.
   useLayoutEffect(() => {
     const el = preview.current;
     const marks = strip.current;
     if (!el || !marks || near === null) return;
-    const room = (marks.offsetParent as HTMLElement).clientHeight;
+    const view = marks.offsetParent as HTMLElement;
+    const text = inner.current!;
+    text.style.maxWidth = `${Math.min(WIDEST, view.clientWidth - 2 * ASIDE) - 2}px`;
+    // Its border is beyond what's in it.
+    const width = Math.ceil(text.getBoundingClientRect().width) + 2;
+    const height = text.offsetHeight + 2;
     const middle = marks.offsetTop - marks.offsetHeight / 2 + ((near + 0.5) / sent.length) * marks.offsetHeight;
-    el.style.top = `${Math.max(EDGE, Math.min(middle - el.offsetHeight / 2, room - EDGE - el.offsetHeight))}px`;
+    el.style.width = `${width}px`;
+    el.style.height = `${height}px`;
+    el.style.top = `${Math.max(EDGE, Math.min(middle - height / 2, view.clientHeight - EDGE - height))}px`;
   });
 
   const shown = near === null ? null : sent[near];
@@ -117,8 +129,10 @@ export function Scrubber({ sent, current, onPick }: { sent: Sent[]; current: num
       </div>
       {shown && (
         <div ref={preview} className="chat-scrubber-preview" role="tooltip">
-          <div className="chat-scrubber-text">{excerpt(shown.text) || "Attachment"}</div>
-          {shown.at !== null && <div className="chat-scrubber-time">{clock(shown.at)}</div>}
+          <div ref={inner} className="chat-scrubber-said">
+            <div className="chat-scrubber-text">{excerpt(shown.text) || "Attachment"}</div>
+            {shown.at !== null && <div className="chat-scrubber-time">{clock(shown.at)}</div>}
+          </div>
         </div>
       )}
     </>

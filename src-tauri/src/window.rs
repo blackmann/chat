@@ -70,9 +70,13 @@ fn encode(value: &str) -> String {
 
 /// A window of `kind` under `label`, its interface told `params` in its URL.
 pub fn open(app: &AppHandle, label: &str, kind: Kind, params: &[(&str, &str)]) -> tauri::Result<Window> {
-    let (width, height) = match kind {
-        Kind::Main => (1440., 900.),
-        Kind::Detached => (900., 760.),
+    let (least_width, least_height) = if kind == Kind::Main { (980., 600.) } else { (420., 300.) };
+    // The first window opens where it was left; others, and a first launch, in the middle.
+    let kept = if label == crate::state::MAIN { crate::window_place::kept(app) } else { None };
+    let (width, height) = match (kind, kept) {
+        (_, Some(at)) => (at.width.max(least_width), at.height.max(least_height)),
+        (Kind::Main, None) => (1440., 900.),
+        (Kind::Detached, None) => (900., 760.),
     };
     // From a config: it's the only way a plain window takes the overlay title bar.
     let config: tauri::utils::config::WindowConfig = serde_json::from_value(serde_json::json!({
@@ -80,9 +84,12 @@ pub fn open(app: &AppHandle, label: &str, kind: Kind, params: &[(&str, &str)]) -
         "title": "Chat",
         "width": width,
         "height": height,
-        "minWidth": if kind == Kind::Main { 980. } else { 420. },
-        "minHeight": if kind == Kind::Main { 600. } else { 300. },
-        "center": true,
+        "minWidth": least_width,
+        "minHeight": least_height,
+        "x": kept.map(|at| at.x),
+        "y": kept.map(|at| at.y),
+        "center": kept.is_none(),
+        "maximized": kept.is_some_and(|at| at.maximized),
         "focus": !quiet(),
         "visible": !headless(),
         "titleBarStyle": "Overlay",
