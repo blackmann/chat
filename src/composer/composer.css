@@ -84,8 +84,13 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+/* Room for the caret at the start of a line: it's drawn a hair left of the
+   text, where the scroller would clip it. */
+.composer-input .cm-scroller {
+  margin-left: -2px;
+}
 .composer-input .cm-content {
-  padding: 0;
+  padding: 0 0 0 2px;
   min-height: var(--composer-line);
   caret-color: var(--blue);
   white-space: pre-wrap;

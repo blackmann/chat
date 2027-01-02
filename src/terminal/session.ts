@@ -77,6 +77,23 @@ if (typeof window !== "undefined") {
   new MutationObserver(restyle).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class", "style"] });
 }
 
+/**
+ * Opens `term` with its cells measured on the page. xterm prefers an
+ * OffscreenCanvas, where WebKit can't see the fonts installed on the Mac: it
+ * measured a stand-in's wider letters, and spaced the real ones out to match.
+ * Without one it measures an element instead.
+ */
+function openMeasuringOnPage(term: Terminal, element: HTMLElement) {
+  const scope = globalThis as { OffscreenCanvas?: unknown };
+  const canvas = scope.OffscreenCanvas;
+  scope.OffscreenCanvas = undefined;
+  try {
+    term.open(element);
+  } finally {
+    scope.OffscreenCanvas = canvas;
+  }
+}
+
 export class TerminalSession {
   readonly term: Terminal;
   /** Moves between the views that show it; xterm draws inside. */
@@ -204,7 +221,7 @@ export class TerminalSession {
   attach(host: HTMLElement) {
     this.host = host;
     host.append(this.element);
-    if (!this.term.element) this.term.open(this.element);
+    if (!this.term.element) openMeasuringOnPage(this.term, this.element);
     this.restyle();
     this.refit();
     this.observer = new ResizeObserver(() => {
