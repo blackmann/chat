@@ -91,7 +91,7 @@ export function ThreadsPanel() {
         <MenuButton
           variant="ghost"
           size="md"
-          icon="arrow-down-wide-narrow"
+          icon="sort-descending"
           tooltip={sort === "last_active" ? "Sorted by last active" : "Sorted by created"}
           width={180}
           entries={() => [

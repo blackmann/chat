@@ -309,7 +309,7 @@ function Column({ scheme }: { scheme: "light" | "dark" }) {
           <Button variant="ghost" size="xs" icon="x" tooltip="Close" />
           <Button variant="ghost" icon="chevron-left" tooltip="Go back" />
           <Button variant="ghost" icon="chevron-right" tooltip="Go forward" disabled />
-          <Button variant="ghost" size="md" icon="arrow-down-wide-narrow" tooltip="Sorted by last active" />
+          <Button variant="ghost" size="md" icon="sort-descending" tooltip="Sorted by last active" />
           <Button variant="ghost" size="lg" icon="panel-left" tooltip="Toggle threads" keys="secondary-b" />
           <IconToggle icon="whole-word" on tooltip="Match whole words" />
           <IconToggle icon="regex" on={false} tooltip="Use regular expression" />

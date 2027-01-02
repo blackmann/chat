@@ -319,6 +319,7 @@ function InlinePiece({ token, ctx }: { token: Token; ctx: Ctx }): ReactNode {
       return <Link link={token as Tokens.Link} ctx={ctx} />;
     case "image": {
       const i = token as Tokens.Image;
+      if (/^data:image\//i.test(i.href)) return <InlineImage src={i.href} alt={decodeEntities(i.text)} />;
       // Drawn below the text when it can be; otherwise its alt text links to it.
       if (pictureSource(i.href, ctx.props())) return null;
       return (
@@ -605,6 +606,13 @@ function Figures({ figures, ctx, align }: { figures: Figure[]; ctx: Ctx; align?:
       ))}
     </div>
   );
+}
+
+/** A picture carried in its own address, such as the icon in a language server's hover: drawn in the line, at its own size. */
+function InlineImage({ src, alt }: { src: string; alt: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return <span className="md-image-missing">[{alt || "image"}]</span>;
+  return <img className="md-inline-image" src={src} alt={alt} onError={() => setFailed(true)} draggable={false} />;
 }
 
 function Picture({ figure, ctx }: { figure: Figure; ctx: Ctx }) {

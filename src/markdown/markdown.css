@@ -327,6 +327,14 @@
   color: var(--quiet);
 }
 
+/* A picture carried in its own address, such as a hover's icon: in the line, at its own size. */
+.md-inline-image {
+  display: inline-block;
+  max-width: 100%;
+  max-height: 420px;
+  vertical-align: middle;
+}
+
 /* Pictures on a Markdown page, as GitHub lays them out. */
 .md-page-images {
   display: flex;

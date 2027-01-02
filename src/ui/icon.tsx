@@ -1,7 +1,6 @@
 import type { CSSProperties } from "react";
 import {
   ArrowDown,
-  ArrowDownWideNarrow,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
@@ -36,6 +35,7 @@ import {
   TriangleAlert,
   Undo,
   X,
+  createLucideIcon,
   type LucideIcon,
 } from "lucide-react";
 import { DRAWINGS, type Glyph } from "./glyphs";
@@ -43,13 +43,18 @@ import { DRAWINGS, type Glyph } from "./glyphs";
 export type { Glyph } from "./glyphs";
 export { GLYPHS } from "./glyphs";
 
+/** GPUI Component's own, not in Lucide: up and down chevrons, the up one faint. */
+const SortDescending = createLucideIcon("sort-descending", [
+  ["path", { d: "m7 15 5 5 5-5", key: "down" }],
+  ["path", { d: "m7 9 5-5 5 5", opacity: "0.2", key: "up" }],
+]);
+
 /*
  * Lucide icons the GPUI app took from GPUI Component's own set, by Lucide's
  * names. Imported one by one, so only these are bundled.
  */
 const LUCIDE = {
   "arrow-down": ArrowDown,
-  "arrow-down-wide-narrow": ArrowDownWideNarrow,
   "arrow-left": ArrowLeft,
   "arrow-right": ArrowRight,
   "arrow-up": ArrowUp,
@@ -80,6 +85,7 @@ const LUCIDE = {
   plus: Plus,
   replace: Replace,
   search: Search,
+  "sort-descending": SortDescending,
   trash: Trash2,
   "triangle-alert": TriangleAlert,
   undo: Undo,
