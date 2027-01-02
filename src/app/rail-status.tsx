@@ -53,7 +53,7 @@ function Working({ entries }: { entries: WorkingEntry[] }) {
         <Spinner size={11} />
         {entries.length > 1 && <span>{entries.length}</span>}
       </div>
-      {open && trigger.current && createPortal(<WorkingList entries={entries} anchor={trigger.current} onHover={(on) => hover("list", on)} onPick={() => setOpen(false)} />, overlayRoot())}
+      {open && trigger.current && createPortal(<WorkingList entries={entries} anchor={trigger.current} onHover={(on) => hover("list", on)} onPick={() => { inside.current.list = false; setOpen(false); }} />, overlayRoot())}
     </>
   );
 }
