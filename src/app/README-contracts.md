@@ -173,8 +173,8 @@ Shell mounts:
 - Dashboard: replace app.tsx's placeholder body with `<Dashboard />` from `src/dashboard` inside the
   existing `.dashboard` sheet (it fills it and inherits its radius). "Open thread →" uses
   `threadPlace(row)` + `goToThread` by default (that closes the dashboard); pass `openThread(row)` to override.
-- Rail: replace rail-status.tsx's `LimitRing` with `<LimitRing agent={thread?.meta.agent} />` from
-  `src/usage` (ring + the usage popover, right of it, redrawn every 30 s), and the Missions placeholder
+- Rail: replace rail-status.tsx's `LimitBattery` with `<LimitBattery agent={thread?.meta.agent} />` from
+  `src/usage` (battery + the usage popover, right of it, redrawn every 30 s), and the Missions placeholder
   with `<MissionsButton />` from `src/missions` (renders nothing when `settings.missions === false`;
   card above it; click-away/Esc put it away).
 - Confetti: src/git/confetti.ts's `throwConfetti` (the settings window uses it to preview the choice).

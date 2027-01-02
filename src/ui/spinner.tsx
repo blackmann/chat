@@ -11,7 +11,7 @@ interface Props {
 export function Spinner({ size = 11, color = "var(--amber)", label }: Props) {
   return (
     <span className="spinner" role={label ? "status" : undefined} aria-label={label} style={{ color, width: size, height: size }}>
-      <Icon name="loader" size={size} />
+      <Icon name="loader-circle" size={size} />
     </span>
   );
 }

@@ -1,26 +1,57 @@
-/* The rail's limit ring and the usage widget (usage.rs). */
+/* The rail's limit battery and the usage widget (usage.rs). */
 
-.usage-ring {
-  position: relative;
+.usage-battery {
   width: 30px;
   height: 30px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
+  gap: 1px;
   padding: 0;
   border: 0;
   border-radius: 50%;
   background: transparent;
-  font-size: calc(var(--ui-size) * 9.5 / 13);
 }
-.usage-ring:hover,
-.usage-ring[data-open] {
+.usage-battery:hover,
+.usage-battery[data-open] {
   background: var(--hover);
 }
-.usage-ring svg {
+.usage-battery-body {
+  position: relative;
+  box-sizing: border-box;
+  width: 22px;
+  height: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid color-mix(in srgb, currentColor 65%, transparent);
+  border-radius: 3.5px;
+  overflow: hidden;
+}
+/* Faint enough for the figure to read over it. */
+.usage-battery-fill {
   position: absolute;
-  inset: 0;
+  inset: 0 auto 0 0;
+  background: currentColor;
+  opacity: 0.32;
+}
+.usage-battery-figure {
+  position: relative;
+  color: var(--text);
+  font-size: 8px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.usage-battery-body .icon {
+  position: relative;
+}
+.usage-battery-tip {
+  width: 2px;
+  height: 4px;
+  border-radius: 0 1px 1px 0;
+  background: color-mix(in srgb, currentColor 65%, transparent);
 }
 
 .usage-popover {

@@ -104,7 +104,8 @@ async function finder(page: Page, type: "over" | "drop" | "leave", selector: str
   await page.evalAsync(
     (e2e, type, selector, text, paths, label) => {
       const at = e2e.at(e2e.need(selector, text ?? undefined));
-      const position = { x: at.clientX * devicePixelRatio, y: at.clientY * devicePixelRatio };
+      // In points, as macOS gives them on any screen.
+      const position = { x: at.clientX, y: at.clientY };
       return e2e.invoke("plugin:event|emit_to", { target: { kind: "Webview", label }, event: `tauri://drag-${type}`, payload: type === "leave" ? {} : type === "drop" ? { position, paths } : { position } });
     },
     type,

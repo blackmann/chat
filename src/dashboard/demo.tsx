@@ -7,7 +7,7 @@ import { Overlays } from "../ui";
 import { MissionCard, MissionsButton } from "../missions/missions";
 import type { Mission, Phase } from "../missions/pin";
 import { Preferences } from "../prefs/preferences";
-import { LimitRing, UsagePopover } from "../usage/usage";
+import { LimitBattery, UsagePopover } from "../usage/usage";
 import { Dashboard } from "./dashboard";
 
 const params = new URLSearchParams(location.search);
@@ -54,7 +54,7 @@ function UsageDemo() {
   const [now] = useState(() => Date.now() / 1000);
   return (
     <div style={{ display: "flex", gap: 40, padding: 40, alignItems: "flex-end" }}>
-      <LimitRing agent={0} />
+      <LimitBattery agent={0} />
       <UsagePopoverFixture now={now} />
     </div>
   );

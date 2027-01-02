@@ -1,6 +1,6 @@
 // What's going on, over the pill at the foot of the rail (chrome.rs's
 // rail_status): threads at work (hover for the list, working.rs), the
-// agent's usage limit as a ring, language servers and missions.
+// agent's usage limit as a battery, language servers and missions.
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useWorking, type WorkingEntry } from "../ipc";
@@ -8,7 +8,7 @@ import { Icon, overlayRoot, place, Spinner, useCover } from "../ui";
 import { useCurrent } from "./current";
 import { goToThread, openTab } from "./workspace";
 import { ServersButton } from "../lsp";
-import { LimitRing as UsageRing } from "../usage";
+import { LimitBattery } from "../usage";
 import { MissionsButton } from "../missions";
 
 /** Resting on the trigger this long opens the list; leaving, it waits this long to let the pointer cross. */
@@ -21,7 +21,7 @@ export function RailStatus() {
   return (
     <div className="rail-status">
       {working.length > 0 && <Working entries={working} />}
-      <UsageRing agent={agent} />
+      <LimitBattery agent={agent} />
       <ServersButton onViewLogs={(name, root) => openTab({ kind: "server_log", name, root })} />
       <MissionsButton />
     </div>
@@ -50,8 +50,8 @@ function Working({ entries }: { entries: WorkingEntry[] }) {
         onPointerLeave={() => hover("trigger", false)}
         aria-label={`${entries.length} working`}
       >
-        <Spinner size={11} />
-        {entries.length > 1 && <span>{entries.length}</span>}
+        <Spinner size={entries.length > 1 ? 22 : 16} />
+        {entries.length > 1 && <span className="rail-working-count">{entries.length}</span>}
       </div>
       {open && trigger.current && createPortal(<WorkingList entries={entries} anchor={trigger.current} onHover={(on) => hover("list", on)} onPick={() => { inside.current.list = false; setOpen(false); }} />, overlayRoot())}
     </>

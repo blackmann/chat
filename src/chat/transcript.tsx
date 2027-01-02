@@ -99,7 +99,9 @@ export function Transcript({ scope, rows, renderRow, footer, handle, onLayout }:
   const pinEnd = useCallback(() => {
     const el = scroller.current;
     if (el && follow.current) {
-      el.scrollTop = el.scrollHeight;
+      // Only when it's off the end: a write while the trackpad is still
+      // scrolling fights WebKit's own scrolling, and the view jumps.
+      if (el.scrollHeight - el.clientHeight - el.scrollTop > 1) el.scrollTop = el.scrollHeight;
       lastTop.current = el.scrollTop;
     }
   }, []);

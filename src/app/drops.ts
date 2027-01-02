@@ -47,6 +47,10 @@ function hover(target: HTMLElement | null) {
   }
 }
 
+/** What a drop's position is in, per CSS pixel. Tauri calls it physical, but
+ *  only Windows' is: macOS and Linux give points, whatever the screen's scale. */
+const dropScale = () => (navigator.userAgent.includes("Windows") ? devicePixelRatio : 1);
+
 /** Start listening: once, as the app mounts. */
 export function startDrops(): () => void {
   let stopped = false;
@@ -54,8 +58,7 @@ export function startDrops(): () => void {
   getCurrentWebview()
     .onDragDropEvent((event) => {
       const p = event.payload;
-      // Positions come in physical pixels from the webview's corner.
-      const at = "position" in p ? { x: p.position.x / devicePixelRatio, y: p.position.y / devicePixelRatio } : null;
+      const at = "position" in p ? { x: p.position.x / dropScale(), y: p.position.y / dropScale() } : null;
       if (p.type === "enter" || p.type === "over") hover(at && targetAt(at.x, at.y));
       else if (p.type === "drop") {
         const target = at && targetAt(at.x, at.y);

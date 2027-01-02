@@ -182,7 +182,8 @@ describe("a turn", () => {
       page.evalAsync(
         (e2e, label, type, selector, paths) => {
           const box = e2e.need(selector).getBoundingClientRect();
-          const position = { x: (box.left + box.width / 2) * devicePixelRatio, y: (box.top + Math.min(box.height / 2, 40)) * devicePixelRatio };
+          // In points, as macOS gives them on any screen.
+          const position = { x: box.left + box.width / 2, y: box.top + Math.min(box.height / 2, 40) };
           return e2e.invoke("plugin:event|emit_to", { target: { kind: "Webview", label }, event: `tauri://drag-${type}`, payload: type === "drop" ? { paths, position } : { position } });
         },
         page.label,

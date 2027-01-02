@@ -1,2 +1,2 @@
-// The rail's usage ring and the widget it opens.
-export { LimitRing, UsagePopover, liveLimits, ringLimit } from "./usage";
+// The rail's usage battery and the widget it opens.
+export { LimitBattery, UsagePopover, liveLimits, batteryLimit } from "./usage";

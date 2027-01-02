@@ -6,9 +6,9 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { allow, projectsOf, send, settings, settled, sh, sleep, start, until, type Page, type Started } from "./harness/index.ts";
 
 /** A click, then time for the popover to take it (a click just after one closed it counts as that close). */
-async function clickRing(page: Page) {
+async function clickBattery(page: Page) {
   await sleep(450);
-  await page.click(".usage-ring");
+  await page.click(".usage-battery");
 }
 
 describe("settings", () => {
@@ -83,29 +83,29 @@ describe("usage", () => {
   afterAll(() => s?.stop());
 
   // Old: opens_the_usage_widget
-  test("the rail's ring opens the usage widget beside it", async () => {
+  test("the rail's battery opens the usage widget beside it", async () => {
     const { page, project } = s;
-    expect(await page.has(".usage-ring"), "no limits known yet").toBe(false);
+    expect(await page.has(".usage-battery"), "no limits known yet").toBe(false);
     await send(page, "explain it");
     // The mock agent reports its limits when a turn ends.
-    await page.see(".usage-ring", undefined, 60_000);
+    await page.see(".usage-battery", undefined, 60_000);
     await settled(page, project);
-    expect(await page.eval(() => document.querySelector(".usage-ring")!.getAttribute("aria-label"))).toMatch(/^5-hour limit · 52% used/);
+    expect(await page.eval(() => document.querySelector(".usage-battery")!.getAttribute("aria-label"))).toMatch(/^5-hour limit · 52% used/);
 
-    await clickRing(page);
+    await clickBattery(page);
     await page.see('[data-testid="usage-popover"]');
     const at = await page.eval(() => ({
       pop: document.querySelector('[data-testid="usage-popover"]')!.getBoundingClientRect().left,
-      ring: document.querySelector(".usage-ring")!.getBoundingClientRect().right,
+      battery: document.querySelector(".usage-battery")!.getBoundingClientRect().right,
       text: (document.querySelector('[data-testid="usage-popover"]') as HTMLElement).innerText,
     }));
-    expect(at.pop, "it opens beside the rail").toBeGreaterThanOrEqual(at.ring);
+    expect(at.pop, "it opens beside the rail").toBeGreaterThanOrEqual(at.battery);
     expect(at.text).toContain("Week");
     expect(at.text).toContain("28%");
     expect(at.text).toContain("52%");
-    await clickRing(page);
+    await clickBattery(page);
     await page.gone('[data-testid="usage-popover"]');
-    await clickRing(page);
+    await clickBattery(page);
     await page.see('[data-testid="usage-popover"]');
     await page.key("escape");
     await page.gone('[data-testid="usage-popover"]');

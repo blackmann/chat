@@ -45,7 +45,8 @@ async function drop(page: Page, selector: string, paths: string[]) {
   await page.evalAsync(
     (e2e, label, selector, paths) => {
       const r = e2e.need(selector).getBoundingClientRect();
-      const position = { x: (r.left + r.width / 2) * devicePixelRatio, y: (r.top + r.height / 2) * devicePixelRatio };
+      // In points, as macOS gives them on any screen.
+      const position = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
       return e2e.invoke("plugin:event|emit_to", { target: { kind: "Webview", label }, event: "tauri://drag-drop", payload: { paths, position } }).then(() => true);
     },
     page.label,

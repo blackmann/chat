@@ -67,6 +67,8 @@
   overflow-x: hidden;
   /* The list keeps its own place; the browser's would fight it. */
   overflow-anchor: none;
+  /* No bounce past the end: following it would fight the bounce, and the view jumps. */
+  overscroll-behavior-y: none;
 }
 .chat-rows {
   width: 100%;

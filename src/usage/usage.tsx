@@ -1,6 +1,6 @@
 // The rail's limit item and the usage widget it opens (chrome.rs's
-// limit_item, usage.rs). The ring shows how much of the agent's shortest
-// live window is used, or of whichever has run out. The widget shows the
+// limit_item, usage.rs). The battery fills with how much of the agent's
+// shortest live window is used, or of whichever has run out. The widget shows the
 // weekly limit as a bar across the week, split into pills, and the
 // five-hour one as a wedge on a clock face, so how much is used reads
 // against how much time has gone.
@@ -29,15 +29,15 @@ export function liveLimits(all: LimitView[], now = Date.now() / 1000): LimitView
   return all.filter((l) => l.resets_at == null || l.resets_at > now);
 }
 
-/** What the ring shows: a rejected window first, else the shortest. */
-export function ringLimit(live: LimitView[]): LimitView | null {
+/** What the battery shows: a rejected window first, else the shortest. */
+export function batteryLimit(live: LimitView[]): LimitView | null {
   return [...live].sort((a, b) => Number(a.status !== "rejected") - Number(b.status !== "rejected") || rank(a) - rank(b))[0] ?? null;
 }
 
 const time = (at: Date) => at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
-/** The rail item: a ring round the figure used; the tooltip says the rest. */
-export function LimitRing({ agent }: { agent: number | null | undefined }) {
+/** The rail item: a battery filled by the share used, with the figure in it; the tooltip says the rest. */
+export function LimitBattery({ agent }: { agent: number | null | undefined }) {
   const limits = useLimits();
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
@@ -49,7 +49,7 @@ export function LimitRing({ agent }: { agent: number | null | undefined }) {
     return () => clearInterval(t);
   }, [open]);
   const live = liveLimits(limits.find((a) => a.agent === agent)?.limits ?? []);
-  const limit = ringLimit(live);
+  const limit = batteryLimit(live);
   if (!limit) return null;
   const rejected = limit.status === "rejected";
   const tint = rejected ? "var(--red)" : limit.status === "warning" ? "var(--amber)" : "var(--muted)";
@@ -61,32 +61,31 @@ export function LimitRing({ agent }: { agent: number | null | undefined }) {
     tip += ` · resets ${today ? time(at) : `${at.toLocaleDateString("en-US", { weekday: "short" })} ${time(at)}`}`;
   }
   const share = rejected ? 1 : Math.min(1, Math.max(0, (limit.used ?? 0) / 100));
-  const r = 14;
-  const c = 2 * Math.PI * r;
   const five = live.find((l) => l.window === "five_hour") ?? null;
   const week = live.find((l) => l.window === "seven_day") ?? null;
-  const ring = (
+  const battery = (
     <button
       ref={button}
       type="button"
-      className="usage-ring"
+      className="usage-battery"
       data-open={open || undefined}
       aria-label={tip}
       aria-expanded={open}
       style={{ color: tint }}
       onClick={() => setOpen(!open)}
     >
-      <svg viewBox="0 0 30 30" aria-hidden>
-        <circle cx="15" cy="15" r={r} fill="none" stroke="currentColor" strokeOpacity={0.22} strokeWidth={2} />
-        {share > 0.005 && <circle cx="15" cy="15" r={r} fill="none" stroke="currentColor" strokeOpacity={0.9} strokeWidth={2} strokeDasharray={`${c * share} ${c}`} transform="rotate(-90 15 15)" />}
-      </svg>
-      {rejected ? <Icon name="triangle-alert" size={14} /> : used ? <span>{used}</span> : <Icon name="gauge" size={14} />}
+      <span className="usage-battery-body">
+        {share > 0.005 && <span className="usage-battery-fill" style={{ width: `${share * 100}%` }} />}
+        {/* The figure goes without its % sign, which wouldn't fit; the label has it. */}
+        {rejected ? <Icon name="triangle-alert" size={8} /> : limit.used != null ? <span className="usage-battery-figure">{Math.round(limit.used)}</span> : <Icon name="gauge" size={8} />}
+      </span>
+      <span className="usage-battery-tip" />
     </button>
   );
   return (
     <>
       <Tooltip content={tip} side="right" disabled={open}>
-        {ring}
+        {battery}
       </Tooltip>
       <Popover open={open && (!!five || !!week)} anchor={button.current} onClose={() => setOpen(false)} side="right" align="end" gap={6}>
         <UsagePopover five={five} week={week} />
