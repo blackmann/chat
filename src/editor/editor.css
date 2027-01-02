@@ -77,15 +77,24 @@
   /* Colours alone: a shorthand would drop indent guides' image. */
   background-color: var(--syntax-active-line);
 }
-.code-editor-host .cm-selectionBackground,
-.code-editor-host .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground,
-.code-editor-host .cm-content ::selection {
-  background: color-mix(in srgb, var(--blue) 28%, transparent);
+/* selection.ts draws the selection, in place of CodeMirror's and the webview's. */
+.code-editor-host .cm-selectionLayer {
+  display: none;
+}
+.code-editor-host .cm-line::selection,
+.code-editor-host .cm-line ::selection {
+  background: transparent !important;
+}
+.cm-rounded-selection-layer {
+  pointer-events: none;
+}
+.cm-rounded-selection {
+  fill: color-mix(in srgb, var(--blue) 28%, transparent);
 }
 .code-editor-host .cm-selectionMatch,
 .code-editor-host .cm-searchMatch {
   background: color-mix(in srgb, var(--amber) 22%, transparent);
-  border-radius: 2px;
+  border-radius: 3px;
 }
 .code-editor-host .cm-searchMatch-selected {
   background: color-mix(in srgb, var(--amber) 45%, transparent);
@@ -214,6 +223,7 @@
 /* ── Marks ───────────────────────────────────────────────────────────────── */
 
 .cm-sym {
+  border-radius: 3px;
   background: var(--sym-read);
 }
 .cm-sym-write {

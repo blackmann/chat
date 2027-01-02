@@ -232,9 +232,6 @@ function Changes(props: ChangesProps) {
       <div className="git-summary">
         <BranchSwitcher snapshot={snapshot} folder={tree} host={props} />
         {snapshot.worktrees.length > 1 && <WorktreePicker {...props} />}
-        <div className="git-grow" />
-        <Stat adds={adds} dels={dels} />
-        <StashButton enabled={entries.length > 0 && !conflicted && !busy} staged={anyStaged} onStash={(staged_only) => op({ kind: "stash", value: { staged_only } })} />
       </div>
       <ScrollArea className="git-list" onContextMenu={rowMenu.onContextMenu}>
         <AmendSection snapshot={snapshot} tree={tree} busy={busy} />
@@ -331,11 +328,20 @@ function Changes(props: ChangesProps) {
             </div>
           );
         })}
-        {!entries.length && <EmptyState icon="file-diff" title="Working tree clean" detail="Git changes appear here as files are edited." />}
         <Stashes snapshot={snapshot} busy={busy} armed={dropArmed} onArm={setDropArmed} op={op} />
       </ScrollArea>
       {rowMenu.menu}
       <DetachedWarning snapshot={snapshot} busy={busy} op={op} />
+      {entries.length > 0 && (
+        <div className="git-totals">
+          <span className="git-totals-files">
+            {entries.length} file{plural(entries.length)} changed{anyStaged && `, ${sections[1][1].length} staged`}
+          </span>
+          <Stat adds={adds} dels={dels} />
+          <div className="git-grow" />
+          <StashButton enabled={!conflicted && !busy} staged={anyStaged} onStash={(staged_only) => op({ kind: "stash", value: { staged_only } })} />
+        </div>
+      )}
       <CommitBox snapshot={snapshot} folder={tree} host={props} />
       <LastCommit snapshot={snapshot} tree={tree} busy={busy} running={running} host={props} />
     </div>

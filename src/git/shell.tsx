@@ -1,7 +1,9 @@
 // The git views as the app shell mounts them (src/app/contracts.ts): the
 // Changes page from the project's folders, and a git tab from its kind. What
 // the views need from the shell (the thread, opening tabs) is filled in here.
+import { useLayoutEffect } from "react";
 import { useCurrent } from "../app/current";
+import type { Tab } from "../app/tabs";
 import * as ws from "../app/workspace";
 import { useDiffComment } from "../app/code-comment";
 import type { Path } from "../ipc";
@@ -10,8 +12,8 @@ import { ChangesPage as Page, RepoPicker as Picker, type ChangesPageProps } from
 import { CommitDiffTab, CommitsTab } from "./commits-tab";
 import { diffHost, GitDiffTab } from "./git-diff-tab";
 import { GitOutputTab } from "./git-output-tab";
-import { commitToShow, type GitHost } from "./store";
-import type { GitTab } from "./types";
+import { commitToShow, useSnapshotFor, type GitHost } from "./store";
+import { isStaged, isUnstaged, type GitTab } from "./types";
 
 /** Open a git view's tab in the shell; a commit to show goes to its graph. */
 function open(tab: GitTab) {
@@ -54,6 +56,28 @@ export function RepoPicker({ folders }: { folders: Path[] }) {
   return <Picker folders={folders} thread={thread?.meta.id ?? null} worktrees={thread?.meta.worktrees} />;
 }
 
+/**
+ * Keeps a git diff's tab on the side its file's change is on, showing or not:
+ * staged or unstaged whole, the tab turns to the other side, or goes when that
+ * side has a tab already. Draws nothing; the shell mounts one per diff tab.
+ */
+export function FollowStaging({ tab, path, staged }: { tab: Tab; path: Path; staged: boolean }) {
+  const snapshot = useSnapshotFor(path);
+  const entries = snapshot?.entries.filter((e) => `${snapshot.root}/${e.path}` === path) ?? [];
+  const moved = !entries.some(staged ? isStaged : isUnstaged) && entries.some(staged ? isUnstaged : isStaged);
+  // Before the frame is drawn, or the tab would flash as out of date.
+  useLayoutEffect(() => {
+    if (!moved) return;
+    const view = ws.view();
+    const other = view?.tabs.find((t) => t.kind.kind === "git_diff" && t.kind.path === path && t.kind.staged === !staged);
+    if (other && (other.pinned || !tab.pinned)) {
+      if (view?.active === tab.id) ws.activate(other.id);
+      ws.closeTab(tab.id, { force: true });
+    } else ws.replaceTab(tab.id, { kind: "git_diff", path, staged: !staged });
+  }, [moved, tab.id, path, staged]);
+  return null;
+}
+
 /** A git tab's content, by its kind. */
 export function GitTabView({ kind }: { kind: GitTab; active?: boolean }) {
   switch (kind.kind) {
@@ -65,15 +89,6 @@ export function GitTabView({ kind }: { kind: GitTab; active?: boolean }) {
           staged={kind.staged}
           onOpenFile={openFile}
           {...shellHost}
-          onFollow={(staged) => {
-            // Turns to the other side, unless that one has its own tab already.
-            const flipped: GitTab = { kind: "git_diff", path: kind.path, staged };
-            const tabs = ws.view()?.tabs ?? [];
-            if (tabs.some((t) => t.kind.kind === "git_diff" && t.kind.path === kind.path && t.kind.staged === staged)) return;
-            const old = tabs.find((t) => t.kind.kind === "git_diff" && t.kind.path === kind.path && t.kind.staged === kind.staged);
-            ws.openTab(flipped);
-            if (old) ws.closeTab(old.id);
-          }}
         />
       );
     case "commits":

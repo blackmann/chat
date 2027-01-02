@@ -25,6 +25,7 @@ import { codeHighlighter } from "./highlight";
 import { languageFor, loadLanguage } from "./languages";
 import { blame, FLASH_MS, flashField, indentGuides, linkField, setBlame, setFlash, setLink, setSymbol, symbolField, symbolHighlights } from "./marks";
 import { pickedField, pickGutter, rangeOf, setPicked } from "./pick";
+import { roundedSelection } from "./selection";
 import { DEFAULT_TAB_WIDTH, hardTabs, wordAt } from "./text";
 import type { BlameEntry, LineRange, Position, SymbolHighlight, TextSelection } from "./types";
 import { useCard } from "./use-card";
@@ -266,6 +267,7 @@ export function CodeEditor(props: CodeEditorProps) {
       highlightSpecialChars(),
       history(),
       drawSelection(),
+      roundedSelection(),
       dropCursor(),
       EditorState.allowMultipleSelections.of(true),
       // ⌘-click is for definitions; ⌥-click adds a cursor, and ⌥⇧-drag a block.

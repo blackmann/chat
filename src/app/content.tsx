@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { BrowserTab } from "../browser";
 import { ChatView, SubagentView, ThreadPane } from "../chat";
 import { DiffView, type DiffState } from "../editor";
-import { DiffBody, GitTabView, useSnapshotFor, type GitTab } from "../git";
+import { DiffBody, FollowStaging, GitTabView, useSnapshotFor, type GitTab } from "../git";
 import { ipc, useSettings, type ProjectId, type ThreadId } from "../ipc";
 import { ServerLogView } from "../lsp";
 import { matchRange, ProjectSearchView } from "../search";
@@ -57,6 +57,7 @@ export function Content() {
         </div>
       )}
       <div className="panes">{panes}</div>
+      {view.tabs.map((t) => t.kind.kind === "git_diff" && <FollowStaging key={t.id} tab={t} path={t.kind.path} staged={t.kind.staged} />)}
     </div>
   );
 }

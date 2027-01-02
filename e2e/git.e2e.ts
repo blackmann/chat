@@ -97,16 +97,17 @@ describe("a submodule", () => {
     await page.see('.git-row[data-submodule="kit"]');
     expect(await page.text('.git-row[data-submodule="kit"] .git-note')).toContain("1 new commit");
 
-    // The long branch gives way: the counts and the stash button stay on the row.
+    // The long branch gives way: it stays inside the summary's row. The stash button is over the commit box.
     const row = await page.eval(() => {
       const box = (selector: string) => {
         const r = document.querySelector(selector)!.getBoundingClientRect();
-        return { left: r.left, right: r.right, width: r.width };
+        return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width };
       };
-      return { summary: box(".git-summary"), branch: box(".git-summary .git-branch"), stash: box('.git-summary [aria-label="Stash changes"]') };
+      return { summary: box(".git-summary"), branch: box(".git-summary .git-branch"), stash: box('.git-totals [aria-label="Stash changes"]'), commit: box(".commit-box") };
     });
-    expect(row.stash.right).toBeLessThanOrEqual(row.summary.right + 0.5);
-    expect(row.branch.right).toBeLessThanOrEqual(row.stash.left + 0.5);
+    expect(row.branch.right).toBeLessThanOrEqual(row.summary.right + 0.5);
+    expect(row.stash.right).toBeLessThanOrEqual(row.commit.right + 0.5);
+    expect(row.stash.bottom).toBeLessThanOrEqual(row.commit.top + 0.5);
     expect(row.branch.width).toBeGreaterThanOrEqual(60);
 
     // One project folder, but a submodule: the repository menu shows, listing both.
@@ -126,6 +127,51 @@ describe("a submodule", () => {
     await page.gone(".git-detached");
     expect(await page.text(".git-summary .git-branch")).toContain("main");
     expect(sh(path.join(project, "kit"), "git", "symbolic-ref", "--short", "HEAD").trim()).toBe("main");
+  });
+});
+
+describe("the list of changes", () => {
+  test("dissolves at each end with more past it, also for sections that come later", async () => {
+    s = await start({ name: "git-fades" });
+    const { page, project } = s;
+    await changes(page);
+    await page.see(".git-row", "main.rs");
+    const fades = () =>
+      page.eval(() => {
+        const list = document.querySelector(".git-list")!;
+        const v = list.querySelector(".scroll-area-viewport")!;
+        const fade = (edge: string) => {
+          const el = list.querySelector<HTMLElement>(`.scroll-fade[data-edge="${edge}"]`)!;
+          return { height: Math.round(el.getBoundingClientRect().height), opacity: getComputedStyle(el).opacity };
+        };
+        return { top: fade("top"), bottom: fade("bottom"), over: v.scrollHeight - v.clientHeight };
+      });
+    const scroll = (top: number) => page.eval((_, top) => void (document.querySelector(".git-list .scroll-area-viewport")!.scrollTop = top), top);
+
+    const sections = (titles: string) => page.wait(`the sections ${titles}`, (_, t) => [...document.querySelectorAll(".git-section-title")].map((e) => e.textContent).join() === t, [titles], 30_000);
+
+    for (let i = 0; i < 60; i++) write(path.join(project, `many/file-${i}.txt`), "x\n");
+    sh(project, "git", "add", "-A");
+    await sections("Staged");
+    await until("the list to overflow", async () => (await fades()).over > 200);
+    await scroll(100_000);
+    await until("the end to show whole", async () => { const { height, opacity } = (await fades()).bottom; return height === 0 || opacity === "0"; });
+
+    // Scrolled to the end, an Unstaged section comes in below: there's more now, though nobody scrolled.
+    for (let i = 0; i < 20; i++) write(path.join(project, `later/file-${i}.txt`), "x\n");
+    await sections("Staged,Unstaged");
+    await sleep(300);
+    expect((await fades()).bottom).toEqual({ height: 24, opacity: "1" });
+
+    // Right at the list's end: any higher and a strip of rows shows whole under it.
+    expect(await page.eval(() => document.querySelector(".git-list")!.getBoundingClientRect().bottom - document.querySelector('.git-list .scroll-fade[data-edge="bottom"]')!.getBoundingClientRect().bottom)).toBe(0);
+
+    // A little way in the fade is short, never see-through at the edge, which would cut rows off.
+    await scroll(8);
+    await sleep(300);
+    expect((await fades()).top).toEqual({ height: 8, opacity: "1" });
+    await scroll(0);
+    await until("the top to show whole", async () => (await fades()).top.height === 0);
   });
 });
 
@@ -152,6 +198,40 @@ describe("diff tabs", () => {
       expect(await page.text('.pane[data-kind="git_diff"]:not([hidden])')).not.toContain("Nothing ");
       await page.see(`.git-section-title`, staged ? "Staged" : "Unstaged");
     }
+  });
+
+  test("a diff's tab behind another follows staging too, and joins the other side's tab", async () => {
+    s = await start({ name: "git-follow-behind" });
+    const { page, project } = s;
+    const file = path.join(project, "src/main.rs");
+    const diffTabs = () => page.eval(() => [...document.querySelectorAll<HTMLElement>(".tab")].filter((t) => t.querySelector(".tab-label")?.textContent === "main.rs").map((t) => t.dataset.stale !== undefined));
+    await changes(page);
+    await page.click(".git-row", "main.rs");
+    await page.see(".git-tab-title", "Unstaged");
+
+    // Behind the chat: staged whole, its tab isn't struck out, and shows the staged side.
+    await page.click(".tab[data-chat]");
+    await page.gone('.pane[data-kind="git_diff"]');
+    sh(project, "git", "add", "src/main.rs");
+    await page.see(".git-section-title", "Staged", 30_000);
+    await until("the tab to be current", async () => JSON.stringify(await diffTabs()) === "[false]");
+    expect(await page.has('.pane[data-kind="chat"]:not([hidden])')).toBe(true);
+    await page.click(".tab", "main.rs");
+    await page.see(".git-tab-title", "Staged · HEAD → Index");
+
+    // More edits, so both sides have a tab; staging those leaves the staged one alone, showing.
+    write(file, read(file) + "\n// more\n");
+    await page.see(".git-section-title", "Unstaged", 30_000);
+    await page.eval(() => [...document.querySelectorAll<HTMLElement>(".git-row")].filter((r) => r.textContent?.includes("main.rs")).at(-1)!.click());
+    await page.see(".git-tab-title", "Unstaged · Index → Working tree");
+    expect(await diffTabs()).toEqual([false, false]);
+    sh(project, "git", "add", "src/main.rs");
+    await page.see(".git-tab-title", "Staged · HEAD → Index", 30_000);
+    expect(await diffTabs()).toEqual([false]);
+
+    // Committed, nothing is left on either side: that is out of date.
+    git(project, "commit", "-qm", "done");
+    await until("the tab to be struck out", async () => JSON.stringify(await diffTabs()) === "[true]", 30_000);
   });
 });
 

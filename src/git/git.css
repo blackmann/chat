@@ -58,6 +58,7 @@
   flex-shrink: 0;
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
   height: 30px;
   padding: 0 8px 0 12px;
@@ -131,7 +132,7 @@
   flex: 1;
   min-height: 0;
 }
-.git-list > :last-child {
+.git-list > .scroll-area-viewport > :last-child {
   margin-bottom: 8px;
 }
 .git-list .empty-state {
@@ -270,6 +271,22 @@
 
 /* ── The commit box ────────────────────────────────────────────────────── */
 
+/* What changed in all, and the stash button, over the commit message. */
+.git-totals {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 8px 0 12px;
+}
+.git-totals-files {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
 .commit-box {
   position: relative;
   flex-shrink: 0;
@@ -325,14 +342,6 @@
   height: 40px;
   margin-top: auto;
   padding: 0 10px;
-}
-.commit-staged {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--muted);
 }
 
 /* Raised, bordered buttons, as in a native toolbar. */

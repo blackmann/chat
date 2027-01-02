@@ -110,8 +110,8 @@ export interface GitDiffTabProps extends GitHost {
   onOpenFile: (path: Path) => void;
   /**
    * The file was staged or unstaged whole: nothing is left on this side and
-   * the other has it. The tab turns to that side, unless the shell has a tab
-   * for it already.
+   * the other has it. The app's shell turns its tabs itself, showing or not
+   * (FollowStaging in shell.tsx); this is for a view on its own.
    */
   onFollow?: (staged: boolean) => void;
 }

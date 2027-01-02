@@ -149,7 +149,7 @@ export function CommitBox({ snapshot, folder, host }: { snapshot: Snapshot; fold
         ) : (
           <SyncButton snapshot={snapshot} folder={folder} host={host} />
         )}
-        <div className="commit-staged">{staged > 0 && `${staged} file${plural(staged)} staged`}</div>
+        <div className="git-grow" />
         {amending ? (
           <BarButton
             disabled={busy}

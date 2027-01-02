@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { diffRows, diffSpan, diffText, hunkMarks, lineHunks, lineMarks, splitLines } from "./diff";
 import { highlightLines } from "./highlight";
 import { languageFor, languageName, loadLanguage } from "./languages";
+import { outline } from "./outline";
 import { ago, expandTabs, hardTabs, hoverParts, indentStep, occurrences, wordAt } from "./text";
 
 describe("indentation", () => {
@@ -177,5 +178,27 @@ describe("languages", () => {
     const hcl = await loadLanguage(languageFor("main.tf")!);
     const [first] = highlightLines('resource "aws_instance" "web" {', hcl.language);
     expect(first[0]).toEqual([0, 8, "sx-keyword"]);
+  });
+});
+
+describe("selection outlines", () => {
+  const box = (left: number, top: number, right: number) => ({ left, top, right, bottom: top + 14 });
+
+  it("draws touching lines as one shape, filling their line height", () => {
+    const shapes = outline([box(40, 3, 90), box(0, 23, 60)], 20, 4);
+    expect(shapes).toHaveLength(1);
+    expect(shapes[0].box).toEqual({ left: 0, top: 0, right: 90, bottom: 40 });
+    // Eight corners, two of them turning inward.
+    expect(shapes[0].path.match(/Q/g)).toHaveLength(8);
+  });
+
+  it("drops the corners between lines of one width", () => {
+    expect(outline([box(0, 3, 60), box(0, 23, 60)], 20, 4)[0].path.match(/Q/g)).toHaveLength(4);
+  });
+
+  it("keeps lines apart that don't touch", () => {
+    // The second starts left of the first and ends before it; the third is past a block.
+    expect(outline([box(80, 3, 90), box(0, 23, 60), box(0, 63, 60)], 20, 4)).toHaveLength(3);
+    expect(outline([], 20, 4)).toEqual([]);
   });
 });

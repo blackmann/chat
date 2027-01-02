@@ -61,8 +61,9 @@ Shell mounts (all from `src/git/index.ts`):
 - Tabs: `<GitTabView kind />` for `git_diff`, `commits`, `commit_diff`, `git_output`. A
   `commits` kind may carry `sha?` (the commit to select); links also set it through
   `commitToShow`, so the shell's `{ kind: "commits", root }` is enough.
-- `git_diff` follows its file when it's staged or unstaged whole: the tab is replaced with the
-  other side's (open + close), unless that side has a tab already.
+- `git_diff` follows its file when it's staged or unstaged whole: `<FollowStaging />`, mounted
+  per diff tab (showing or not), turns it to the other side in place, or closes it when that side
+  has a tab already.
 - The views open tabs with `ws.openTab` and files as `{ kind: "file", path }`; a stop on
   conflicts calls `showSide("changes")`; "Ask agent to resolve" types into the current thread's
   composer through `composerBus`.

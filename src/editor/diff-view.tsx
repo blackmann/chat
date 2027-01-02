@@ -29,6 +29,7 @@ import { blame, indentGuides, linkField, setBlame, setLink, setSymbol, symbolFie
 import { PaneHeader } from "./pane-header";
 import { pickedSymbol, unpick } from "./picked-symbol";
 import { pickedField, pickGutter, rangeOf, setPicked } from "./pick";
+import { roundedSelection } from "./selection";
 import { DEFAULT_TAB_WIDTH, wordAt } from "./text";
 import type { BlameEntry, LineRange } from "./types";
 import { useCard } from "./use-card";
@@ -382,6 +383,8 @@ function DiffBody({ model, old, now, language, onPickLines, onAddPicked, handle,
           EditorState.tabSize.of(tabWidth),
           guides ? indentGuides : [],
           highlightActiveLine(),
+          // Over the text: added and removed rows have solid backgrounds.
+          roundedSelection({ above: true }),
           symbolHighlights,
           search({ top: true, createPanel: hiddenPanel }),
           blame(() => ({

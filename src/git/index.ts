@@ -16,7 +16,7 @@
 // pushes; nothing polls.
 import "./git.css";
 
-export { ChangesPage, RepoPicker, GitTabView, shellHost } from "./shell";
+export { ChangesPage, RepoPicker, GitTabView, FollowStaging, shellHost } from "./shell";
 export { ChangesPage as ChangesView, RepoPicker as RepoPickerView, type ChangesPageProps } from "./changes-page";
 export { GitDiffTab, DiffBody, renderMarkdown, type GitDiffTabProps } from "./git-diff-tab";
 export { blameShown, useBlameShown, useDiffBlame } from "./diff-blame";
