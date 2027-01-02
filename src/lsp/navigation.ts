@@ -11,12 +11,14 @@ export interface Spot {
   line: number | null;
   /** Where in the line, in UTF-16, when known: the landed-on symbol. */
   character?: number;
+  /** A tab that isn't a file's (a diff, the chat), as the host knows it; `path` then only names it. */
+  tab?: unknown;
 }
 
 export interface NavigationHost {
-  /** Where the view is now: the file showing and its cursor's line, if it's a file. */
+  /** Where the view is now: the file showing and its cursor's line, or the tab when it isn't a file's. */
   here(): Spot | null;
-  /** Show `spot`: open the file's tab and put the cursor on the line. */
+  /** Show `spot`: open the file's tab and put the cursor on the line, or its own tab. */
   show(spot: Spot): void;
 }
 
@@ -52,6 +54,9 @@ function here(): Spot | null {
 
 /** Go to `to`, remembering `from` (where the view is, by default) to come back to. */
 export function jump(to: Spot, from: Spot | null = here()) {
+  // From a diff or another page, that's what to come back to, not the file behind it (lsp.rs's `here`).
+  const now = host?.here();
+  if (now?.tab !== undefined) from = now;
   const { back } = navigation.get();
   const stacked = from && !same(back[back.length - 1], from) ? [...back, from] : back;
   navigation.set({ back: stacked, forward: [], at: to });

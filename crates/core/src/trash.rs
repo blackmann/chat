@@ -2,9 +2,29 @@
 //! can still be taken back from Finder.
 use std::path::Path;
 
+/// Move `file` to the Trash. A debug build told of a folder in
+/// `CHAT_TEST_TRASH_DIR` moves it there instead, so the end-to-end tests
+/// leave nothing in the real one.
+pub fn trash(file: &Path) -> Result<(), String> {
+    #[cfg(debug_assertions)]
+    if let Some(dir) = std::env::var_os("CHAT_TEST_TRASH_DIR") {
+        let dir = Path::new(&dir);
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        let name = file.file_name().ok_or("There's nothing there to move.")?;
+        let mut to = dir.join(name);
+        let mut n = 1;
+        while to.exists() {
+            n += 1;
+            to = dir.join(format!("{} {n}", name.to_string_lossy()));
+        }
+        return std::fs::rename(file, &to).map_err(|e| e.to_string());
+    }
+    system_trash(file)
+}
+
 #[cfg(all(target_os = "macos", not(test)))]
 #[allow(unexpected_cfgs)] // objc's macros test cfgs of their own.
-pub fn trash(file: &Path) -> Result<(), String> {
+fn system_trash(file: &Path) -> Result<(), String> {
     use cocoa::base::{id, nil};
     use cocoa::foundation::{NSAutoreleasePool, NSString};
     use objc::runtime::{BOOL, NO};
@@ -38,7 +58,7 @@ pub fn trash(file: &Path) -> Result<(), String> {
 
 /// Windows: to the Recycle Bin, where it can be restored from.
 #[cfg(all(windows, not(test)))]
-pub fn trash(file: &Path) -> Result<(), String> {
+fn system_trash(file: &Path) -> Result<(), String> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::UI::Shell::{FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING, SHFILEOPSTRUCTW, SHFileOperationW};
     // The shell wants a full path, ended by two nulls (it takes a list).
@@ -68,7 +88,7 @@ pub fn trash(file: &Path) -> Result<(), String> {
 
 /// Tests, and other platforms, delete outright.
 #[cfg(any(all(not(target_os = "macos"), not(windows)), test))]
-pub fn trash(file: &Path) -> Result<(), String> {
+fn system_trash(file: &Path) -> Result<(), String> {
     let result = if file.is_dir() && !file.is_symlink() { std::fs::remove_dir_all(file) } else { std::fs::remove_file(file) };
     result.map_err(|e| e.to_string())
 }

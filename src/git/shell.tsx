@@ -26,7 +26,8 @@ const openFile = (path: Path) => ws.openTab({ kind: "file", path });
 // Rows picked in a diff become comments in the composer.
 diffHost.useComment = useDiffComment;
 
-export const shellHost: GitHost = { onOpen: open, onShowChanges: () => ws.showSide("changes") };
+// Brought up, not toggled: a pull that stops on a conflict mustn't shut the page it's already on.
+export const shellHost: GitHost = { onOpen: open, onShowChanges: () => ws.openSide("changes") };
 
 type ShellProps = { folders: Path[]; projectId?: number } & Partial<ChangesPageProps>;
 

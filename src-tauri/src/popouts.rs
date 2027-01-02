@@ -52,6 +52,11 @@ impl Popouts {
         self.tell(handle);
     }
 
+    /// The threads windows of their own hold.
+    pub fn threads(&self) -> Vec<usize> {
+        self.lock().values().flatten().filter_map(|t| if let PopTab::Thread { thread } = t { Some(*thread) } else { None }).collect()
+    }
+
     /// A window closed: nothing's in it anymore.
     pub fn forget(&self, handle: &AppHandle, label: &str) {
         self.lock().remove(label);
@@ -188,7 +193,7 @@ pub fn popout_attach(handle: AppHandle, window: Window, popouts: State<'_, Popou
     // Before it's asked to open there: the main window opens what nothing holds.
     popouts.tell(&handle);
     let _ = handle.emit_to(MAIN, ATTACH, &tab);
-    crate::window::raise(&handle, MAIN);
+    raise(&handle, MAIN);
 }
 
 /// `tab` is taken up by the main window (a file dropped on its strip): the

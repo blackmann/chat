@@ -109,6 +109,13 @@ export function Preferences() {
   }, []);
 
   const fold = (to: boolean) => update({ settings_folded: to });
+  // Unfolded from the search icon: the box takes the keys once it's drawn, which waits on the setting coming back.
+  const wantSearch = useRef(false);
+  useEffect(() => {
+    if (!wantSearch.current || !searchBox.current) return;
+    wantSearch.current = false;
+    searchBox.current.focus();
+  });
   const close = () => getCurrentWindow().close().catch(() => {});
   // The menu bar's shortcuts come as the menu's events: ⌘W closes, ⌘B folds; ⌘, is already here.
   const actions = useRef({ fold, close, folded });
@@ -231,8 +238,8 @@ export function Preferences() {
           section={section}
           onSection={showSection}
           onUnfold={() => {
+            wantSearch.current = true;
             fold(false);
-            requestAnimationFrame(() => searchBox.current?.focus());
           }}
         />
         <div className="prefs-sheet" style={{ borderTopLeftRadius: left, borderTopRightRadius: right }}>

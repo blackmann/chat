@@ -10,7 +10,7 @@ pnpm test:e2e:run git.e2e.ts -t "submodule"   # one file, one test
 
 The build is apart from `tauri dev`'s (`CARGO_TARGET_DIR=target/e2e`), and the interface is compiled into the binary, so rebuild after changing either side. Unit tests (`pnpm test`) never see these files.
 
-Tests that need `rust-analyzer` skip when it isn't on the `PATH`. Language servers are otherwise turned off (`serversOff()`), since opening a file would start or download one. The trash test puts two tiny temporary files in the real Trash.
+Tests that need `rust-analyzer` skip when it isn't on the `PATH`. Language servers are otherwise turned off (`serversOff()`), since opening a file would start or download one. Nothing reaches the real Trash or clipboard: debug builds move trashed files into `CHAT_TEST_TRASH_DIR` (set by the harness to a folder of the test's own), and every page gets a stand-in clipboard (`harness/page.ts`).
 
 ## How it's put together
 

@@ -109,9 +109,19 @@ describe("windows of their own", () => {
     expect(await tabs(page)).not.toContain("util.rs");
   });
 
-  // "Move to main window" raises the main window even with CHAT_NO_FOCUS (see the README's bugs),
-  // which would take the keyboard from whoever is at the machine; the strip drop above covers coming back.
-  test.skip("Move to main window brings a tab back (its button steals focus: popouts.rs popout_attach)", () => {});
+  // Old: detaches_a_file_into_its_own_window (its Move to main window step)
+  test("Move to main window brings a tab back", async () => {
+    const { app, page, project } = s;
+    await openFile(page, project, "src/util.rs");
+    await tabMenu(page, "util.rs", "Open in new window");
+    const out = await app.newWindow(["main"]);
+    await until("the tab to leave the strip", async () => !(await tabs(page)).includes("util.rs"));
+    await out.click("button", "Move to main window");
+    await until("its window to close", async () => (await windows(app)).length === 1);
+    await until("its tab to be back", async () => (await tabs(page)).includes("util.rs"));
+    await page.seeText("Doubles a number", ".pane[data-kind=file]:not([hidden]) .cm-content");
+    expect(await held(page)).toEqual([]);
+  });
 
   // Old: popout_windows_hold_tabs
   test("a window holds several tabs: files dropped in, threads, and closes with its last", async () => {
@@ -166,8 +176,7 @@ describe("windows of their own", () => {
   test.skip("a tab dragged out and let go over nothing opens in a window of its own (needs an OS drag)", () => {});
 
   // Old: popout_windows_hold_tabs (a main-window tab dropped on the window lands in it, and leaves the strip)
-  // BUG: the file ends up open in both (detached.tsx's onDrop("popout") never tells the main window to let go).
-  test.fails("a file open in a main-window tab, dropped on a window, moves there", async () => {
+  test("a file open in a main-window tab, dropped on a window, moves there", async () => {
     const { app, page, project } = s;
     await openFile(page, project, "src/util.rs");
     await tabMenu(page, "util.rs", "Open in new window");
@@ -206,8 +215,7 @@ describe("windows of their own", () => {
   });
 
   // Old: new_window_holds_a_new_thread (a blank thread in a window isn't taken for ⌘ N)
-  // BUG: start_thread (src-tauri/src/sessions.rs:123) hands the main window the window's untouched thread.
-  test.fails("New Thread in the main window doesn't take a window's blank thread", async () => {
+  test("New Thread in the main window doesn't take a window's blank thread", async () => {
     const { app, page, project } = s;
     await page.menu("new_window");
     const out = await app.newWindow(["main"]);
@@ -354,9 +362,7 @@ describe("the main window's tabs", () => {
   });
 
   // Old: workspace_tabs_live_in_the_title (opening the inspector narrows the strip; the tab stays in view)
-  // BUG: the strip only scrolls to the showing tab when the tab or the count changes
-  // (src/app/tab-strip.tsx, the effect on [view?.active, tabs.length]), not when it narrows.
-  test.fails("the showing tab stays in view when the side panel narrows the strip", async () => {
+  test("the showing tab stays in view when the side panel narrows the strip", async () => {
     const { page, project } = s;
     for (const name of names) {
       await openFile(page, project, `src/${name}`);

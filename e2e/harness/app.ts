@@ -218,7 +218,8 @@ export class App {
     this.output = "";
     const proc = spawn(BINARY, [], {
       cwd: os.tmpdir(),
-      env: { ...process.env, CHAT_CONFIG_DIR: this.options.config, CHAT_DEBUG_SOCKET: this.socket, CHAT_NO_FOCUS: "1", ...this.options.env },
+      // A Trash of the test's own (honoured by debug builds), beside its settings: the real one is left alone.
+      env: { ...process.env, CHAT_CONFIG_DIR: this.options.config, CHAT_DEBUG_SOCKET: this.socket, CHAT_NO_FOCUS: "1", CHAT_TEST_TRASH_DIR: path.join(path.dirname(this.options.config), "trash"), ...this.options.env },
       stdio: ["ignore", "pipe", "pipe"],
     });
     this.proc = proc;

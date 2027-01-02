@@ -150,13 +150,11 @@ describe("symbols from the launcher", () => {
   });
 
   // Part of old finds_symbols_from_command_k: the jump lands on the symbol's line.
-  // Bug: a file the jump has to open first shows at its top (src/app/file-tab.tsx:209,
-  // the reveal is taken before the editor has the file's text). This fails while the bug stands.
-  test.skipIf(!ready).fails("a symbol in a file that isn't open yet opens at its line", { timeout: 300_000 }, async () => {
+  test.skipIf(!ready)("a symbol in a file that isn't open yet opens at its line", { timeout: 300_000 }, async () => {
     const { page } = s;
     await tabIs(page, "util.rs");
     await page.click(".tab[data-active] .tab-close");
-    await tabIs(page, "main.rs");
+    await page.gone(".tab .tab-label", "util.rs");
     await findSymbol(page, "twice");
     await page.key("enter", INPUT);
     await page.gone(LAUNCHER);

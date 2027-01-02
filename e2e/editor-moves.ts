@@ -42,30 +42,9 @@ export async function inFront(page: Page) {
   });
 }
 
-/** The clipboard the app reads and writes, kept in the page so the real one
- *  isn't touched: the clipboard plugin's commands are answered here, at the
- *  `fetch` Tauri's IPC goes through, and never reach the backend. */
+/** The stand-in clipboard every page has (harness/page.ts), emptied. */
 export async function fakeClipboard(page: Page) {
-  await page.eval(() => {
-    const w = window as any;
-    if (w.__clip !== undefined) return;
-    w.__clip = "";
-    const real = window.fetch.bind(window);
-    const answer = (value: unknown) => new Response(JSON.stringify(value), { status: 200, headers: { "Content-Type": "application/json", "Tauri-Response": "ok" } });
-    window.fetch = (input: any, init?: any) => {
-      const url = decodeURIComponent(typeof input === "string" ? input : (input?.url ?? String(input)));
-      if (url.startsWith("ipc://") && url.includes("plugin:clipboard-manager|")) {
-        if (url.endsWith("write_text")) {
-          const body = typeof init?.body === "string" ? init.body : new TextDecoder().decode(init?.body);
-          w.__clip = JSON.parse(body || "{}").text ?? "";
-          return Promise.resolve(answer(null));
-        }
-        if (url.endsWith("read_text")) return Promise.resolve(answer(w.__clip));
-        return Promise.reject(new Error(`the stand-in clipboard has no ${url}`));
-      }
-      return real(input, init);
-    };
-  });
+  await page.eval(() => void ((window as any).__clip = ""));
 }
 
 export const editorText = (page: Page, editor = EDITOR) => page.eval((e2e, s) => e2e.cmText(s), editor);

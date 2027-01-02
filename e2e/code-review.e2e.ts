@@ -213,11 +213,8 @@ test.skipIf(!onPath("rust-analyzer"))("drives code review with rust-analyzer", {
   expect((await marks(page, CODE)).every((m) => m[1] === "total")).toBe(true);
   await follow(page, CODE, added, 21);
   await until("a jump from the diff's added line", async () => (await activeKind(page)) === "file" && (await activeTab(page)) === "util.rs", 30_000);
-  // BUG (src/app/navigation.ts, `here`): only a file's tab counts as a place to
-  // come back to, so ⌃ - after a jump from a diff goes to whatever file was
-  // noted before it, not back to the diff as it did in the old app. The diff's
-  // tab is clicked instead.
-  await page.eval((e2e) => e2e.click([...document.querySelectorAll<HTMLElement>(".tab")].find((t) => (t.textContent ?? "").includes("Unstaged"))!));
+  // ⌃ - comes back to the diff the jump left from, not the file behind it.
+  await page.key("ctrl+-", "body");
   await until("the diff to show again", async () => (await activeKind(page)) === "git_diff");
   await page.see(`${CODE} .cm-line.cm-diff-del`);
   // `\tlet unused = util::twice(1);` is gone from the file: found by name

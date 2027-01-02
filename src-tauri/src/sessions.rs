@@ -119,8 +119,16 @@ impl Core {
     /// A fresh thread at the top of `project`, or the untouched one already
     /// there. Its agent connects once it's shown.
     pub fn start_thread(&mut self, project: u64) -> Option<usize> {
+        self.start_thread_beside(project, &[])
+    }
+
+    /// As `start_thread`, passing over the untouched threads in `held` (those
+    /// windows of their own hold) and any such a window shows: what's typed
+    /// in the main window would land there.
+    pub fn start_thread_beside(&mut self, project: u64, held: &[usize]) -> Option<usize> {
         let p = self.project_index(project)?;
-        if let Some(blank) = self.projects[p].threads.iter().find(|t| t.is_blank() && !t.hidden) {
+        let elsewhere: Vec<usize> = self.windows.iter().filter(|(label, _)| label.as_str() != MAIN).filter_map(|(_, w)| w.thread).chain(held.iter().copied()).collect();
+        if let Some(blank) = self.projects[p].threads.iter().find(|t| t.is_blank() && !t.hidden && !elsewhere.contains(&t.id)) {
             return Some(blank.id);
         }
         self.fresh_thread(project)

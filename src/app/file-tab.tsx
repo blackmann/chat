@@ -4,7 +4,7 @@
 // edits; Markdown shown rendered, beside or instead of its source. Edits
 // live in `buffers` outside the view, so switching tab or project keeps them.
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { CodeEditor, PaneHeader, pickedField, rangeOf, setPicked, wordAt, type CodeEditorHandle, type LineRange } from "../editor";
 import { blameShown, gitIpc, renderMarkdown, useBlameShown, useSnapshotFor } from "../git";
 import { ipc, on, useSettings, type FileRead, type Path } from "../ipc";
@@ -113,7 +113,13 @@ function TextTab({ tabId, path, active }: { tabId: number; path: Path; active: b
   const { roots, thread } = useCurrent();
   const [read, setRead] = useState<FileRead | null>(null);
   const [, redraw] = useReducer((n: number) => n + 1, 0);
-  const editor = useRef<CodeEditorHandle>(null);
+  const editor = useRef<CodeEditorHandle | null>(null);
+  // Whether the editor's view is made: its handle comes a draw before it.
+  const [ready, setReady] = useState(false);
+  const attach = useCallback((h: CodeEditorHandle | null) => {
+    editor.current = h;
+    setReady(!!h?.view);
+  }, []);
   const saveTimer = useRef(0);
   const [preview, setPreview] = useState<Preview>(previews.get(path) ?? "source");
   const mode = settings?.save_mode ?? "focus_change";
@@ -210,7 +216,8 @@ function TextTab({ tabId, path, active }: { tabId: number; path: Path; active: b
   useEffect(() => {
     const show = () => {
       const r = reveals.get(path);
-      if (!r || !active || !editor.current) return;
+      // Kept until the editor has its view (and so the file's text): taken before, it lands on line 1.
+      if (!r || !active || !editor.current?.view) return;
       reveals.delete(path);
       editor.current.revealLines({ from: r.lines[0], to: r.lines[1] });
       const view = editor.current.view;
@@ -220,7 +227,7 @@ function TextTab({ tabId, path, active }: { tabId: number; path: Path; active: b
     show();
     revealListeners.add(show);
     return () => void revealListeners.delete(show);
-  }, [path, active, read]);
+  }, [path, active, read, ready]);
 
   const onChange = (text: string) => {
     const b = buffers.get(path);
@@ -359,7 +366,7 @@ function TextTab({ tabId, path, active }: { tabId: number; path: Path; active: b
     const code = (
       <CodeEditor
         {...lsp}
-        ref={editor}
+        ref={attach}
         onCursorLine={(line) => cursorLines.set(path, line)}
         path={path}
         value={buffer?.text ?? ""}

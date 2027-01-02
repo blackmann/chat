@@ -61,9 +61,19 @@ export function TabStrip() {
     return () => observer.disconnect();
   }, [tabs.length, several]);
 
-  // The tab showing scrolls into view.
+  // The tab showing scrolls into view, and stays there as the strip narrows (the side panel opening).
   useEffect(() => {
-    scroller.current?.querySelector<HTMLElement>(`[data-tab-id="${view?.active}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const el = scroller.current;
+    const reveal = () => el?.querySelector<HTMLElement>(`[data-tab-id="${view?.active}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    reveal();
+    if (!el) return;
+    let width = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth < width) reveal();
+      width = el.clientWidth;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
   }, [view?.active, tabs.length]);
 
   // Files dropped on the strip open in tabs.

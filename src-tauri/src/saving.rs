@@ -76,6 +76,10 @@ impl Core {
 
     /// Write everything now and wait for it, as the app quits.
     pub fn save_now(&mut self) {
+        // Settings waiting on their pause (tabs just changed) are written too.
+        if self.settings_saving {
+            let _ = self.settings.save();
+        }
         if let Some((writer, plan)) = self.save_plan() {
             let _ = self.writer.send(Job::Write(writer, plan));
         }

@@ -316,6 +316,8 @@ test("a row dragged onto a folder moves there, and what's open follows", async (
   const [from, to] = [path.join(project, "notes.txt"), path.join(project, "lib/notes.txt")];
   await row(page, "notes.txt");
   await until("its tab", async () => (await showing(page)) === "notes.txt");
+  // The open tabs' list has taken its place above the tree, so the rows are where they'll stay.
+  await page.see(".files-open .open-tab", "notes.txt");
 
   await dragRow(page, ["notes.txt", 0], ["lib", 0], async () => {
     expect(await rowHas(page, "lib", "data-lit"), "over a folder: into it").toBe(true);
@@ -354,11 +356,11 @@ test("a row dragged onto a folder moves there, and what's open follows", async (
 });
 
 // Old: trashes_files_from_the_files_page
-// The files go to the real Trash: two tiny ones, from the test's own folder.
+// The files go to a Trash of the test's own (CHAT_TEST_TRASH_DIR), not the real one.
 // Not carried over: asking to trash the project's own folder, which has no
 // row to ask from when the project is one folder.
 test("⌘ ⌫ sends the picked row to the Trash once confirmed, and closes what was open on it", async () => {
-  const { page, project } = await files({
+  const { page, project, base } = await files({
     before: (_, [project]) => {
       write(path.join(project, "notes.txt"), "x\n");
       write(path.join(project, "junk/inner.txt"), "y\n");
@@ -385,6 +387,7 @@ test("⌘ ⌫ sends the picked row to the Trash once confirmed, and closes what 
   await trash();
   await page.click(".dialog button", "Move to Trash");
   await until("the file to go", () => !exists(notes));
+  expect(exists(path.join(base, "trash/notes.txt")), "moved to the Trash, not deleted").toBe(true);
   await until("its tab to go", async () => !(await tabNames(page)).includes("notes.txt"));
   await until("its row to go", async () => !(await names(page)).includes("notes.txt"));
   expect(await page.count(".tree-row[data-selected]")).toBe(0);

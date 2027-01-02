@@ -19,7 +19,16 @@ export function followPopouts(): () => void {
     if (kind.kind === "file") void ipc.popoutShow({ kind: "file", path: kind.path }).catch(() => {});
   };
   ipc.popoutsHeld().then((now) => (held = now), () => {});
-  return onWindow("popouts", (now) => (held = now));
+  return onWindow("popouts", (now) => {
+    const before = held;
+    held = now;
+    // A file that went to a window some other way (its tab here dropped on one) leaves its tab here: moved, not copied.
+    for (const tab of now) {
+      if (tab.kind !== "file" || before.some((t) => sameTab(t, tab))) continue;
+      const id = mainTab(tab);
+      if (id != null) void ws.mayClose(id).then((ok) => ok && ws.closeTab(id, { force: true }));
+    }
+  });
 }
 
 /** What a window of its own does itself when its thread opens a file it holds (detached.tsx sets it). */

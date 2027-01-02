@@ -3,7 +3,7 @@
 // Remotes are bare repositories beside the project; nothing leaves the machine.
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { COMPOSER, UTIL, git, read, sh, start, until, write, type Page, type Started } from "./harness/index.ts";
+import { COMPOSER, UTIL, git, read, sh, sleep, start, until, write, type Page, type Started } from "./harness/index.ts";
 
 let s: Started | undefined;
 afterEach(async () => {
@@ -188,14 +188,9 @@ describe("syncing", () => {
     await page.see(".toast .toast-title", "stopped on conflicts", 30_000);
     await page.see(".git-section-title[data-conflicts]");
     expect(read(util)).toContain("<<<<<<<");
-    // BUG (src/git/shell.tsx:29): the stopped pull "shows" Changes with workspace.showSide,
-    // which toggles, so with the page already up it slides the panel shut. The old app kept
-    // it showing; until that's fixed the test brings it back (see the todo below).
-    const shut = await page.wait("the panel to shut", () => document.querySelector<HTMLElement>(".app")?.dataset.rightShown !== "true", [], 3000).then(
-      () => true,
-      () => false,
-    );
-    if (shut) await changes(page);
+    // The Changes page, already up, stays up (`s.side == Side::Changes` in the old test).
+    await sleep(500);
+    expect(await page.eval(() => document.querySelector<HTMLElement>(".app")?.dataset.rightShown)).toBe("true");
 
     // The conflicted file opens as its conflicts, each with both sides.
     await page.click(".git-row", "util.rs");
@@ -227,8 +222,6 @@ describe("syncing", () => {
     expect((await toasts(page)).filter((t) => /failed|stopped/.test(t)).length).toBeLessThanOrEqual(1);
   });
 
-  // Part of old syncs_and_settles_conflicts (`s.side == Side::Changes` after the pull stops).
-  test.todo("a pull that stops on conflicts leaves the Changes page showing (BUG: src/git/shell.tsx:29 toggles it shut when it's already open)");
 
   // Old: offers_a_pull_request_after_a_push
   test("a push off the main branch offers its pull request; a push of main offers nothing", async () => {

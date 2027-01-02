@@ -376,6 +376,8 @@ export function showSide(side: Side) {
   const s = get();
   update({ sideOpen: !(s.sideOpen && s.side === side), side });
 }
+/** Bring a page up, leaving it be when it's already showing. */
+export const openSide = (side: Side) => update({ sideOpen: true, side });
 export const setWidths = (widths: [number, number]) => update({ widths });
 export const toggleDashboard = () => update({ dashboard: !get().dashboard });
 export const closeDashboard = () => get().dashboard && update({ dashboard: false });
@@ -409,24 +411,36 @@ export async function goForward() {
 
 // ── Kept for the next launch ────────────────────────────────────────────────
 
-const noting = new Map<ProjectId, number>();
+/** Projects whose saved tabs are back: until then theirs aren't noted, or the chat alone would replace what was saved. */
+const restored = new Set<ProjectId>();
+/** What was last noted for each, so only a change is sent. */
+const noted = new Map<ProjectId, string>();
 
-/** Note a project's tabs in settings shortly after they change. */
+/** Note a project's tabs in settings as they change. Sent at once, not after a
+ *  pause that a quit could cut short: the backend writes them soon, and as it quits. */
 function noteTabs(project: ProjectId) {
-  window.clearTimeout(noting.get(project));
-  noting.set(
-    project,
-    window.setTimeout(() => {
-      const p = projectsStore.get().find((p) => p.id === project);
-      const v = get().views[project];
-      if (!p || !v || isDetached) return;
-      ipc.setProjectTabs(p.key, savedTabs(v.tabs)).catch(() => {});
-    }, 500),
-  );
+  if (isDetached || !restored.has(project)) return;
+  const p = projectsStore.get().find((p) => p.id === project);
+  const v = get().views[project];
+  if (!p || !v) return;
+  const tabs = savedTabs(v.tabs);
+  const key = JSON.stringify([p.key, tabs]);
+  if (noted.get(project) === key) return;
+  noted.set(project, key);
+  ipc.setProjectTabs(p.key, tabs).catch(() => noted.delete(project));
 }
 
 /** Open the tabs a project had last time, in their order, on the chat. */
 async function restoreTabs(project: ProjectId) {
+  try {
+    await bringBackTabs(project);
+  } finally {
+    restored.add(project);
+    noteTabs(project);
+  }
+}
+
+async function bringBackTabs(project: ProjectId) {
   const p = projectsStore.get().find((p) => p.id === project);
   const saved = p && settingsStore.get()?.project_tabs?.[p.key];
   if (!saved?.tabs.length) return;

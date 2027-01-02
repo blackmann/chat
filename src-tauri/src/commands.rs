@@ -156,8 +156,9 @@ pub fn open_project(app: State<'_, App>, window: Window, project: ProjectId) -> 
 }
 
 #[tauri::command]
-pub fn new_thread(app: State<'_, App>, project: ProjectId) -> Res<usize> {
-    app.with(|c| c.start_thread(project)).ok_or_else(|| "No such project.".into())
+pub fn new_thread(app: State<'_, App>, popouts: State<'_, crate::popouts::Popouts>, project: ProjectId) -> Res<usize> {
+    let held = popouts.threads();
+    app.with(|c| c.start_thread_beside(project, &held)).ok_or_else(|| "No such project.".into())
 }
 
 #[tauri::command]

@@ -60,10 +60,8 @@ describe("settings", () => {
     await until("the settings window to close", async () => (await app.windows()).windows.join() === "main");
   });
 
-  // Part of old searches_and_closes_settings. Bug: the box is focused a frame after the click
-  // (src/prefs/preferences.tsx:235), before the unfolded sidebar, which waits on the setting
-  // coming back from the backend, has drawn it. This fails while the bug stands.
-  test.fails("unfolding from the search icon puts the keys in the search box", async () => {
+  // Part of old searches_and_closes_settings
+  test("unfolding from the search icon puts the keys in the search box", async () => {
     const { app, page } = s;
     await page.menu("preferences");
     const prefs = await until("the settings window", async () => ((await app.windows()).webviews.includes("settings") ? app.page("settings") : null));

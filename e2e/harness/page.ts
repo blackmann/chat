@@ -12,6 +12,40 @@ export function pageLib() {
   // composer's menus go by) are told it does, as when the window is in front.
   document.hasFocus = () => true;
 
+  // The clipboard the app reads and writes is kept in the page, so the
+  // system's is never touched: the clipboard plugin's commands are answered
+  // at the `fetch` Tauri's IPC goes through and never reach the backend, and
+  // the webview's own `navigator.clipboard` is stood in for too.
+  w.__clip = "";
+  const realFetch = window.fetch.bind(window);
+  const answer = (value: unknown) => new Response(JSON.stringify(value), { status: 200, headers: { "Content-Type": "application/json", "Tauri-Response": "ok" } });
+  window.fetch = (input: any, init?: any) => {
+    const url = decodeURIComponent(typeof input === "string" ? input : (input?.url ?? String(input)));
+    if (url.startsWith("ipc://") && url.includes("plugin:clipboard-manager|")) {
+      if (url.endsWith("write_text")) {
+        const body = typeof init?.body === "string" ? init.body : new TextDecoder().decode(init?.body);
+        w.__clip = JSON.parse(body || "{}").text ?? "";
+        return Promise.resolve(answer(null));
+      }
+      if (url.endsWith("read_text")) return Promise.resolve(answer(w.__clip));
+      return Promise.reject(new Error(`the stand-in clipboard has no ${url}`));
+    }
+    return realFetch(input, init);
+  };
+  try {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: (text: string) => Promise.resolve(void (w.__clip = String(text))),
+        readText: () => Promise.resolve(w.__clip),
+        write: () => Promise.resolve(),
+        read: () => Promise.resolve([]),
+      },
+    });
+  } catch {
+    // Not replaceable here: the plugin's stand-in above still holds.
+  }
+
   const KEYS: Record<string, [string, string, number]> = {
     enter: ["Enter", "Enter", 13],
     escape: ["Escape", "Escape", 27],
