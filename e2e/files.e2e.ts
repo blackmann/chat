@@ -179,13 +179,7 @@ test("a project's menu offers the pictures in its files as its icon", async () =
 
   await page.rightClick(TILE);
   await page.see(MENU);
-  // The menu that was open while the files were looked through never shows
-  // what was found (see the failing test below): it's opened again.
-  await page.seeText("Looking for pictures…", MENU);
-  await until("the project's pictures", async () => (await page.invoke<unknown[]>("icon_suggestions", { project: (await page.invoke<{ id: number; path: string | null }[]>("projects")).find((p) => p.path === project)!.id })).length > 0);
-  await pressAway(page);
-  await page.gone(MENU);
-  await page.rightClick(TILE);
+  // Found while the menu is open, they show in it without reopening.
   await page.see(`${MENU} .menu-item`, "Favicon");
   const items = await menuRows(page);
   expect(items.slice(-3), JSON.stringify(items)).toEqual(["Icon", "Favicon", "Choose image…"]);
@@ -204,18 +198,6 @@ test("a project's menu offers the pictures in its files as its icon", async () =
   await page.gone(`${TILE} img`);
   expect(await icon()).toBe(null);
   await until("the icon to be forgotten", () => settings(config).projects.every((p: any) => typeof p === "string" || !p.icon));
-});
-
-// A bug in the new app, kept failing so its fix is noticed: the menu's rows
-// are made as it opens (rail.tsx, useContextMenu), so "Looking for pictures…"
-// stays until the menu is closed and opened again. The old app's menu had
-// the pictures the first time.
-test.fails("BUG: the pictures show in the menu that was open while they were found", async () => {
-  s = await start({ name: "files", before: (_, [project]) => FAVICON(project) });
-  const { page } = s;
-  await page.rightClick(TILE);
-  await page.see(MENU);
-  await page.see(`${MENU} .menu-item`, "Favicon", 4000);
 });
 
 // Old: files_dragged_within_the_page_move
@@ -386,10 +368,7 @@ test("⌘ ⌫ sends the picked row to the Trash once confirmed, and closes what 
   // A click picks the row and gives the page the keys; ⌘ ⌫ asks first.
   await row(page, "notes.txt");
   await until("its tab", async () => (await activeTab(page)) === "notes.txt");
-  // The first tab to open draws the tree anew, which forgets the row picked
-  // (see the failing test below): it's clicked again.
-  await page.see(".files-split .tree .tree-row");
-  await row(page, "notes.txt");
+  // The row stays picked as the first tab opens above the tree.
   await page.wait("the row to be picked", () => !!document.querySelector(".tree-row[data-selected]"));
   expect(await rowHas(page, "notes.txt", "data-selected")).toBe(true);
   const trash = async () => {
@@ -422,15 +401,11 @@ test("⌘ ⌫ sends the picked row to the Trash once confirmed, and closes what 
   await until("the folder to go", () => !exists(path.join(project, "junk")));
   await until("the tab of what was inside to go", async () => (await tabNames(page)).length === 1);
   expect((await tabs(page))[0].active, "the chat shows").toBe(true);
-  expect(await names(page)).not.toContain("junk");
+  await until("its row to go", async () => !(await names(page)).includes("junk"));
 });
 
-// A bug in the new app, kept failing so its fix is noticed: with no tab open
-// but the chat, the Files page is the tree alone; the first file opened puts
-// it under "Open" in a split (files-page.tsx, FilesPage), which mounts the
-// tree afresh: the row just clicked is no longer picked (nor is the tree
-// focused), so ⌘ ⌫ right after does nothing. The old app kept the row picked.
-test.fails("BUG: the first file opened from the tree stays picked", async () => {
+// The tree is the same one with and without open tabs above it, so the row just clicked stays picked.
+test("the first file opened from the tree stays picked", async () => {
   const { page } = await files({ before: (_, [project]) => write(path.join(project, "notes.txt"), "x\n") });
   await row(page, "notes.txt");
   await until("its tab", async () => (await activeTab(page)) === "notes.txt");

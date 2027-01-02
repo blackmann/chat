@@ -203,7 +203,8 @@ function ProjectTile({ project: p, index, active, dash, onDrag }: TileProps) {
       entries.push({ label: "Choose image…", icon: "folder", onSelect: () => chooseIcon(p) });
       return entries;
     },
-    { width: 280 },
+    // Live: the pictures show in the menu that was open while they were found.
+    { width: 280, live: true },
   );
 
   // The project's files are looked through for icons as its menu opens.

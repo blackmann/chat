@@ -325,7 +325,13 @@ export function Composer({ threadId, projectId, variant = "main", placeholder, o
         const v = view.current;
         const at = v?.state.field(chipField).find((p) => p.chip.sent === old.sent);
         if (!v || !at) return;
-        v.dispatch(replaceSpec(v.state, next ? chipDraft(next) : emptyDraft(), at.pos, at.pos + 1, "input"));
+        // One taken out takes the space after it; the caret stays where it was in the rest of the text.
+        let end = at.pos + 1;
+        if (!next && v.state.sliceDoc(end, end + 1) === " ") end++;
+        const removed = next ? 0 : end - at.pos;
+        const keep = (i: number) => (i >= end ? i - removed : i > at.pos ? at.pos : i);
+        const { anchor, head } = v.state.selection.main;
+        v.dispatch({ ...replaceSpec(v.state, next ? chipDraft(next) : emptyDraft(), at.pos, end, "input"), selection: EditorSelection.create([EditorSelection.range(keep(anchor), keep(head))]), scrollIntoView: false });
       },
       submit: () => submit(),
     });

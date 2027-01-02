@@ -144,7 +144,7 @@ describe("chips in the composer", () => {
     await annotate(page, "browser_reannotated", { page: 1, old: note(2, "Bluer", 2), new: null });
     await page.wait("the chip to go", (_, chip) => document.querySelectorAll(chip).length === 1, [CHIP]);
     expect(await page.texts(CHIP)).toEqual(["1 Title"]);
-    expect((await state(page)).text.replace(/ +/g, " ")).toBe("# ok");
+    expect((await state(page)).text).toBe("# ok");
     // Sent, the agent hears the changed comment, and nothing of the pin taken out.
     await page.key("enter", CONTENT);
     await page.seeText("Much bigger", `${CHAT} .chat-text`);
@@ -152,10 +152,8 @@ describe("chips in the composer", () => {
     expect(said).not.toContain("Bluer");
   });
 
-  // Old: annotation_chips_follow_their_pins. Known bugs (src/composer/composer.tsx, the
-  // composer's `replaceChip`): swapping a chip moves the caret to just after it, and a chip
-  // taken out leaves its space behind ("#  ok"); the old app kept the caret and took the space.
-  test.fails("a swapped chip leaves the caret alone, and one taken out takes its space (known bug)", async () => {
+  // Old: annotation_chips_follow_their_pins (the old app kept the caret and took the space)
+  test("a swapped chip leaves the caret alone, and one taken out takes its space", async () => {
     const { page } = s;
     await twoPins(page);
     await annotate(page, "browser_reannotated", { page: 1, old: note(1, "Bigger", 1), new: note(1, "Much bigger", 1) });

@@ -49,16 +49,19 @@ export function FilesPage() {
   }
   const open = (view?.tabs ?? []).filter((t) => t.kind.kind !== "chat");
   const tree = <Tree roots={roots} expanded={view?.expanded ?? []} showing={tab?.kind.kind === "file" ? tab.kind.path : null} />;
-  if (!open.length) return tree;
+  // One shape with or without open tabs: the tree stays the same one as the
+  // first file opens, with its picked row and the keys.
   return (
     <div className="files-split">
-      <div className="files-open" style={{ height: split }}>
-        <SectionHeading title="Open" count={open.length} />
-        <OpenTabs tabs={open} active={view?.active ?? -1} roots={roots} />
-        <Resizer label="Resize open tabs" edge="bottom" size={split} min={56} max={600} onResize={setSplit} onReset={() => setSplit(160)} />
-      </div>
-      <div className="files-project">
-        <SectionHeading title="Project" />
+      {open.length > 0 && (
+        <div key="open" className="files-open" style={{ height: split }}>
+          <SectionHeading title="Open" count={open.length} />
+          <OpenTabs tabs={open} active={view?.active ?? -1} roots={roots} />
+          <Resizer label="Resize open tabs" edge="bottom" size={split} min={56} max={600} onResize={setSplit} onReset={() => setSplit(160)} />
+        </div>
+      )}
+      <div key="project" className="files-project">
+        {open.length > 0 && <SectionHeading title="Project" />}
         {tree}
       </div>
     </div>

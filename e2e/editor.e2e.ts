@@ -229,11 +229,7 @@ describe("a file's tab", () => {
   });
 
   // Old: decorates_the_editor (its ⌘ L step)
-  // BUG (src/editor/code-editor.tsx, the keymap's `{ key: "Mod-l", run: comment, preventDefault: true }`):
-  // picking lines in the gutter puts the keys in the editor, and there ⌘ L only
-  // comments on a text selection; with none it does nothing, yet still stops the
-  // key, so the window's Add to Chat (which knows the picked lines) never runs.
-  test.skip("⌘ L comments on lines picked in the gutter (the editor swallows the key)", async () => {
+  test("⌘ L comments on lines picked in the gutter", async () => {
     s = await start({ name: "pick" });
     const { page } = s;
     await openFile(page, "src/main.rs");

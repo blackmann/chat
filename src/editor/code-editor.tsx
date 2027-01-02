@@ -239,6 +239,12 @@ export function CodeEditor(props: CodeEditorProps) {
     };
 
     const comment = (v: EditorView) => {
+      // Lines picked in the gutter come first, as they do for the window's Add to Chat.
+      const picked = v.state.field(pickedField);
+      if (picked && p().onAddPicked) {
+        p().onAddPicked!(rangeOf(picked));
+        return true;
+      }
       const selection = selectionOf(v.state);
       if (!selection || !p().onComment) return false;
       p().onComment!(selection);
