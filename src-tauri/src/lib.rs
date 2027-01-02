@@ -187,6 +187,7 @@ pub fn run() {
             commands::remove_folder,
             commands::set_project_icon,
             commands::icon_suggestions,
+            commands::project_glance,
             commands::instruction_files,
             commands::get_settings,
             commands::update_settings,

@@ -8,7 +8,7 @@ import { RemoteButton } from "../remote";
 // removes it. The foot says what's going on and holds Settings.
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { open as pickFiles } from "@tauri-apps/plugin-dialog";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { confirm, Icon, Popover, Pulse, TextInput, toast, Tooltip, useContextMenu, type MenuEntry } from "../ui";
 import { ipc, useProjects, type Hue, type IconSuggestion, type ProjectView } from "../ipc";
 import { keysFor, run } from "./commands";
@@ -16,6 +16,7 @@ import { setChrome, useChrome } from "./chrome-state";
 import { startDrag } from "./drag";
 import { home } from "./env";
 import { NewProject } from "./new-project";
+import { ProjectCard } from "./project-card";
 import { RailStatus } from "./rail-status";
 import { tilde } from "./tabs";
 import { selectProject, useWorkspace } from "./workspace";
@@ -66,6 +67,30 @@ export function Rail() {
     return () => observer.disconnect();
   }, [projects.length, foldOpen]);
 
+  // One bar marks the project showing, and glides to the next one picked. When
+  // its own tile moves instead (a reorder, a fold), it goes along at once.
+  const bar = useRef<HTMLSpanElement>(null);
+  const barAt = useRef<{ project: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = bar.current;
+    if (!el) return;
+    if (current == null) {
+      barAt.current = null;
+      el.style.opacity = "0";
+      return;
+    }
+    const tile = list.current?.querySelector<HTMLElement>(".rail-project[data-active]");
+    // A project just added may not be listed yet: the bar waits where it was.
+    if (!tile) return;
+    const was = barAt.current;
+    const top = tile.offsetTop;
+    if (was?.project === current && was.top === top) return;
+    el.style.transition = was && was.project !== current ? "" : "none";
+    el.style.transform = `translateY(${top}px)`;
+    el.style.opacity = "1";
+    barAt.current = { project: current, top };
+  });
+
   // Dragged along the rail, a project shows the gap it would land in.
   const drag = (index: number) => (event: React.PointerEvent<HTMLDivElement>) =>
     startDrag(event, {
@@ -96,7 +121,7 @@ export function Rail() {
   const tiles = projects.map((p, i) => {
     const still = drop && (drop.slot === drop.from || drop.slot === drop.from + 1);
     const dash = !drop || still || p.path == null ? null : drop.slot === i ? "above" : drop.slot === i + 1 && i + 1 === projects.length ? "below" : null;
-    return <ProjectTile key={p.id} project={p} index={i} active={p.id === current} dash={dash} onDrag={p.path ? drag(i) : undefined} />;
+    return <ProjectTile key={p.id} project={p} index={i} active={p.id === current} dash={dash} dragging={!!drop} onDrag={p.path ? drag(i) : undefined} />;
   });
 
   const shown = tiles.filter((_, i) => !(folding && folds[i]));
@@ -108,6 +133,7 @@ export function Rail() {
     <div className="rail">
       <div className="rail-list-wrap">
         <div className="rail-list" ref={list} onScroll={measure}>
+          <span ref={bar} className="rail-active-bar" />
           {shown.map((tile) => (
             <div key={tile.key} style={{ display: "contents" }}>
               {tile}
@@ -166,18 +192,18 @@ interface TileProps {
   index: number;
   active: boolean;
   dash: "above" | "below" | null;
+  /** A project is being dragged along the rail. */
+  dragging: boolean;
   onDrag?: (event: React.PointerEvent<HTMLDivElement>) => void;
 }
 
-function ProjectTile({ project: p, index, active, dash, onDrag }: TileProps) {
+function ProjectTile({ project: p, index, active, dash, dragging, onDrag }: TileProps) {
   const [renaming, setRenaming] = useState<{ x: number; y: number } | null>(null);
   const [icons, setIcons] = useState<IconSuggestion[] | null>(null);
   const tile = useRef<HTMLDivElement>(null);
   const color = hueColor(p.hue, p.stale);
   const unread = p.unread_count;
-  const tip = p.path
-    ? `${p.name} · ${tilde(p.path, home)}${p.folders.length ? ` and ${p.folders.length} more` : ""}${unread ? ` · ${unread} unread` : ""}`
-    : `Chats · not tied to a project${unread ? ` · ${unread} unread` : ""}`;
+  const tip = p.path ? { content: <ProjectCard project={p} />, delay: 1000, align: "start" as const, alignTo: ".tile-picture, .face-tab", className: "tooltip-card" } : { content: `Chats · not tied to a project${unread ? ` · ${unread} unread` : ""}` };
 
   const menu = useContextMenu(
     (event) => {
@@ -256,7 +282,7 @@ function ProjectTile({ project: p, index, active, dash, onDrag }: TileProps) {
 
   return (
     <>
-      <Tooltip content={tip} side="right">
+      <Tooltip {...tip} side="right" disabled={dragging || menu.open || !!renaming}>
         <div
           ref={tile}
           className="rail-slot rail-project"
@@ -268,7 +294,6 @@ function ProjectTile({ project: p, index, active, dash, onDrag }: TileProps) {
           onClick={() => selectProject(p.id)}
           onContextMenu={menu.onContextMenu}
         >
-          {active && <span className="rail-active-bar" />}
           <div className="rail-tile">
             {face}
             {badge}

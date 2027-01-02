@@ -671,6 +671,26 @@ fn write_turn(tx: &rusqlite::Transaction, thread: i64, project: &str, agent: &st
     Ok(())
 }
 
+/// How many turns `project` (its key) started each of the last `days` local
+/// days, oldest first, today last. Opens its own connection, as `history` does.
+pub fn turns_by_day(db: &Path, project: &str, days: usize) -> rusqlite::Result<Vec<u32>> {
+    let conn = Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let now = chrono::Local::now();
+    let today = now.date_naive();
+    // A day more than asked, so a clock change can't cut the first one short.
+    let since = now.timestamp_millis() - (days as i64 + 1) * 86_400_000;
+    let mut counts = vec![0; days];
+    let mut q = conn.prepare("SELECT started_at FROM turns WHERE started_at >= ?1 AND project = ?2")?;
+    let mut rows = q.query(params![since, project])?;
+    while let Some(r) = rows.next()? {
+        let back = (today - crate::stats::local_date(r.get(0)?)).num_days();
+        if (0..days as i64).contains(&back) {
+            counts[days - 1 - back as usize] += 1;
+        }
+    }
+    Ok(counts)
+}
+
 /// Every turn and limit reading kept, for the dashboard, with the titles of
 /// the threads they belong to. Opens its own connection, to run off the main thread.
 pub fn history(db: &Path) -> rusqlite::Result<crate::stats::History> {
@@ -835,6 +855,28 @@ mod tests {
     fn save(store: &mut Store, projects: &mut [Project], agents: &[AgentSpec]) {
         let plan = store.plan(projects, agents);
         write(&store.writer(), &plan).unwrap();
+    }
+
+    #[test]
+    fn counts_a_projects_turns_by_day() {
+        use chrono::{Duration, Local, NaiveTime, TimeZone};
+        let dir = temp("by-day");
+        let store = Store::open_in(&dir).unwrap();
+        let conn = connect(store.path()).unwrap();
+        let noon = |back: i64| {
+            let day = Local::now().date_naive() - Duration::days(back);
+            Local.from_local_datetime(&day.and_time(NaiveTime::from_hms_opt(12, 0, 0).unwrap())).earliest().unwrap().timestamp_millis()
+        };
+        for (project, at) in [("/p", noon(0)), ("/p", noon(0)), ("/p", noon(2)), ("/p", noon(3)), ("/p", noon(4)), ("/q", noon(0))] {
+            conn.execute(
+                "INSERT INTO turns (thread, project, agent, started_at, ended_at, input, output, cache_read, cache_write, cost, adds, dels, files, allowed, denied, stop)
+                 VALUES (1, ?1, 'Claude', ?2, ?2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 'finished')",
+                params![project, at],
+            )
+            .unwrap();
+        }
+        assert_eq!(turns_by_day(store.path(), "/p", 4).unwrap(), vec![1, 1, 0, 2], "its own, and none from before");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

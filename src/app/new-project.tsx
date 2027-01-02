@@ -13,6 +13,9 @@ export function NewProject({ anchor }: { anchor: RefObject<HTMLElement | null> }
   const { newProject, newFolders } = useChrome();
   const [name, setName] = useState("");
   const input = useRef<HTMLInputElement>(null);
+  // The system's folder picker takes the window's focus, which would close the
+  // popover and lose what's picked: it stays open until the picker is done.
+  const picking = useRef(false);
   const folders = newFolders;
 
   useEffect(() => {
@@ -33,7 +36,10 @@ export function NewProject({ anchor }: { anchor: RefObject<HTMLElement | null> }
   };
 
   const pick = async () => {
+    if (picking.current) return;
+    picking.current = true;
     const picked = await pickFiles({ directory: true, multiple: true, title: "Add folder" }).catch(() => null);
+    picking.current = false;
     add(Array.isArray(picked) ? picked : picked ? [picked] : []);
   };
 
@@ -49,7 +55,7 @@ export function NewProject({ anchor }: { anchor: RefObject<HTMLElement | null> }
   };
 
   return (
-    <Popover open={newProject} anchor={anchor.current} onClose={close} side="right" align="start" gap={8} className="new-project">
+    <Popover open={newProject} anchor={anchor.current} onClose={() => !picking.current && close()} side="right" align="start" gap={8} className="new-project">
       <div className="new-project-title">New project</div>
       <TextInput
         ref={input}

@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, expect, test } from "vitest";
-import { exists, read, settings, sleep, start, until, write, type Page, type Started, type StartOptions } from "./harness/index.ts";
+import { demo, exists, git, read, settings, sleep, start, turn, until, write, type Page, type Started, type StartOptions } from "./harness/index.ts";
 
 let s: Started | null = null;
 afterEach(async () => {
@@ -199,6 +199,57 @@ test("a project's menu offers the pictures in its files as its icon", async () =
   await page.gone(`${TILE} img`);
   expect(await icon()).toBe(null);
   await until("the icon to be forgotten", () => settings(config).projects.every((p: any) => typeof p === "string" || !p.icon));
+});
+
+test("resting on a project shows its folders, two weeks of turns and its latest commits", async () => {
+  s = await start({
+    name: "files",
+    before: (_, [project]) => {
+      for (let i = 1; i <= 6; i++) git(project, "commit", "-q", "--allow-empty", "-m", `change ${i}`);
+    },
+  });
+  const { page, project } = s;
+  const id = (await page.invoke<{ id: number; path: string | null }[]>("projects")).find((p) => p.path === project)!.id;
+  await turn(page, project, "hello");
+  await until("the turn to be counted", async () => (await page.invoke<{ days: number[] }>("project_glance", { project: id })).days.at(-1) === 1);
+
+  await page.hover(TILE);
+  await sleep(600);
+  expect(await page.count(".project-card"), "it waits a second").toBe(0);
+  await page.see(".project-card-commit", "change 6");
+  expect(await page.text(".project-card-name")).toBe("demo");
+  // Its top is level with the icon's, once it has faded in.
+  await sleep(300);
+  const [card, icon] = await page.eval((_, tile) => [".tooltip-card", `${tile} .face-tab`].map((q) => document.querySelector(q)!.getBoundingClientRect().top), TILE);
+  expect(card).toBeCloseTo(icon, 0);
+  expect(await page.texts(".project-card-leaf")).toEqual(["demo"]);
+  expect(await page.text(".project-card-label")).toContain("1 turn");
+  expect(await page.count(".project-card-days span")).toBe(14);
+  expect(await page.count(".project-card-days span:not([data-none])")).toBe(1);
+  expect(await page.texts(".project-card-subject")).toEqual(["change 6", "change 5", "change 4", "change 3", "change 2"]);
+  await page.eval((e2e, tile) => e2e.unhover(tile), TILE);
+  await page.gone(".project-card");
+});
+
+test("the rail's bar glides to the project picked", async () => {
+  s = await start({ name: "files", projects: (base) => [demo(base), demo(base, "other")] });
+  const { page } = s;
+  const seen = await page.evalAsync(async () => {
+    const bar = document.querySelector<HTMLElement>(".rail-active-bar")!;
+    const top = () => bar.getBoundingClientRect().top;
+    const from = top();
+    const next = [...document.querySelectorAll<HTMLElement>(".rail-project:not([data-active])")].at(-1)!;
+    next.click();
+    const tops: number[] = [];
+    for (let i = 0; i < 40; i++) {
+      await new Promise((r) => setTimeout(r, 16));
+      tops.push(top());
+    }
+    return { from, to: next.getBoundingClientRect().top + 11, tops, still: matchMedia("(prefers-reduced-motion: reduce)").matches };
+  });
+  expect(seen.tops.at(-1)).toBeCloseTo(seen.to, 0);
+  const [low, high] = [Math.min(seen.from, seen.to) + 1, Math.max(seen.from, seen.to) - 1];
+  if (!seen.still) expect(seen.tops.some((t) => t > low && t < high), JSON.stringify(seen)).toBe(true);
 });
 
 // Old: files_dragged_within_the_page_move

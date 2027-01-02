@@ -338,6 +338,61 @@ pub async fn icon_suggestions(app: State<'_, App>, project: ProjectId) -> Res<Ve
     tokio::task::spawn_blocking(move || chat_core::project_icon::suggest(&roots)).await.map_err(|e| e.to_string())
 }
 
+/// How many days a project's card counts, and how many commits it lists.
+const GLANCE_DAYS: usize = 14;
+const GLANCE_COMMITS: usize = 5;
+
+/// A project at a glance, for its card on the rail.
+#[derive(Debug, Serialize)]
+pub struct ProjectGlance {
+    /// Turns started each day, oldest first, today last.
+    days: Vec<u32>,
+    /// The latest across its folders, newest first.
+    commits: Vec<GlanceCommit>,
+}
+#[derive(Debug, Serialize)]
+pub struct GlanceCommit {
+    sha: String,
+    subject: String,
+    /// Seconds since the epoch.
+    time: i64,
+}
+
+#[tauri::command]
+pub async fn project_glance(app: State<'_, App>, project: ProjectId) -> Res<ProjectGlance> {
+    let (key, roots, db) = app
+        .with(|c| {
+            let p = c.projects.iter().find(|p| p.id == project)?;
+            Some((p.key(), p.roots(), c.store.as_ref().map(|s| s.path().to_path_buf())))
+        })
+        .ok_or("No such project.")?;
+    tokio::task::spawn_blocking(move || {
+        let days = match db {
+            Some(db) => chat_core::store::turns_by_day(&db, &key, GLANCE_DAYS).map_err(|e| format!("Couldn't read usage: {e}"))?,
+            None => vec![0; GLANCE_DAYS],
+        };
+        Ok(ProjectGlance { days, commits: latest_commits(&roots) })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// What's checked out in each folder, its latest commits together. A folder
+/// that isn't a repository has none, and two in one repository count once.
+fn latest_commits(roots: &[PathBuf]) -> Vec<GlanceCommit> {
+    let mut seen = std::collections::HashSet::new();
+    let mut commits: Vec<GlanceCommit> = roots
+        .iter()
+        .flat_map(|root| chat_core::git::log(root, GLANCE_COMMITS, Some("HEAD")).unwrap_or_default())
+        .filter(|c| seen.insert(c.sha.clone()))
+        .map(|c| GlanceCommit { sha: c.sha, subject: c.subject, time: c.time })
+        .collect();
+    // Stable, so commits made in the same second keep their order.
+    commits.sort_by_key(|c| std::cmp::Reverse(c.time));
+    commits.truncate(GLANCE_COMMITS);
+    commits
+}
+
 #[tauri::command]
 pub fn instruction_files(app: State<'_, App>, project: ProjectId) -> Vec<(PathBuf, &'static str)> {
     app.with(|c| c.instruction_files(project))

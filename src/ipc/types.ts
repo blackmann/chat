@@ -470,6 +470,14 @@ export interface Found {
   more: number;
 }
 
+/** A project at a glance, for its card on the rail. */
+export interface ProjectGlance {
+  /** Turns started each of the last 14 days, oldest first, today last. */
+  days: number[];
+  /** The latest few across its folders, newest first. */
+  commits: { sha: string; subject: string; /** Seconds since the epoch. */ time: number }[];
+}
+
 export interface IconSuggestion {
   path: Path;
   kind: string;

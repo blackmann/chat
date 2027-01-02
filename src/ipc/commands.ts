@@ -10,6 +10,7 @@ import type {
   FileRead,
   Found,
   IconSuggestion,
+  ProjectGlance,
   MainAsk,
   Outcome,
   Path,
@@ -85,6 +86,7 @@ export const addFolders = (project: ProjectId, folders: Path[]) => invoke<void>(
 export const removeFolder = (project: ProjectId, folder: Path) => invoke<void>("remove_folder", { project, folder });
 export const setProjectIcon = (project: ProjectId, icon: Path | null) => invoke<void>("set_project_icon", { project, icon });
 export const iconSuggestions = (project: ProjectId) => invoke<IconSuggestion[]>("icon_suggestions", { project });
+export const projectGlance = (project: ProjectId) => invoke<ProjectGlance>("project_glance", { project });
 /** AGENTS.md, CLAUDE.md and the global ones, with where each is from. */
 export const instructionFiles = (project: ProjectId) => invoke<[Path, string][]>("instruction_files", { project });
 
