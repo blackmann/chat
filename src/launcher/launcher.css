@@ -20,6 +20,7 @@
   box-shadow: var(--shadow-lg);
   overflow: hidden;
   font-family: var(--ui-font);
+  font-weight: var(--ui-weight);
   font-size: var(--ui-size);
   color: var(--text);
 }

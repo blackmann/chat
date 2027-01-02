@@ -38,7 +38,7 @@
 .dash-12 { font-size: calc(var(--ui-size) * 12 / 13); }
 .dash-muted { color: var(--muted); }
 .dash-quiet { color: var(--quiet); }
-.dash-strong { font-weight: 600; }
+.dash-strong { font-weight: var(--ui-semibold); }
 .dash-grow { flex: 1; min-width: 0; }
 .dash-flex { display: flex; align-items: center; }
 .dash-truncate { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -59,7 +59,7 @@
 }
 .dash-notice-title {
   font-size: calc(var(--ui-size) * 15 / 13);
-  font-weight: 600;
+  font-weight: var(--ui-semibold);
 }
 .dash-notice-body {
   max-width: 420px;
@@ -85,7 +85,7 @@
 }
 .dash-lede b {
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--ui-semibold);
 }
 .dash-ranges {
   flex-shrink: 0;
@@ -130,11 +130,11 @@
   align-items: baseline;
   margin-top: 2px;
   font-size: calc(var(--ui-size) * 24 / 13);
-  font-weight: 600;
+  font-weight: var(--ui-semibold);
 }
 .dash-figure-unit {
   font-size: calc(var(--ui-size) * 13 / 13);
-  font-weight: 400;
+  font-weight: var(--ui-weight);
   color: var(--muted);
 }
 
@@ -147,7 +147,7 @@
 }
 .dash-heading {
   font-size: calc(var(--ui-size) * 13 / 13);
-  font-weight: 600;
+  font-weight: var(--ui-semibold);
 }
 .dash-sub {
   font-size: calc(var(--ui-size) * 12 / 13);
@@ -230,7 +230,7 @@
 }
 .dash-stat-value {
   font-size: calc(var(--ui-size) * 17 / 13);
-  font-weight: 600;
+  font-weight: var(--ui-semibold);
 }
 .dash-streak-bar {
   margin-top: 5px;
@@ -292,7 +292,7 @@
 }
 .dash-clock-value {
   font-size: calc(var(--ui-size) * 15 / 13);
-  font-weight: 600;
+  font-weight: var(--ui-semibold);
 }
 .dash-fact {
   display: flex;
@@ -374,7 +374,7 @@
 }
 .dash-end-value {
   font-size: calc(var(--ui-size) * 11 / 13);
-  font-weight: 600;
+  font-weight: var(--ui-semibold);
 }
 .dash-readout {
   position: absolute;
@@ -448,7 +448,7 @@
 }
 .dash-model-share {
   font-size: calc(var(--ui-size) * 13 / 13);
-  font-weight: 600;
+  font-weight: var(--ui-semibold);
 }
 .dash-swatch {
   flex-shrink: 0;
@@ -507,7 +507,7 @@
 }
 .dash-trio-title {
   font-size: calc(var(--ui-size) * 12 / 13);
-  font-weight: 600;
+  font-weight: var(--ui-semibold);
 }
 .dash-hit {
   position: absolute;
@@ -525,12 +525,12 @@
   display: flex;
   align-items: baseline;
   font-size: calc(var(--ui-size) * 38 / 13);
-  font-weight: 600;
+  font-weight: var(--ui-semibold);
   line-height: 1.05;
 }
 .dash-cache-pct {
   font-size: calc(var(--ui-size) * 15 / 13);
-  font-weight: 400;
+  font-weight: var(--ui-weight);
   color: var(--muted);
 }
 .dash-cache-bar {
@@ -560,7 +560,7 @@
 .dash-record-value {
   margin: 4px 0 2px;
   font-size: calc(var(--ui-size) * 20 / 13);
-  font-weight: 600;
+  font-weight: var(--ui-semibold);
 }
 .dash-link {
   margin-top: 6px;

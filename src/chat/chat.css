@@ -70,6 +70,9 @@
   /* No bounce past the end: following it would fight the bounce, and the view jumps. */
   overscroll-behavior-y: none;
 }
+.chat-rows-clip {
+  overflow: clip;
+}
 .chat-rows {
   width: 100%;
 }
@@ -92,6 +95,11 @@
 .chat-fade {
   --fade-page: var(--background);
   --fade-size: 48px;
+}
+/* Over the edge by a pixel, onto the page's own colour: where the edge falls
+ * between two, a sliver of text showed below the fade. */
+.chat-fade[data-edge="bottom"] {
+  bottom: -1px;
 }
 
 .chat-flags {
@@ -521,7 +529,7 @@
   border-color: transparent;
   background: var(--blue);
   color: var(--primary-text);
-  font-weight: 500;
+  font-weight: var(--ui-medium);
 }
 .chat-button[data-primary]:hover {
   background: var(--blue);
@@ -860,6 +868,7 @@
   border: 1px solid var(--popover-border);
   box-shadow: var(--shadow-md);
   font-family: var(--ui-font);
+  font-weight: var(--ui-weight);
   font-size: var(--ui-12);
   color: var(--text);
   cursor: pointer;
@@ -880,6 +889,7 @@
   border: 1px solid var(--popover-border);
   box-shadow: var(--shadow-lg);
   font-family: var(--ui-font);
+  font-weight: var(--ui-weight);
   font-size: var(--ui-size);
 }
 .chat-comment-box textarea {
@@ -899,7 +909,7 @@
   background: var(--blue);
   color: var(--primary-text);
   font-size: var(--ui-12);
-  font-weight: 500;
+  font-weight: var(--ui-medium);
   cursor: pointer;
 }
 
@@ -936,7 +946,7 @@
   flex: 1;
   min-width: 0;
   font-size: var(--chat-15);
-  font-weight: 500;
+  font-weight: var(--ui-medium);
 }
 .chat-pane-state {
   font-size: var(--chat-12);

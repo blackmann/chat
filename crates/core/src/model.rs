@@ -567,6 +567,8 @@ pub struct Thread {
     turn_cost: f64,
     /// Finished turns not yet saved to the stats.
     pub finished: Vec<TurnRecord>,
+    /// The model that did most of the last turn to report one, by id.
+    pub last_model: Option<String>,
     /// The thread that handed this one its task (`delegate_task`), by saved id,
     /// and the top of that chain. `None` for threads the person started.
     pub parent: Option<i64>,
@@ -656,6 +658,7 @@ impl Thread {
             turn_spent: None,
             turn_cost: 0.,
             finished: Vec::new(),
+            last_model: None,
             parent: None,
             root: None,
             hidden: false,
@@ -924,6 +927,10 @@ impl Thread {
         if models.is_empty() && spent.tokens.total() > 0 {
             let model = self.settings.iter().find(|s| s.role == Role::Model).map(|s| s.current_name().to_string());
             models.push((model.unwrap_or_else(|| "Unknown".into()), spent.tokens));
+        }
+        // Side jobs and subagents may run on others: the one that wrote most is the turn's.
+        if let Some((model, _)) = models.iter().max_by_key(|(_, n)| n.output) {
+            self.last_model = Some(model.clone());
         }
         self.finished.push(TurnRecord {
             started_at,

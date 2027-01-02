@@ -113,6 +113,7 @@ function useFonts() {
     const set = (name: string, value: string | number | null | undefined, unit = "") => (value == null || value === "" ? root.removeProperty(name) : root.setProperty(name, `${value}${unit}`));
     set("--ui-font", settings?.ui_font ? `"${settings.ui_font}", system-ui, sans-serif` : null);
     set("--ui-size", settings?.ui_font_size, "px");
+    set("--ui-weight", settings?.ui_font_weight);
     set("--mono-font", settings?.mono_font ? `"${settings.mono_font}", Menlo, monospace` : null);
     set("--mono-size", settings?.mono_font_size, "px");
     set("--mono-weight", settings?.mono_font_weight);

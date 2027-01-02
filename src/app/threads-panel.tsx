@@ -4,10 +4,11 @@
 // title. Threads left alone for days fade back; a right click opens one in
 // a window of its own.
 import { useEffect, useRef, useState } from "react";
-import { ipc, isBusy, useSettings, type Found, type Settings, type ThreadState, type ThreadSummary } from "../ipc";
-import { Button, Icon, MenuButton, ScrollArea, SearchInput, Spinner, Tooltip, useContextMenu } from "../ui";
+import { ipc, isBusy, useSettings, type AgentSpec, type Found, type Settings, type ThreadState, type ThreadSummary } from "../ipc";
+import { Button, Icon, type IconName, MenuButton, ScrollArea, SearchInput, Spinner, Tooltip, useContextMenu } from "../ui";
 import { keysFor } from "./commands";
 import { revealParagraph } from "../chat";
+import { agentGlyph } from "../composer/footer";
 import { useCurrent } from "./current";
 import { openDetached } from "./menus";
 import { goToThread, newThread, selectThread } from "./workspace";
@@ -123,15 +124,23 @@ export function ThreadsPanel() {
 
 const STATE_WORD: Record<ThreadState, string> = { Running: "Working", Waiting: "Waiting for your answer", Done: "Finished", Failed: "Failed", Idle: "Idle" };
 
-/** A thread's state as a small leading mark. */
-export function StateMark({ state, unread }: { state: ThreadState; unread: boolean }) {
+/** The icon of whose model the last turn ran on, else of the thread's agent:
+ *  the thread may have been handed to another since. */
+function threadGlyph(model: string | null, agent: AgentSpec | undefined): IconName {
+  if (model && /opus|sonnet|haiku|fable|claude/i.test(model)) return "claude";
+  if (model && /gpt|codex/i.test(model)) return "open-ai";
+  return agentGlyph(agent);
+}
+
+/** A thread's state as a small leading mark: once finished, its agent's icon, blue while unread. */
+export function StateMark({ state, unread, glyph }: { state: ThreadState; unread: boolean; glyph: IconName }) {
   switch (state) {
     case "Running":
       return <Spinner size={11} />;
     case "Waiting":
       return <Icon name="circle-dot" size={13} className="blue" />;
     case "Done":
-      return <span className="state-done" data-unread={unread || undefined} />;
+      return <Icon name={glyph} size={13} className={`state-done ${unread ? "blue" : "quiet"}`} />;
     case "Idle":
       return <Icon name="circle-dashed" size={13} className="quiet" />;
     case "Failed":
@@ -140,14 +149,15 @@ export function StateMark({ state, unread }: { state: ThreadState; unread: boole
 }
 
 function ThreadRow({ thread: t, active }: { thread: ThreadSummary; active: boolean }) {
+  const settings = useSettings();
   const stale = !active && !t.unread && !isBusy(t.state) && t.active_at != null && Date.now() - t.active_at > STALE_THREAD_MS;
   const menu = useContextMenu(() => [{ label: "Open in new window", icon: "external-link", onSelect: () => openDetached({ thread: t.id, project: t.project }) }], { width: 180 });
   return (
     <>
-      <Tooltip content={`${t.agent_name} · ${STATE_WORD[t.state]}`} side="right">
+      <Tooltip content={[t.agent_name, t.model, STATE_WORD[t.state]].filter(Boolean).join(" · ")} side="right">
         <div className="thread-row" data-active={active || undefined} data-stale={stale || undefined} role="button" onClick={() => selectThread(t.id)} onContextMenu={menu.onContextMenu}>
           <span className="thread-mark">
-            <StateMark state={t.state} unread={t.unread} />
+            <StateMark state={t.state} unread={t.unread} glyph={threadGlyph(t.model, settings?.agents[t.agent])} />
           </span>
           <span className="thread-title">{t.title}</span>
           {t.children_running > 0 && <span className="thread-children">{t.children_running} running</span>}

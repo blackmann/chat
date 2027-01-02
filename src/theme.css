@@ -126,6 +126,11 @@
    */
   --ui-font: system-ui, -apple-system, "Segoe UI", sans-serif;
   --ui-size: 13px;
+  --ui-weight: 400;
+  /* Emphasis, as steps over the interface's weight so it stands out at any. */
+  --ui-medium: min(900, calc(var(--ui-weight) + 100));
+  --ui-semibold: min(900, calc(var(--ui-weight) + 200));
+  --ui-bold: min(900, calc(var(--ui-weight) + 300));
   --mono-font: Menlo, Consolas, ui-monospace, monospace;
   --mono-size: 12px;
   --mono-weight: 400;
@@ -189,6 +194,7 @@ body {
 body {
   font-family: var(--ui-font);
   font-size: var(--ui-size);
+  font-weight: var(--ui-weight);
   line-height: 1.3;
   color: var(--text);
   background: var(--chrome);

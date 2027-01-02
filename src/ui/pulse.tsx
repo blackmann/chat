@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 interface Props {
   /** Any CSS colour; orange, for an agent at work, by default. */
@@ -16,8 +16,10 @@ interface Props {
  * before the next beat.
  */
 export function Pulse({ color = "var(--orange)", active = true, children, size = 8 }: Props) {
+  // The halo starts as big as its core: 8px smaller than it ends. A count pill is 14px tall.
+  const core = children ? 14 : size;
   return (
-    <span className="pulse" data-active={active || undefined} style={{ color }}>
+    <span className="pulse" data-active={active || undefined} style={{ color, "--pulse-from": core / (core + 8) } as CSSProperties}>
       {children ?? <span className="pulse-dot" style={{ width: size, height: size }} />}
     </span>
   );

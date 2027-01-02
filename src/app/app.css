@@ -18,6 +18,7 @@ html[data-layered] body {
   background: var(--chrome);
   color: var(--text);
   font-family: var(--ui-font);
+  font-weight: var(--ui-weight);
   font-size: var(--ui-size);
   --title-padding: 80px;
   /* Until the layout's first frame. */
@@ -116,7 +117,7 @@ html[data-dragging] * {
   border: 0;
   border-radius: 5px;
   background: transparent;
-  font-weight: 500;
+  font-weight: var(--ui-medium);
   white-space: nowrap;
 }
 .brand:hover,
@@ -180,11 +181,11 @@ html[data-dragging] * {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 500;
+  font-weight: var(--ui-medium);
   color: var(--muted);
 }
 .title-overview {
-  font-weight: 500;
+  font-weight: var(--ui-medium);
 }
 /* Over the crumb's joint, which reaches under the switcher when the side
    panel is narrow and would paint out the pill's corner. */
@@ -318,7 +319,7 @@ html[data-dragging] * {
 }
 .tab[data-chat] .tab-label {
   max-width: none;
-  font-weight: 600;
+  font-weight: var(--ui-semibold);
 }
 .tab[data-stale] .tab-label {
   text-decoration: line-through;
@@ -626,7 +627,7 @@ html[data-dragging] * {
   justify-content: center;
   color: var(--hue);
   font-size: var(--ui-11);
-  font-weight: 600;
+  font-weight: var(--ui-semibold);
 }
 .tile-mark {
   position: absolute;
@@ -652,7 +653,7 @@ html[data-dragging] * {
   background: var(--blue);
   color: var(--primary-text);
   font-size: calc(var(--ui-size) * 9 / 13);
-  font-weight: 700;
+  font-weight: var(--ui-bold);
 }
 .tile-badge[data-working] {
   background: var(--orange);
@@ -710,7 +711,7 @@ html[data-dragging] * {
   background: var(--muted);
   color: var(--chrome);
   font-size: calc(var(--ui-size) * 9 / 13);
-  font-weight: 700;
+  font-weight: var(--ui-bold);
 }
 /* The folded projects slide down out of the tile, and back up into it. */
 .rail-folded {
@@ -797,7 +798,7 @@ html[data-dragging] * {
   align-items: center;
   justify-content: center;
   font-size: 9px;
-  font-weight: 600;
+  font-weight: var(--ui-semibold);
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
@@ -894,7 +895,7 @@ html[data-dragging] * {
 .working-heading {
   padding: 6px 8px 4px;
   font-size: var(--ui-11);
-  font-weight: 500;
+  font-weight: var(--ui-medium);
   color: var(--quiet);
 }
 .working-rule {
@@ -968,7 +969,7 @@ html[data-dragging] * {
 .new-project-title {
   padding: 0 4px;
   font-size: var(--ui-12);
-  font-weight: 500;
+  font-weight: var(--ui-medium);
   color: var(--muted);
 }
 .new-project-folders {
@@ -1057,7 +1058,7 @@ html[data-dragging] * {
 .threads-day {
   padding: 14px 12px 4px;
   font-size: var(--ui-11);
-  font-weight: 500;
+  font-weight: var(--ui-medium);
   color: var(--quiet);
 }
 .threads-day[data-first] {
@@ -1103,16 +1104,6 @@ html[data-dragging] * {
   font-size: var(--ui-11);
   color: var(--quiet);
 }
-.state-done {
-  width: 6px;
-  height: 6px;
-  margin: 3.5px;
-  border-radius: 50%;
-  background: var(--quiet);
-}
-.state-done[data-unread] {
-  background: var(--blue);
-}
 .thread-hits {
   margin: 0 4px 4px;
   padding: 0 8px 0 30px;
@@ -1137,7 +1128,7 @@ html[data-dragging] * {
 .thread-hit mark {
   background: none;
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--ui-semibold);
 }
 .thread-hits-more {
   padding: 0 4px;
@@ -1167,7 +1158,7 @@ html[data-dragging] * {
 }
 .side-title {
   flex: 1;
-  font-weight: 600;
+  font-weight: var(--ui-semibold);
 }
 .side-body {
   position: relative;
@@ -1272,7 +1263,7 @@ html[data-dragging] * {
 .meter-used {
   font-size: calc(var(--ui-size) * 17 / 13);
   line-height: 1.1;
-  font-weight: 500;
+  font-weight: var(--ui-medium);
 }
 .meter-bar {
   height: 18px;
@@ -1542,7 +1533,7 @@ html[data-dragging] * {
   min-width: 0;
 }
 .detached-name {
-  font-weight: 500;
+  font-weight: var(--ui-medium);
   white-space: nowrap;
 }
 .detached-detail {
@@ -1557,16 +1548,18 @@ html[data-dragging] * {
   display: flex;
   padding: 0 6px 6px;
 }
-/* The window's tabs, under its title bar (a press there moves the window; tabs drag on their own). */
+/* The window's tabs, under its title bar (a press there moves the window; tabs
+ * drag on their own): pills like the main window's, in line with the sheet. */
 .popout-strip {
   height: 34px;
   flex-shrink: 0;
   display: flex;
+  gap: 4px;
+  padding: 0 6px 6px;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
   background: var(--chrome);
-  border-bottom: 1px solid var(--border);
 }
 .popout-strip::-webkit-scrollbar {
   display: none;
@@ -1580,8 +1573,8 @@ html[data-dragging] * {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 4px 0 12px;
-  border-right: 1px solid var(--border);
+  padding: 0 5px 0 8px;
+  border-radius: 8px;
   color: var(--muted);
   white-space: nowrap;
   cursor: pointer;
@@ -1589,6 +1582,9 @@ html[data-dragging] * {
 .popout-tab:hover,
 .popout-tab[data-active] {
   color: var(--text);
+}
+.popout-tab:hover {
+  background: var(--hover);
 }
 .popout-tab[data-active] {
   background: var(--background);

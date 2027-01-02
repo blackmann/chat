@@ -136,6 +136,8 @@ pub struct Settings {
     /// Base sizes for interface copy and monospace content; unset means the default.
     pub ui_font_size: Option<f32>,
     pub mono_font_size: Option<f32>,
+    /// The interface font's weight, 100 to 900; unset means regular (400).
+    pub ui_font_weight: Option<u16>,
     /// The code font's weight, 100 to 900; unset means regular (400).
     pub mono_font_weight: Option<u16>,
     /// The font and size of open files and diffs; unset follows the code font.
@@ -274,6 +276,7 @@ impl Settings {
         settings.mono_font_size = settings.mono_font_size.filter(|size| size.is_finite() && (10.0..=16.0).contains(size));
         settings.editor_font_size = settings.editor_font_size.filter(|size| size.is_finite() && (10.0..=16.0).contains(size));
         settings.terminal_font_size = settings.terminal_font_size.filter(|size| size.is_finite() && (10.0..=18.0).contains(size));
+        settings.ui_font_weight = settings.ui_font_weight.filter(|w| (100..=900).contains(w) && w % 100 == 0);
         settings.mono_font_weight = settings.mono_font_weight.filter(|w| (100..=900).contains(w) && w % 100 == 0);
         settings.tab_width = settings.tab_width.filter(|width| (1..=8).contains(width));
         settings.commit_box_height = settings.commit_box_height.filter(|h| h.is_finite() && *h >= COMMIT_BOX_MIN);

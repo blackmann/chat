@@ -203,6 +203,7 @@ impl Store {
                 thread.root = row.root;
                 thread.hidden = row.hidden;
                 thread.last_mode = row.last_mode;
+                thread.last_model = row.last_model;
                 thread.queued = row.queued.into();
                 if thread.state.busy() {
                     self.load_blocks(&mut thread);
@@ -216,7 +217,9 @@ impl Store {
     fn read_threads(&self, project: &str) -> rusqlite::Result<Vec<ThreadRow>> {
         let mut query = self.read.prepare_cached(
             "SELECT t.id, title, agent, state, unread, session, picks, worktrees, plan, usage, cost,
-                    turn_began, created_at, active_at, saved_at, parent, root, hidden, last_mode, queued
+                    turn_began, created_at, active_at, saved_at, parent, root, hidden, last_mode, queued,
+                    (SELECT m.model FROM turns r JOIN turn_models m ON m.turn = r.id
+                     WHERE r.thread = t.id ORDER BY r.id DESC, m.output DESC LIMIT 1)
              FROM threads t JOIN projects p ON p.id = t.project
              WHERE p.path = ?1 ORDER BY t.position",
         )?;
@@ -243,6 +246,7 @@ impl Store {
                 hidden: r.get(17)?,
                 last_mode: r.get(18)?,
                 queued: parse(json(19)?).unwrap_or_default(),
+                last_model: r.get(20)?,
             })
         })?;
         rows.collect()
@@ -331,6 +335,36 @@ impl Store {
             })
             .collect();
         Plan { saved_at: now, projects, limits: std::mem::take(&mut self.limits), tasks: Vec::new() }
+    }
+
+    /// Each agent's last saved reading of the windows that haven't reset by `now`
+    /// (Unix seconds), to show until the agent reports again.
+    pub fn load_limits(&mut self, now: i64) -> Vec<(String, RateLimit)> {
+        let read = || -> rusqlite::Result<Vec<LimitRow>> {
+            // By row rather than time: two readings can share a millisecond.
+            let mut q = self.read.prepare(
+                "SELECT at, agent, window, status, used, resets_at FROM limits WHERE rowid IN (SELECT max(rowid) FROM limits GROUP BY agent, window)",
+            )?;
+            let rows = q.query_map([], |r| {
+                Ok(LimitRow { at: r.get(0)?, agent: r.get(1)?, window: r.get(2)?, status: r.get(3)?, used: r.get(4)?, resets_at: r.get(5)? })
+            })?;
+            rows.collect()
+        };
+        let rows = read().unwrap_or_else(|e| {
+            eprintln!("chat: can't read the saved usage limits: {e}");
+            Vec::new()
+        });
+        let mut out = Vec::new();
+        for row in rows.into_iter().filter(|r| r.resets_at.is_some_and(|at| at > now)) {
+            let status = match row.status.as_str() {
+                "warning" => LimitStatus::Warning,
+                "rejected" => LimitStatus::Rejected,
+                _ => LimitStatus::Allowed,
+            };
+            out.push((row.agent.clone(), RateLimit { window: row.window.clone(), status, used: row.used, resets_at: row.resets_at }));
+            self.last_limits.insert((row.agent.clone(), row.window.clone()), row);
+        }
+        out
     }
 
     /// Keep an agent's usage limit readings for the next save, those that changed.
@@ -495,6 +529,7 @@ struct ThreadRow {
     hidden: bool,
     last_mode: Option<String>,
     queued: Vec<crate::model::QueuedMessage>,
+    last_model: Option<String>,
 }
 
 /// Everything one save writes. Plain data, so it can cross to the thread that
@@ -1020,7 +1055,7 @@ mod tests {
             started_at: 1_000,
             ended_at: 61_000,
             tokens,
-            models: vec![("claude-opus-5-5".into(), tokens)],
+            models: vec![("claude-haiku-5-5".into(), Tokens { output: 5, ..tokens }), ("claude-opus-5-5".into(), tokens)],
             cost: 0.5,
             currency: Some("USD".into()),
             tools: vec![("Edit".into(), 3, 1)],
@@ -1047,11 +1082,18 @@ mod tests {
         assert_eq!(h.turns.len(), 1);
         let t = &h.turns[0];
         assert_eq!((t.thread, t.project.as_str(), t.tokens, t.cost), (projects[0].threads[0].stored, "", tokens, 0.5));
-        assert_eq!(t.models, vec![("claude-opus-5-5".to_string(), tokens)]);
+        assert_eq!(t.models, vec![("claude-haiku-5-5".to_string(), Tokens { output: 5, ..tokens }), ("claude-opus-5-5".to_string(), tokens)]);
         assert_eq!(t.tools, vec![("Edit".to_string(), 3, 1)]);
         assert_eq!((t.adds, t.dels, t.files, t.allowed, t.denied), (12, 4, 2, 2, 1));
         assert_eq!(h.limits.iter().map(|l| l.used).collect::<Vec<_>>(), [Some(40.), Some(41.)], "only changes");
         assert_eq!(h.titles.get(&t.thread.unwrap()).map(String::as_str), Some("Count tokens"));
+
+        // The next launch starts from the last reading, until its window resets.
+        let mut next = Store::open_in(&dir).unwrap();
+        assert_eq!(next.load_limits(8), [("Claude".to_string(), limit(41.))]);
+        assert_eq!(next.load_limits(9), []);
+        let threads = next.load(&Project::chats(), &agents, 0, &mut 0);
+        assert_eq!(threads[0].last_model.as_deref(), Some("claude-opus-5-5"), "the one that wrote most");
 
         // A deleted thread's id isn't handed out again: its turns would follow.
         projects[0].threads.clear();

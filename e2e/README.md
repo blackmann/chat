@@ -2,10 +2,13 @@
 
 The real app, driven as a person drives it: a debug build of the Tauri binary with the built interface inside it, a settings folder and Git projects made for each test, and the stand-in agent (`scripts/mock-agent.py`). Tests reach the app through its debug socket (`src-tauri/src/debug.rs`), which runs JavaScript in a window's interface, so clicks, keys and drags are events dispatched in the page. Nothing moves the system's pointer, types on its keyboard or takes focus (`CHAT_NO_FOCUS=1`), so the suite can run while you work.
 
+On the Mac nothing shows on screen either (`CHAT_HEADLESS=1`, debug builds only): WKWebView has no headless mode, so the windows are real and draw as usual, but are see-through, let clicks by, and have no Dock icon. To watch a test, or an app kept up with `dev/up.ts`, set `CHAT_E2E_SHOW=1`.
+
 ```sh
 pnpm test:e2e                 # build (interface into e2e/.dist, app into target/e2e), then run everything
 pnpm test:e2e:run             # run on the last build
 pnpm test:e2e:run git.e2e.ts -t "submodule"   # one file, one test
+CHAT_E2E_SHOW=1 pnpm test:e2e:run git.e2e.ts  # with its windows on screen
 ```
 
 The build is apart from `tauri dev`'s (`CARGO_TARGET_DIR=target/e2e`), and the interface is compiled into the binary, so rebuild after changing either side. Unit tests (`pnpm test`) never see these files.

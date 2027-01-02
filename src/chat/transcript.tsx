@@ -18,6 +18,9 @@ const ESTIMATE = 56;
 const OVERSCAN = 700;
 /** How tall the fades are where the thread runs under the title or the composer. */
 const FADE = 48;
+/** A message sent moves the thread up to make room: how long that takes, and how long after sending it's looked for. */
+const GLIDE = 280;
+const GLIDE_WAIT = 800;
 export const FOOTER = "footer";
 
 export interface TranscriptHandle {
@@ -96,6 +99,26 @@ export function Transcript({ scope, rows, renderRow, footer, handle, onLayout }:
   const drawnRows = useRef({ start, end });
   drawnRows.current = { start, end };
 
+  // Sending brings the message in under the thread, which glides up rather
+  // than jumping: drawn where it was, then eased to where the end now is.
+  const shownTop = useRef(0);
+  const glideUntil = useRef(0);
+  const glide = useCallback((el: HTMLElement) => {
+    const moved = el.scrollTop - shownTop.current;
+    shownTop.current = el.scrollTop;
+    const rows = content.current;
+    if (!moved || !rows || !follow.current || performance.now() > glideUntil.current) return;
+    // Coming back from far up is a jump, as ever.
+    if (Math.abs(moved) > el.clientHeight || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // The composer empties and the message lands a moment apart: carry on from where the last move had got to.
+    const from = moved + new DOMMatrix(getComputedStyle(rows).transform).m42;
+    rows.getAnimations().forEach((a) => a.cancel());
+    rows.animate([{ transform: `translateY(${from}px)` }, { transform: "none" }], { duration: GLIDE, easing: "cubic-bezier(0.25, 1, 0.5, 1)" }).onfinish = () => laidOut.current?.();
+  }, []);
+  // Marks over the text are placed by where it's drawn: again once it's still.
+  const laidOut = useRef(onLayout);
+  laidOut.current = onLayout;
+
   const pinEnd = useCallback(() => {
     const el = scroller.current;
     if (el && follow.current) {
@@ -103,8 +126,9 @@ export function Transcript({ scope, rows, renderRow, footer, handle, onLayout }:
       // scrolling fights WebKit's own scrolling, and the view jumps.
       if (el.scrollHeight - el.clientHeight - el.scrollTop > 1) el.scrollTop = el.scrollHeight;
       lastTop.current = el.scrollTop;
+      glide(el);
     }
-  }, []);
+  }, [glide]);
 
   // Rows measured as they draw; one above the view that changes size moves the view with it.
   const observer = useMemo(
@@ -223,7 +247,9 @@ export function Transcript({ scope, rows, renderRow, footer, handle, onLayout }:
       following: () => follow.current,
       follow() {
         follow.current = true;
+        glideUntil.current = 0;
         pinEnd();
+        glideUntil.current = performance.now() + GLIDE_WAIT;
         setVersion((v) => v + 1);
       },
       drawn: (index) => index >= drawnRows.current.start && index < drawnRows.current.end,
@@ -250,6 +276,7 @@ export function Transcript({ scope, rows, renderRow, footer, handle, onLayout }:
           if (atEnd) follow.current = true;
           else if (el.scrollTop < lastTop.current - 1) follow.current = false;
           lastTop.current = el.scrollTop;
+          glide(el);
           setTop(el.scrollTop);
         }}
         onMouseDown={(e) => {
@@ -257,25 +284,28 @@ export function Transcript({ scope, rows, renderRow, footer, handle, onLayout }:
           if (row && e.button === 0) setPin(Number(row.dataset.row));
         }}
       >
-        <div ref={content} className="chat-rows" style={{ paddingTop: offsets[start], paddingBottom: total - offsets[end] }}>
-          {keys.slice(start, end).map((key, n) => {
-            const i = start + n;
-            const row = rows[i];
-            return (
-              <div
-                key={key}
-                ref={observe}
-                className="chat-row"
-                data-key={key}
-                data-row={i}
-                data-block={row && row.kind === "block" ? row.index : undefined}
-              >
-                <div className="chat-column" data-first={i === 0 || undefined} data-footer={!row || undefined}>
-                  {row ? renderRow(row, i) : footer}
+        {/* Clipped, so rows drawn lower as they glide don't make the thread longer. */}
+        <div className="chat-rows-clip">
+          <div ref={content} className="chat-rows" style={{ paddingTop: offsets[start], paddingBottom: total - offsets[end] }}>
+            {keys.slice(start, end).map((key, n) => {
+              const i = start + n;
+              const row = rows[i];
+              return (
+                <div
+                  key={key}
+                  ref={observe}
+                  className="chat-row"
+                  data-key={key}
+                  data-row={i}
+                  data-block={row && row.kind === "block" ? row.index : undefined}
+                >
+                  <div className="chat-column" data-first={i === 0 || undefined} data-footer={!row || undefined}>
+                    {row ? renderRow(row, i) : footer}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       </div>
       <div className="scroll-fade chat-fade" data-edge="top" style={{ opacity: Math.min(1, above / FADE) }} />

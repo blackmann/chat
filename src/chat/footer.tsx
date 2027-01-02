@@ -109,7 +109,7 @@ export function Footer({ view }: { view: ThreadView }) {
             <span style={{ color: "var(--amber)", display: "inline-flex" }}>
               <Icon name="file-diff" />
             </span>
-            <span style={{ fontWeight: 500 }}>{`${changes.length} file${changes.length === 1 ? "" : "s"} changed`}</span>
+            <span style={{ fontWeight: "var(--ui-medium)" }}>{`${changes.length} file${changes.length === 1 ? "" : "s"} changed`}</span>
             <Stat adds={adds} dels={dels} />
             <span style={{ flex: 1 }} />
             <button type="button" className="chat-button" onClick={() => chat.actions.reviewChanges?.(meta.id)}>

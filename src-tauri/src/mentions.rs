@@ -182,8 +182,8 @@ pub async fn mention_index(app: State<'_, App>, project: ProjectId) -> Res<Vec<C
 pub struct Dropped {
     /// What the chip shows: the original's name.
     pub name: String,
-    /// What the chip stands for: the original, or the images folder's copy of
-    /// one macOS would clear from its temporary folder.
+    /// What the chip stands for: the original, or the copy kept of one macOS
+    /// would clear from its temporary folder.
     pub path: PathBuf,
     pub dir: bool,
     pub sent: String,
@@ -213,10 +213,11 @@ fn primary_of(app: &App, project: Option<ProjectId>) -> Option<PathBuf> {
 }
 
 /// Dropped or attached files and folders, as chips for `project`.
-#[tauri::command]
+/// Off the main thread, as a recording's copy can take a while on another disk.
+#[tauri::command(async)]
 pub fn mention_paths(app: State<'_, App>, project: Option<ProjectId>, paths: Vec<PathBuf>) -> Vec<Dropped> {
     let root = primary_of(&app, project);
-    dropped(&paths, root.as_deref(), chat_core::agent::keep_dropped_image)
+    dropped(&paths, root.as_deref(), chat_core::agent::keep_dropped_file)
 }
 
 /// What a paste brings that isn't text.
@@ -237,7 +238,7 @@ pub fn paste_attachments(app: State<'_, App>, project: Option<ProjectId>, text: 
     let files = chat_core::pasteboard::files();
     if !files.is_empty() {
         let root = primary_of(&app, project);
-        return Some(Pasted::Files { files: dropped(&files, root.as_deref(), chat_core::agent::keep_dropped_image) });
+        return Some(Pasted::Files { files: dropped(&files, root.as_deref(), chat_core::agent::keep_dropped_file) });
     }
     if text.as_deref().is_some_and(chat_core::pasteboard::prefers_text) {
         return None;

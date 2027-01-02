@@ -381,6 +381,79 @@ describe("the transcript", () => {
     }
   });
 
+  test("the thread stays put while a draft of several lines is typed", async () => {
+    const { page, project } = s;
+    await scrollTo(page, "end");
+    await atEnd(page);
+    await focusComposer(page);
+    for (const chip of [false, true]) {
+      await clearDraft(page);
+      if (chip) {
+        const at = await page.eval(() => {
+          const r = document.querySelector('.pane[data-kind="chat"]:not([hidden]) .composer')!.getBoundingClientRect();
+          return { x: r.left + r.width / 2, y: r.top + 30 };
+        });
+        await page.evalAsync(
+          (e2e, label, position, path) => e2e.invoke("plugin:event|emit_to", { target: { kind: "Webview", label }, event: "tauri://drag-drop", payload: { paths: [path], position } }).then(() => true),
+          page.label,
+          at,
+          `${project}/src/util.rs`,
+        );
+        await page.see(`${COMPOSER} .composer-chip`);
+      }
+      const lines = () => page.eval((_, c) => document.querySelector(`${c} .cm-content`)!.getBoundingClientRect().height, COMPOSER);
+      const one = await lines();
+      for (let i = 0; i < 40 && (await lines()) < one * 1.5; i++) await page.type(COMPOSER, "words that ");
+      expect(await lines(), "the draft wraps").toBeGreaterThan(one * 1.5);
+      await sleep(200);
+      // Read as each key is taken, before the next draw could put it right.
+      const moved = await page.eval((e2e, c) => {
+        const el = document.querySelector<HTMLElement>('.pane[data-kind="chat"]:not([hidden]) .chat-scroller')!;
+        return [..."on mac"].map((key) => {
+          const top = el.scrollTop;
+          e2e.cmType(c, key);
+          return el.scrollTop - top;
+        });
+      }, COMPOSER);
+      expect(moved, chip ? "with a chip" : "with words alone").toEqual([0, 0, 0, 0, 0, 0]);
+    }
+    await clearDraft(page);
+  });
+
+  test("a message sent glides the thread up from where it was, and ends at its end", async () => {
+    const { page, project } = s;
+    await scrollTo(page, "end");
+    await page.wait("the end to be drawn", () => {
+      const el = document.querySelector<HTMLElement>('.pane[data-kind="chat"]:not([hidden]) .chat-scroller')!;
+      const footer = el.querySelector(".chat-column[data-footer]");
+      return !!footer && Math.abs(footer.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom) < 2;
+    });
+    await page.eval(() => {
+      const w = window as any;
+      const rows = document.querySelector<HTMLElement>('.pane[data-kind="chat"]:not([hidden]) .chat-rows')!;
+      const all = rows.querySelectorAll<HTMLElement>(".chat-row[data-block]");
+      const last = all[all.length - 1];
+      const animate = rows.animate.bind(rows);
+      w.__glide = { before: last.getBoundingClientRect().top, starts: [] as number[] };
+      rows.animate = (...args) => {
+        const a = animate(...args);
+        w.__glide.starts.push(last.getBoundingClientRect().top);
+        return a;
+      };
+      w.__glide.now = () => last.getBoundingClientRect().top;
+    });
+    await send(page, "explain it");
+    const glide = await until("the thread to glide", async () => {
+      const g = await page.eval(() => ({ before: (window as any).__glide.before as number, starts: (window as any).__glide.starts as number[] }));
+      return g.starts.length ? g : null;
+    });
+    expect(Math.abs(glide.starts[0] - glide.before), "it starts from where it was drawn").toBeLessThan(3);
+    await settled(page, project);
+    await page.wait("the glide to end", () => !document.querySelector('.pane[data-kind="chat"]:not([hidden]) .chat-rows')!.getAnimations().length);
+    expect(await page.eval(() => (window as any).__glide.now() as number), "and moves up").toBeLessThan(glide.before - 20);
+    expect((await place(page)).atEnd).toBe(true);
+  });
+
   // Old: threads_keep_their_scroll_place
   test("threads keep their scroll place", async () => {
     const { page } = s;

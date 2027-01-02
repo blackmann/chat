@@ -64,7 +64,7 @@
 }
 .mission-title {
   font-size: calc(var(--ui-size) * 13 / 13);
-  font-weight: 600;
+  font-weight: var(--ui-semibold);
 }
 .mission-sub {
   font-size: calc(var(--ui-size) * 11 / 13);

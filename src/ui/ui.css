@@ -89,6 +89,7 @@
   flex-direction: column;
   color: var(--text);
   font-family: var(--ui-font);
+  font-weight: var(--ui-weight);
   font-size: var(--ui-size);
   outline: none;
   /* The drop draws a 1px border round the menu: keep the contents clear of it. */
@@ -288,6 +289,7 @@
   border-radius: var(--radius);
   box-shadow: var(--shadow-md);
   font-family: var(--ui-font);
+  font-weight: var(--ui-weight);
   font-size: var(--ui-size);
   line-height: 1.25;
   pointer-events: none;
@@ -426,7 +428,7 @@
 .button[data-variant="primary"] {
   background: var(--blue);
   color: var(--primary-text);
-  font-weight: 500;
+  font-weight: var(--ui-medium);
 }
 .button[data-variant="primary"]:hover:not(:disabled) {
   background: color-mix(in srgb, var(--blue) 90%, transparent);
@@ -438,7 +440,7 @@
 .button[data-variant="danger"] {
   background: var(--red);
   color: var(--primary-text);
-  font-weight: 500;
+  font-weight: var(--ui-medium);
 }
 .button[data-variant="danger"]:hover:not(:disabled) {
   background: color-mix(in srgb, var(--red) 90%, transparent);
@@ -485,7 +487,10 @@
   border-radius: 50%;
   background: currentColor;
 }
-/* The halo: swells 4px out of its core and fades over the whole beat, eased as chrome.rs did. */
+/* The halo: swells 4px out of its core and fades over the whole beat, eased as
+ * chrome.rs did. Only by transform and opacity, which the compositor runs
+ * together: sized by its inset, the page redrew it a few frames after the
+ * opacity had started over, and it flashed at full size on every beat. */
 .pulse[data-active]::before {
   content: "";
   position: absolute;
@@ -500,17 +505,17 @@
   position: relative;
 }
 @keyframes pulse {
-  0% { inset: 0; opacity: 0.5; }
-  10% { inset: -1.08px; opacity: 0.427; }
-  20% { inset: -1.95px; opacity: 0.358; }
-  30% { inset: -2.63px; opacity: 0.293; }
-  40% { inset: -3.14px; opacity: 0.232; }
-  50% { inset: -3.5px; opacity: 0.177; }
-  60% { inset: -3.74px; opacity: 0.126; }
-  70% { inset: -3.89px; opacity: 0.082; }
-  80% { inset: -3.97px; opacity: 0.045; }
-  90% { inset: -4px; opacity: 0.016; }
-  100% { inset: -4px; opacity: 0; }
+  0% { transform: scale(calc(1 - (1 - var(--pulse-from)) * 1)); opacity: 0.5; }
+  10% { transform: scale(calc(1 - (1 - var(--pulse-from)) * 0.729)); opacity: 0.427; }
+  20% { transform: scale(calc(1 - (1 - var(--pulse-from)) * 0.512)); opacity: 0.358; }
+  30% { transform: scale(calc(1 - (1 - var(--pulse-from)) * 0.343)); opacity: 0.293; }
+  40% { transform: scale(calc(1 - (1 - var(--pulse-from)) * 0.216)); opacity: 0.232; }
+  50% { transform: scale(calc(1 - (1 - var(--pulse-from)) * 0.125)); opacity: 0.177; }
+  60% { transform: scale(calc(1 - (1 - var(--pulse-from)) * 0.064)); opacity: 0.126; }
+  70% { transform: scale(calc(1 - (1 - var(--pulse-from)) * 0.027)); opacity: 0.082; }
+  80% { transform: scale(calc(1 - (1 - var(--pulse-from)) * 0.008)); opacity: 0.045; }
+  90% { transform: scale(calc(1 - (1 - var(--pulse-from)) * 0.001)); opacity: 0.016; }
+  100% { transform: scale(calc(1 - (1 - var(--pulse-from)) * 0)); opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .pulse[data-active]::before {
@@ -606,6 +611,7 @@
 
 .kbd {
   font-family: var(--ui-font);
+  font-weight: var(--ui-weight);
   font-size: var(--ui-12);
   color: var(--muted);
   letter-spacing: 0.02em;
@@ -627,6 +633,7 @@
   background: var(--background);
   color: var(--muted);
   font-family: var(--ui-font);
+  font-weight: var(--ui-weight);
   font-size: var(--ui-11);
 }
 
@@ -666,7 +673,7 @@
   color: var(--quiet);
 }
 .empty-state-title {
-  font-weight: 500;
+  font-weight: var(--ui-medium);
 }
 .empty-state-detail {
   max-width: 420px;
@@ -727,7 +734,7 @@
   pointer-events: none;
   transition: opacity 60ms linear;
   --fade: linear-gradient(
-    to bottom,
+    var(--fade-toward),
     var(--fade-page) 0%,
     color-mix(in srgb, var(--fade-page) 98%, transparent) 8.3%,
     color-mix(in srgb, var(--fade-page) 92.6%, transparent) 16.7%,
@@ -741,12 +748,14 @@
 }
 .scroll-fade[data-edge="top"] {
   top: 0;
+  --fade-toward: to bottom;
   background: var(--fade);
 }
+/* Drawn upwards rather than flipped, so its edge rounds to pixels as the list's does. */
 .scroll-fade[data-edge="bottom"] {
   bottom: 0;
+  --fade-toward: to top;
   background: var(--fade);
-  transform: scaleY(-1);
 }
 
 /* An edge to drag: nothing until the pointer reaches it, then a line. */
@@ -1167,7 +1176,7 @@
 .dialog-title {
   margin: 0;
   font-size: var(--ui-size);
-  font-weight: 600;
+  font-weight: var(--ui-semibold);
   line-height: 1.35;
 }
 .dialog-detail {
@@ -1208,6 +1217,6 @@
   background: var(--orange);
   color: var(--primary-text);
   font-size: 9px;
-  font-weight: 600;
+  font-weight: var(--ui-semibold);
   line-height: 1;
 }

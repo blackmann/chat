@@ -113,8 +113,10 @@ export function tabTip(kind: TabKind, ctx: NameContext): string {
       const [name, k] = tabName(kind, ctx);
       return k ? `${k} subagent · ${name}` : `Subagent · ${name}`;
     }
-    case "browser":
-      return page(kind.id)?.url ?? "Browser";
+    case "browser": {
+      const url = page(kind.id)?.url ?? "Browser";
+      return url === "about:blank" ? "New tab" : url;
+    }
   }
 }
 

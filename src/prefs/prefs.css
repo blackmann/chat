@@ -62,7 +62,7 @@
   flex: 1;
   min-width: 0;
   font-size: calc(var(--ui-size) * 15 / 13);
-  font-weight: 600;
+  font-weight: var(--ui-semibold);
 }
 .prefs-reset,
 .prefs-label {
@@ -213,7 +213,7 @@
   gap: 2px;
 }
 .prefs-row-title {
-  font-weight: 500;
+  font-weight: var(--ui-medium);
 }
 .prefs-row-description {
   font-size: calc(var(--ui-size) * 12.5 / 13);
@@ -239,7 +239,7 @@
   padding-top: 180px;
 }
 .prefs-none-title {
-  font-weight: 500;
+  font-weight: var(--ui-medium);
 }
 
 .prefs-preview {

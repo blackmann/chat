@@ -14,6 +14,9 @@ const RIM: f64 = 6.;
 /// Open the window, or bring it forward if it's open.
 pub fn open(app: &AppHandle) -> tauri::Result<()> {
     if let Some(window) = app.get_webview_window(LABEL) {
+        if crate::window::quiet() {
+            return Ok(());
+        }
         let _ = window.unminimize();
         let _ = window.show();
         return window.set_focus();
@@ -25,11 +28,16 @@ pub fn open(app: &AppHandle) -> tauri::Result<()> {
         .min_inner_size(SIDEBAR + 560., 360.)
         .minimizable(false)
         .focused(!crate::window::quiet())
+        .visible(!crate::window::headless())
         .center();
     // The sidebar reaches up beside the traffic lights, as in the main window.
     #[cfg(target_os = "macos")]
     let builder = builder.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
-    builder.build()?;
+    let window = builder.build()?;
+    if crate::window::headless() {
+        crate::layers::draw_unseen(window.as_ref());
+        crate::window::order_in_unseen(&window.as_ref().window())?;
+    }
     Ok(())
 }
 

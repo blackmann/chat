@@ -141,10 +141,19 @@ impl App {
         let mut projects = vec![Project::chats()];
         projects.extend(settings.projects.iter().filter(|p| p.path.is_dir()).cloned().map(Project::open));
         let mut next_thread = 0;
-        let store = Store::open();
+        let mut store = Store::open();
         if let Some(store) = &store {
             for project in &mut projects {
                 project.threads = store.load(project, &settings.agents, settings.agent, &mut next_thread);
+            }
+        }
+        // What was last reported shows until each agent is asked again.
+        let mut limits: HashMap<usize, HashMap<String, RateLimit>> = HashMap::new();
+        if let Some(store) = &mut store {
+            for (name, limit) in store.load_limits(chrono::Utc::now().timestamp()) {
+                if let Some(agent) = settings.agents.iter().position(|a| a.name == name) {
+                    limits.entry(agent).or_default().insert(limit.window.clone(), limit);
+                }
             }
         }
         let tasks = store.as_ref().map(|s| s.load_tasks()).unwrap_or_default();
@@ -159,7 +168,7 @@ impl App {
                 tasks,
                 waits: Vec::new(),
                 waits_watched: false,
-                limits: HashMap::new(),
+                limits,
                 windows: HashMap::new(),
                 returns: HashMap::new(),
                 watched: HashMap::new(),

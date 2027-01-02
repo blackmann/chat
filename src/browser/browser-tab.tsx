@@ -55,6 +55,7 @@ function Toolbar({ id }: { id: number }) {
     if (view.url === "about:blank") field.current?.focus();
   }, [id]);
 
+  const blank = view.url === "about:blank";
   const act = (action: string) => invoke("page_action", { id, action }).catch(() => {});
   const go = () => {
     invoke<string>("page_navigate", { id, input: address })
@@ -93,16 +94,17 @@ function Toolbar({ id }: { id: number }) {
   };
 
   return (
-    <div className="browser-toolbar">
-      <Button variant="ghost" size="sm" icon="arrow-left" tooltip="Back" onClick={() => act("back")} />
-      <Button variant="ghost" size="sm" icon="arrow-right" tooltip="Forward" onClick={() => act("forward")} />
-      <Button variant="ghost" size="sm" icon={view.loading ? "x" : "rotate-ccw"} tooltip={view.loading ? "Stop" : "Reload"} onClick={() => act(view.loading ? "stop" : "reload")} />
+    <div className="browser-toolbar" data-blank={blank || undefined}>
+      <Button variant="ghost" size="md" icon="arrow-left" tooltip="Back" disabled={blank} onClick={() => act("back")} />
+      <Button variant="ghost" size="md" icon="arrow-right" tooltip="Forward" disabled={blank} onClick={() => act("forward")} />
+      <Button variant="ghost" size="md" disabled={blank} icon={view.loading ? "x" : "rotate-ccw"} tooltip={view.loading ? "Stop" : "Reload"} onClick={() => act(view.loading ? "stop" : "reload")} />
       <div className="browser-address">
+        <Icon name={blank || editing ? "search" : "globe"} size={13} className="browser-address-icon" />
         <TextInput
           ref={field}
           size="sm"
           value={address}
-          placeholder="Search or enter an address, a port (:3000) or a path"
+          placeholder="Search or enter an address"
           onChange={(e) => setAddress(e.target.value)}
           onFocus={(e) => {
             setEditing(true);
@@ -115,7 +117,7 @@ function Toolbar({ id }: { id: number }) {
       {view.notes > 0 && (
         <Button
           variant="ghost"
-          size="sm"
+          size="md"
           icon="message"
           tooltip="Go to the message"
           onClick={() => {
@@ -126,11 +128,16 @@ function Toolbar({ id }: { id: number }) {
           {`${view.notes} in chat`}
         </Button>
       )}
-      <Button ref={sizes} variant="ghost" size="sm" icon={deviceGlyph(view.device)} tooltip={menu ? undefined : "Screen size"} selected={menu} onClick={() => setMenu(!menu)}>
-        {view.label}
-      </Button>
-      <MenuPopover open={menu} anchor={sizes.current} entries={entries} width={240} align="end" onClose={() => setMenu(false)} />
-      <IconToggle icon="crosshair" size="xs" on={view.annotating} tooltip={view.annotating ? "Stop annotating" : "Annotate"} onClick={() => invoke("page_annotate", { id, on: !view.annotating }).catch(() => {})} />
+      {/* Nothing to size or annotate until there's a page. */}
+      {!blank && (
+        <>
+          <Button ref={sizes} variant="ghost" size="md" icon={deviceGlyph(view.device)} tooltip={menu ? undefined : "Screen size"} selected={menu} onClick={() => setMenu(!menu)}>
+            {view.label}
+          </Button>
+          <MenuPopover open={menu} anchor={sizes.current} entries={entries} width={240} align="end" onClose={() => setMenu(false)} />
+          <IconToggle icon="crosshair" size="md" on={view.annotating} tooltip={view.annotating ? "Stop annotating" : "Annotate"} onClick={() => invoke("page_annotate", { id, on: !view.annotating }).catch(() => {})} />
+        </>
+      )}
     </div>
   );
 }
@@ -214,47 +221,47 @@ function StartPage({ id }: { id: number }) {
   const go = (url: string) => invoke("page_navigate", { id, input: url }).catch(() => {});
   return (
     <div className="browser-start">
-      <Icon name="globe" size={28} className="quiet" />
-      <div className="browser-start-title">Open a page</div>
-      <div className="browser-start-hint">Type an address above, a port like :3000, or a path in the project.</div>
-      {start.canvases.length > 0 && (
-        <div className="browser-start-list">
-          <div className="browser-start-hint">Canvases</div>
-          {start.canvases.map((c) => (
-            <button key={c.dir} type="button" className="browser-start-item" onClick={() => void openCanvasHere(id, c, go)}>
-              <Icon name={canvasGlyph(c)} size={14} className="muted" />
-              <span className="browser-start-name">{c.name}</span>
-              <span className="grow" />
-              <span className="browser-start-hint">{c.detail}</span>
-            </button>
-          ))}
+      <div className="browser-start-column">
+        <div className="browser-start-title">Open a page</div>
+        <div className="browser-start-lead">
+          Type an address above, a port like <code>:3000</code>, or a path in the project.
         </div>
-      )}
-      {start.servers.length > 0 && (
-        <div className="browser-start-list">
-          <div className="browser-start-hint">Running in this project</div>
-          {start.servers.map((s) => (
-            <div key={s.port} role="button" tabIndex={0} className="browser-start-item" onClick={() => void go(`http://localhost:${s.port}`)}>
-              <span className="browser-server-dot" />
-              <span className="browser-start-name mono">{`localhost:${s.port}`}</span>
-              <span className="grow" />
-              <span className="browser-start-hint">{`${s.command} · ${s.place}`}</span>
-              <span className="browser-server-stop">
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  icon="stop"
-                  tooltip="Stop server"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void stopServer(pid, s).then(again);
-                  }}
-                />
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
+        {start.servers.length > 0 && (
+          <div className="browser-start-list">
+            <div className="browser-start-heading">Running in this project</div>
+            {start.servers.map((s) => (
+              <div key={s.port} className="browser-start-row">
+                <button type="button" className="browser-start-item" onClick={() => void go(`http://localhost:${s.port}`)}>
+                  <span className="browser-start-tile">
+                    <span className="browser-server-dot" />
+                  </span>
+                  <span className="browser-start-name mono">{`localhost:${s.port}`}</span>
+                  <span className="browser-start-hint">{`${s.command} · ${s.place}`}</span>
+                </button>
+                <span className="browser-server-stop">
+                  <Button variant="ghost" size="md" icon="stop" tooltip="Stop server" onClick={() => void stopServer(pid, s).then(again)} />
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+        {start.canvases.length > 0 && (
+          <div className="browser-start-list">
+            <div className="browser-start-heading">Canvases</div>
+            {start.canvases.map((c) => (
+              <div key={c.dir} className="browser-start-row">
+                <button type="button" className="browser-start-item" onClick={() => void openCanvasHere(id, c, go)}>
+                  <span className="browser-start-tile">
+                    <Icon name={canvasGlyph(c)} size={15} />
+                  </span>
+                  <span className="browser-start-name">{c.name}</span>
+                  <span className="browser-start-hint">{c.detail}</span>
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

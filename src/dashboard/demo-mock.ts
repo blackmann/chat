@@ -24,6 +24,7 @@ export const settings: Settings = {
   mono_font: null,
   ui_font_size: null,
   mono_font_size: null,
+  ui_font_weight: null,
   mono_font_weight: null,
   editor_font: null,
   editor_font_size: null,

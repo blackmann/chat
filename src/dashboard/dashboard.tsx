@@ -448,7 +448,7 @@ function Projects({ s }: { s: Stats }) {
                 {rest ? "" : i + 1}
               </div>
               <div className="dash-grow">
-                <div className="dash-truncate" style={{ fontWeight: 500 }}>
+                <div className="dash-truncate" style={{ fontWeight: "var(--ui-medium)" }}>
                   {p.name}
                 </div>
                 {detail && <div className="dash-small dash-quiet dash-truncate">{detail}</div>}

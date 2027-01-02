@@ -79,7 +79,7 @@ function fixture(root: string): Snapshot {
       entry("assets/icon.png", " ", "M", null, null),
       entry("src/git/git.css", "?", "?", null, [780, 0]),
       entry("README.md", " ", "D", null, [0, 41]),
-      entry("vendor/gpui-kit", " ", "M", null, null, { submodule: { modified: true, untracked: false, ahead: 2, behind: 0, unstaged_commit: true } }),
+      entry("vendor/ui-kit", " ", "M", null, null, { submodule: { modified: true, untracked: false, ahead: 2, behind: 0, unstaged_commit: true } }),
     ],
     upstream: "origin/tauri-port",
     ahead: 2,
@@ -96,7 +96,7 @@ function fixture(root: string): Snapshot {
     ],
     local_branches: ["tauri-port", "main", "feat/lsp", "fix/toasts-under-wry"],
     detached: false,
-    submodules: [`${root}/vendor/gpui-kit`],
+    submodules: [`${root}/vendor/ui-kit`],
     head_branches: [],
     remote_branches: ["origin/main", "origin/tauri-port", "origin/release/0.3"],
   };

@@ -494,6 +494,9 @@ impl Browser {
             .add_child(builder, LogicalPosition::new(-(parked.0 + 100.), 0.), LogicalSize::new(parked.0, parked.1))
             .map_err(|e| e.to_string())?;
         native::adopt(&webview, id, &crate::window::ui_label(window), parked);
+        if crate::window::headless() {
+            crate::layers::draw_unseen(&webview);
+        }
         Ok(webview)
     }
 

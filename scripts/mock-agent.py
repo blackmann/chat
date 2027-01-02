@@ -380,6 +380,13 @@ def main():
                                      "content": {"type": "text", "text": "Steered: " + prompt + "\n"}})
                 else:
                     send({"id": rid, "result": {"outcome": "promptRequired", "reason": "noRunningTurn"}})
+        elif method == "quota/status":
+            # What's used before any turn here, as Claude's and Codex's adapters answer it.
+            at = lambda secs: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + secs))
+            send({"id": rid, "result": {"pools": [{"poolId": "plan", "state": "available", "meters": [
+                {"meterId": "five_hour", "usedPercent": 42, "window": "PT5H", "resetsAt": at(2.6 * 3600)},
+                {"meterId": "seven_day", "usedPercent": 23, "window": "P7D", "resetsAt": at(4.2 * 86400)},
+            ]}]}})
         elif method == "session/cancel":
             cancelled.set()
         elif method == "session/set_config_option":

@@ -236,7 +236,7 @@ export function AskCard({ ask, thread }: { ask: Ask; thread: ThreadId | null }) 
           return (
             <div key={q.field} className="chat-ask-question">
               <div className="chat-ask-heading">
-                {q.title && <span style={{ fontWeight: 500 }}>{q.title}</span>}
+                {q.title && <span style={{ fontWeight: "var(--ui-medium)" }}>{q.title}</span>}
                 {q.required && <span style={{ color: "var(--quiet)" }}>required</span>}
               </div>
               {q.prompt && choiceKind && (several || !q.title) && <div className="chat-ask-prompt">{q.prompt}</div>}

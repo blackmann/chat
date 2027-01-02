@@ -123,6 +123,19 @@ describe("threads", () => {
     await page.seeText("explain the newer one", '.pane[data-kind="chat"] .chat-user');
   });
 
+  test("each finished thread leads with its agent's icon, and knows its last turn's model after a restart", async () => {
+    const { app, project } = s;
+    const icons = (page: Page) => page.count(".thread-row svg.state-done");
+    const check = async (page: Page) => {
+      expect((await threadsOf(page, project)).map((t) => t.model)).toEqual(["mock-large", "mock-large"]);
+      expect(await icons(page)).toBe(2);
+    };
+    await check(app.main);
+    await app.relaunch();
+    await app.main.see(".thread-row .state-done");
+    await check(app.main);
+  });
+
   // Old: restart_resumes_the_last_project_and_thread
   test("a restart opens on the project and thread that were on show", async () => {
     const { app } = s;

@@ -51,11 +51,15 @@ pub fn run() {
     startup::prepare();
     // Before any webview: the interface lets clicks through to pages under it.
     layers::init();
+    #[cfg(target_os = "macos")]
+    if window::quiet() {
+        layers::mac::never_activate();
+    }
     let builder = tauri::Builder::default();
     // Launched while someone works in another app, dev runs can stay behind it.
     #[cfg(target_os = "macos")]
     let builder = builder.activate_ignoring_other_apps(!window::quiet());
-    builder
+    let app = builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -282,8 +286,18 @@ pub fn run() {
         }
         })
         .build(tauri::generate_context!())
-        .expect("the app to build")
-        .run(|handle, event| match event {
+        .expect("the app to build");
+    // Before it runs, so there's never a Dock icon, nor a way to come forward.
+    #[cfg(target_os = "macos")]
+    let app = {
+        let mut app = app;
+        if window::headless() {
+            app.set_activation_policy(tauri::ActivationPolicy::Prohibited);
+            layers::mac::stay_awake();
+        }
+        app
+    };
+    app.run(|handle, event| match event {
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             RunEvent::Opened { urls } => {
                 let paths: Vec<_> = urls.iter().filter_map(|u| u.to_file_path().ok()).collect();

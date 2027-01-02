@@ -94,6 +94,19 @@ pub fn forget(label: &str) {
     VIEWS.lock().unwrap_or_else(|e| e.into_inner()).retain(|_, l| l != label);
 }
 
+/// Keep a webview drawing and its timers running in a window no one can see (headless runs).
+pub fn draw_unseen<R: Runtime>(webview: &Webview<R>) {
+    let r = webview.with_webview(|_w| {
+        #[cfg(target_os = "macos")]
+        unsafe {
+            mac::draw_unseen(_w.inner().cast())
+        }
+    });
+    if let Err(e) = r {
+        eprintln!("draw unseen: {e}")
+    }
+}
+
 /// A PNG of a page webview's contents (WKWebView takeSnapshot). Calls back on the main thread.
 pub fn snapshot<R: Runtime>(page: &Webview<R>, done: impl FnOnce(Result<Vec<u8>, String>) + Send + 'static) {
     let done = Mutex::new(Some(done));
@@ -175,6 +188,64 @@ pub mod mac {
                 let zero = objc2_foundation::NSEdgeInsets { top: 0., left: 0., bottom: 0., right: 0. };
                 let _: () = msg_send![view, setObscuredContentInsets: zero];
             }
+        }
+    }
+
+    /// WebKit pauses animation frames and slows timers in covered windows, and a
+    /// see-through one counts: have this view not ask.
+    pub unsafe fn draw_unseen(view: *mut AnyObject) {
+        unsafe {
+            if msg_send![view, respondsToSelector: sel!(_setWindowOcclusionDetectionEnabled:)] {
+                let _: () = msg_send![view, _setWindowOcclusionDetectionEnabled: false];
+            }
+        }
+    }
+
+    /// Order `window` in, see-through and out of the way of clicks, Mission Control and ⌘ `.
+    pub unsafe fn order_in_unseen(window: *mut AnyObject) {
+        /// NSWindowCollectionBehaviorTransient | NSWindowCollectionBehaviorIgnoresCycle.
+        const OUT_OF_THE_WAY: usize = 1 << 3 | 1 << 6;
+        unsafe {
+            let _: () = msg_send![window, setAlphaValue: 0f64];
+            let _: () = msg_send![window, setIgnoresMouseEvents: true];
+            let _: () = msg_send![window, setCollectionBehavior: OUT_OF_THE_WAY];
+            let _: () = msg_send![window, orderBack: std::ptr::null::<AnyObject>()];
+        }
+    }
+
+    /// Have the app's own asks to come forward do nothing. wry activates the app
+    /// as it makes a window's webview, and tao as it focuses a window, whatever
+    /// the builders were told, taking the keys from whoever's typing elsewhere.
+    pub fn never_activate() {
+        unsafe extern "C-unwind" fn activate(_: *mut AnyObject, _: Sel) {}
+        unsafe extern "C-unwind" fn activate_ignoring(_: *mut AnyObject, _: Sel, _: objc2::runtime::Bool) {}
+        type Activate = unsafe extern "C-unwind" fn(*mut AnyObject, Sel);
+        type Ignoring = unsafe extern "C-unwind" fn(*mut AnyObject, Sel, objc2::runtime::Bool);
+        unsafe {
+            let class = AnyClass::get(c"NSApplication").expect("AppKit");
+            let replace = |sel: Sel, ours: objc2::runtime::Imp| {
+                let method = ffi::class_getInstanceMethod(class, sel);
+                // `activate` is macOS 14's.
+                if !method.is_null() {
+                    ffi::method_setImplementation(method.cast_mut(), ours);
+                }
+            };
+            replace(sel!(activate), std::mem::transmute::<Activate, objc2::runtime::Imp>(activate));
+            replace(sel!(activateIgnoringOtherApps:), std::mem::transmute::<Ignoring, objc2::runtime::Imp>(activate_ignoring));
+        }
+    }
+
+    /// Keep macOS from napping the app, which it does to those with nothing on screen.
+    pub fn stay_awake() {
+        /// NSActivityUserInitiatedAllowingIdleSystemSleep.
+        const ACTIVITY: u64 = 0x00EF_FFFF;
+        unsafe {
+            let class = AnyClass::get(c"NSProcessInfo").expect("Foundation");
+            let info: *mut AnyObject = msg_send![class, processInfo];
+            let reason = objc2_foundation::NSString::from_str("headless run");
+            let activity: Option<objc2::rc::Retained<AnyObject>> = msg_send![info, beginActivityWithOptions: ACTIVITY, reason: &*reason];
+            // Lasts as long as the app.
+            std::mem::forget(activity);
         }
     }
 

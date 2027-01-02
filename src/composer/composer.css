@@ -70,6 +70,7 @@
 
 .composer-input .cm-editor {
   font-family: var(--ui-font);
+  font-weight: var(--ui-weight);
   font-size: var(--composer-size);
   line-height: var(--composer-line);
   color: var(--text);
@@ -84,6 +85,10 @@
   /* Grows with the text, then scrolls. */
   max-height: calc(var(--composer-line) * var(--composer-rows));
   overflow-y: auto;
+  /* Lines wrap, so there's nothing to the side. Left to itself, WebKit kept
+     room for a sideways scrollbar and let it go on every key, and the thread
+     above jumped by its height. */
+  overflow-x: hidden;
   overscroll-behavior: contain;
 }
 /* Room for the caret at the start of a line: it's drawn a hair left of the
@@ -277,7 +282,7 @@
   align-items: center;
   gap: 2px;
   font-size: calc(var(--ui-size) * 13 / 13);
-  font-weight: 500;
+  font-weight: var(--ui-medium);
   color: var(--blue);
 }
 .composer-effort-model {
@@ -289,7 +294,7 @@
   border-radius: 4px;
   background: transparent;
   font-size: var(--ui-11);
-  font-weight: 400;
+  font-weight: var(--ui-weight);
   color: var(--muted);
   cursor: pointer;
 }
@@ -364,6 +369,7 @@
   margin-left: 0.5em;
   color: var(--quiet);
   font-family: var(--ui-font);
+  font-weight: var(--ui-weight);
   font-size: var(--ui-size);
 }
 .composer-menu-kind {
@@ -408,6 +414,7 @@
   box-shadow: var(--shadow-lg);
   color: var(--text);
   font-family: var(--ui-font);
+  font-weight: var(--ui-weight);
   font-size: var(--ui-size);
 }
 .composer-card-comment {

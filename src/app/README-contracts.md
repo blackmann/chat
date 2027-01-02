@@ -169,7 +169,7 @@ Done/Failed.
 Shell mounts:
 - `preferences` command (⌘ ,): `run: openPreferences` from `src/prefs` (opens or focuses the window).
   The settings window handles `close_tab` (⌘ W), `toggle_threads` (⌘ B) and Esc itself via `onWindow("menu")`.
-- Fonts: `applyFonts(settings, root?)` from `src/prefs` sets --ui-font/--ui-size/--mono-*/--editor-*/
+- Fonts: `applyFonts(settings, root?)` from `src/prefs` sets --ui-font/--ui-size/--ui-weight/--mono-*/--editor-*/
   --terminal-* (same as app.tsx's `useFonts`; swap it in to share the fallback stacks).
 - Dashboard: replace app.tsx's placeholder body with `<Dashboard />` from `src/dashboard` inside the
   existing `.dashboard` sheet (it fills it and inherits its radius). "Open thread →" uses

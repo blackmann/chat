@@ -102,6 +102,7 @@ export function usePage(id: number): PageView | null {
 /** A page's name: its title, or where it is. */
 export function pageName(view: PageView | null): string {
   if (!view) return "Browser";
+  if (view.url === "about:blank") return "New tab";
   if (view.title.trim()) return view.title.trim();
   const rest = view.url.includes("://") ? view.url.slice(view.url.indexOf("://") + 3) : view.url;
   return rest.replace(/\/+$/, "") || "Browser";

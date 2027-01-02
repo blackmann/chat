@@ -60,6 +60,31 @@ describe("settings", () => {
     await until("the settings window to close", async () => (await app.windows()).windows.join() === "main");
   });
 
+  test("the interface font's weight is picked from a menu, and emphasis keeps a step over it", async () => {
+    const { app, page, config } = s;
+    await page.menu("preferences");
+    const prefs = await until("the settings window", async () => ((await app.windows()).webviews.includes("settings") ? app.page("settings") : null));
+    await prefs.ready();
+    const weights = (p: Page) => p.eval(() => [document.body, document.querySelector(".prefs-row-title")].map((e) => e && getComputedStyle(e).fontWeight));
+    await prefs.see('.prefs-row[data-row="Interface font weight"]');
+    expect(await weights(prefs)).toEqual(["400", "500"]);
+
+    const pick = async (name: string) => {
+      await prefs.click('button[aria-label="Interface font weight"]');
+      await prefs.click('[role="menuitemcheckbox"]', name);
+    };
+    await pick("Medium");
+    await until("the weight to be saved", () => settings(config).ui_font_weight === 500);
+    await until("the settings window to take it", async () => (await weights(prefs)).join() === "500,600");
+    await until("the main window to take it", async () => (await weights(page))[0] === "500");
+
+    await prefs.click("button", "Restore defaults");
+    await until("the weight to be cleared", () => settings(config).ui_font_weight == null);
+    await until("the default weight", async () => (await weights(prefs)).join() === "400,500");
+    await prefs.key("escape");
+    await until("the settings window to close", async () => (await app.windows()).windows.join() === "main");
+  });
+
   // Part of old searches_and_closes_settings
   test("unfolding from the search icon puts the keys in the search box", async () => {
     const { app, page } = s;
@@ -85,10 +110,11 @@ describe("usage", () => {
   // Old: opens_the_usage_widget
   test("the rail's battery opens the usage widget beside it", async () => {
     const { page, project } = s;
-    expect(await page.has(".usage-battery"), "no limits known yet").toBe(false);
+    // The agent is asked as its session opens, before anything is sent.
+    await page.see('.usage-battery[aria-label^="5-hour limit · 58% left"]', undefined, 60_000);
     await send(page, "explain it");
-    // The mock agent reports its limits when a turn ends.
-    await page.see(".usage-battery", undefined, 60_000);
+    // The mock agent reports them again when a turn ends.
+    await page.see('.usage-battery[aria-label^="5-hour limit · 48% left"]', undefined, 60_000);
     await settled(page, project);
     expect(await page.eval(() => document.querySelector(".usage-battery")!.getAttribute("aria-label"))).toMatch(/^5-hour limit · 48% left/);
 

@@ -71,6 +71,7 @@ export interface ThreadSummary {
   title: string;
   state: "Idle" | "Running" | "Waiting" | "Done" | "Failed";
   unread: boolean;
+  model: string | null;
   blank: boolean;
   hidden: boolean;
   parent: number | null;

@@ -448,6 +448,41 @@ impl RateLimit {
         limits
     }
 
+    /// Read the answer to ACP's `quota/status`: the plan's five-hour and weekly
+    /// windows. Claude's adapter keeps them in the pool `plan`, Codex's in
+    /// `codex`; the other pools (one model's week, extra credits) can run out
+    /// while the plan is fine, so they're left to the events that name them.
+    fn parse_quota(status: &serde_json::Value) -> Vec<Self> {
+        let pools = status.get("pools").and_then(|p| p.as_array()).into_iter().flatten();
+        pools
+            .filter(|p| matches!(p.get("poolId").and_then(|id| id.as_str()), Some("plan" | "codex")))
+            .filter_map(|p| p.get("meters")?.as_array())
+            .flatten()
+            .filter_map(|m| {
+                let text = |key: &str| m.get(key).and_then(|v| v.as_str());
+                // Claude also counts a week with overage included, which isn't the plan's own.
+                if text("meterId") == Some("seven_day_overage_included") {
+                    return None;
+                }
+                Some(Self {
+                    window: match text("window")? {
+                        "PT5H" => "five_hour",
+                        "P7D" => "seven_day",
+                        _ => return None,
+                    }
+                    .into(),
+                    status: match text("status") {
+                        Some("exceeded") => LimitStatus::Rejected,
+                        Some("warning") => LimitStatus::Warning,
+                        _ => LimitStatus::Allowed,
+                    },
+                    used: m.get("usedPercent").and_then(|u| u.as_f64()).map(|u| u.max(0.)),
+                    resets_at: text("resetsAt").and_then(|r| chrono::DateTime::parse_from_rfc3339(r).ok()).map(|r| r.timestamp()),
+                })
+            })
+            .collect()
+    }
+
     /// Shorter windows first: the five-hour one, then the weekly ones, then overage.
     pub fn rank(&self) -> u8 {
         match self.window.as_str() {
@@ -916,6 +951,21 @@ async fn run(
                     .and_then(|steering| steering["supported"].as_bool())
                     .unwrap_or(false),
             });
+            // Ask how much of the plan is used, so it shows before the first turn
+            // reports it. Agents that can't say answer with an error.
+            let quota = connection.send_request(UntypedMessage::new("quota/status", serde_json::json!({}))?);
+            {
+                let events = events.clone();
+                connection.spawn(async move {
+                    if let Ok(status) = quota.block_task().await {
+                        let limits = RateLimit::parse_quota(&status);
+                        if !limits.is_empty() {
+                            let _ = events.unbounded_send(Event::RateLimit(limits));
+                        }
+                    }
+                    Ok(())
+                })?;
+            }
             let mut commands = commands.lock().await;
             // Long requests run as tasks so commands (cancel above all) keep flowing.
             while let Some(command) = commands.next().await {
@@ -1294,12 +1344,39 @@ pub fn bracket_spaced_paths(text: &str) -> std::borrow::Cow<'_, str> {
 /// Images past this size are left where they are rather than copied.
 const MAX_KEPT_IMAGE: u64 = 32 * 1024 * 1024;
 
-/// A copy in the images folder of an image dropped from the temporary folder,
-/// which macOS clears: a screenshot dragged from its floating preview is one.
-/// The copy is still there when the agent reads it, and goes to the agent as
-/// the image itself. Images anywhere else keep their own path.
-pub fn keep_dropped_image(path: &Path) -> Option<PathBuf> {
-    keep_temp_image_in(path, &std::env::temp_dir(), &images_dir())
+/// A copy of a file dropped from the temporary folder, which macOS clears: a
+/// screenshot or a screen recording dragged from its floating preview is one.
+/// An image's copy goes in the images folder, and to the agent as the image
+/// itself. Anything else dragged from a preview keeps its name in the uploads
+/// folder: agents may not read macOS's folder of them, even before it's
+/// cleared. Files anywhere else keep their own path.
+pub fn keep_dropped_file(path: &Path) -> Option<PathBuf> {
+    let (temp, images) = (std::env::temp_dir(), images_dir());
+    keep_temp_image_in(path, &temp, &images).or_else(|| keep_temp_file_in(path, &temp, &images))
+}
+
+fn keep_temp_file_in(path: &Path, temp: &Path, images: &Path) -> Option<PathBuf> {
+    use std::hash::{Hash, Hasher};
+    let real = |p: &Path| dunce::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    if !real(path).starts_with(real(temp).join("TemporaryItems")) {
+        return None;
+    }
+    let meta = std::fs::metadata(path).ok().filter(|m| m.is_file())?;
+    // Named by what tells the file apart rather than its contents: recordings
+    // are big, and on the same disk the copy itself costs nothing.
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    (path, meta.len(), meta.modified().ok()).hash(&mut hash);
+    let copy = images.with_file_name("uploads").join(format!("{:016x}", hash.finish())).join(path.file_name()?);
+    if !copy.exists() {
+        std::fs::create_dir_all(copy.parent()?).ok()?;
+        // Whole or not at all: a copy cut short isn't taken for the file.
+        let part = copy.with_file_name(".part");
+        if std::fs::copy(path, &part).and_then(|_| std::fs::rename(&part, &copy)).is_err() {
+            let _ = std::fs::remove_file(&part);
+            return None;
+        }
+    }
+    Some(copy)
 }
 
 fn keep_temp_image_in(path: &Path, temp: &Path, dir: &Path) -> Option<PathBuf> {
@@ -1824,6 +1901,30 @@ mod tests {
     }
 
     #[test]
+    fn dropped_recordings_are_kept_under_their_name() {
+        let root = std::env::temp_dir().join(format!("chat-drop-recording-{}", std::process::id()));
+        let (temp, images) = (root.join("T"), root.join("images"));
+        let name = "Screen Recording 2027-01-02 at 3.33.53 PM.mov";
+        let recording = temp.join("TemporaryItems/NSIRD_screencaptureui_x").join(name);
+        std::fs::create_dir_all(recording.parent().unwrap()).unwrap();
+        std::fs::write(&recording, b"moov").unwrap();
+        std::fs::write(temp.join("notes.txt"), b"text").unwrap();
+
+        let copy = keep_temp_file_in(&recording, &temp, &images).expect("a recording is kept");
+        assert!(copy.starts_with(root.join("uploads")));
+        assert_eq!(copy.file_name().unwrap(), name);
+        assert_eq!(keep_temp_file_in(&recording, &temp, &images).as_ref(), Some(&copy), "dropped again, it's the same copy");
+        std::fs::remove_file(&recording).unwrap();
+        assert_eq!(std::fs::read(&copy).unwrap(), b"moov", "the copy outlives the temp file");
+        assert_eq!(std::fs::read_dir(copy.parent().unwrap()).unwrap().count(), 1, "nothing is left beside it");
+
+        assert_eq!(keep_temp_file_in(&recording, &temp, &images), None, "one already gone isn't");
+        assert_eq!(keep_temp_file_in(&temp.join("notes.txt"), &temp, &images), None, "other temporary files keep their path");
+        assert_eq!(keep_temp_file_in(copy.parent().unwrap(), &temp, &images), None, "nor are folders copied");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn web_images_are_fetched_once() {
         use sha2::Digest;
         let dir = std::env::temp_dir().join(format!("chat-web-{}", std::process::id()));
@@ -1904,6 +2005,36 @@ mod tests {
         let week = limits.iter().find(|l| l.window == "seven_day").unwrap();
         assert_eq!((week.status, week.used.map(|u| u.round()), week.resets_at), (LimitStatus::Warning, Some(105.), Some(1_800_400_000)));
         assert_eq!(limits.len(), 2);
+    }
+
+    #[test]
+    fn rate_limit_reads_quota_status() {
+        let read = |v| RateLimit::parse_quota(&v).into_iter().map(|l| (l.window, l.status, l.used, l.resets_at)).collect::<Vec<_>>();
+        // Claude's: the week of one model isn't the plan's.
+        assert_eq!(
+            read(serde_json::json!({ "pools": [
+                { "poolId": "plan", "state": "available", "meters": [
+                    { "meterId": "five_hour", "usedPercent": 7, "window": "PT5H", "resetsAt": "2027-01-15T08:00:00.000Z" },
+                    { "meterId": "seven_day", "usedPercent": 92.5, "window": "P7D", "status": "warning" },
+                    { "meterId": "seven_day_overage_included", "usedPercent": 50, "window": "P7D" }
+                ] },
+                { "poolId": "seven_day_opus", "meters": [{ "meterId": "seven_day", "usedPercent": 100, "window": "P7D", "status": "exceeded" }] },
+                { "poolId": "extra_usage", "state": "unavailable", "meters": [] }
+            ] })),
+            [
+                ("five_hour".to_string(), LimitStatus::Allowed, Some(7.), Some(1_800_000_000)),
+                ("seven_day".to_string(), LimitStatus::Warning, Some(92.5), None),
+            ]
+        );
+        // Codex's: no credits left says nothing about the plan.
+        assert_eq!(
+            read(serde_json::json!({ "pools": [
+                { "poolId": "codex", "meters": [{ "meterId": "primary", "usedPercent": 100, "window": "PT5H", "status": "exceeded" }] },
+                { "poolId": "credits", "state": "exhausted", "meters": [{ "meterId": "balance", "remaining": 0, "status": "exceeded" }] }
+            ] })),
+            [("five_hour".to_string(), LimitStatus::Rejected, Some(100.), None)]
+        );
+        assert_eq!(read(serde_json::json!({ "pools": [] })), []);
     }
 
     #[test]
@@ -2106,13 +2237,18 @@ mod tests {
 
         commands.unbounded_send(Command::Set { setting: "model".into(), choice: "small".into() }).unwrap();
         // The agent may announce its commands first; the settings reply follows.
-        let settings = loop {
+        // Its usage limits come too, without a prompt.
+        let (mut set, mut limits) = (None, None);
+        while set.is_none() || limits.is_none() {
             match next() {
                 Event::Commands(c) => assert!(c.iter().any(|(name, _)| name == "review")),
-                Event::Settings(settings) => break settings,
+                Event::Settings(settings) => set = Some(settings),
+                Event::RateLimit(known) => limits = Some(known),
                 other => panic!("expected Settings, got {other:?}"),
             }
-        };
+        }
+        assert_eq!(limits.unwrap().iter().map(|l| (l.window.as_str(), l.used)).collect::<Vec<_>>(), [("five_hour", Some(42.)), ("seven_day", Some(23.))]);
+        let settings = set.unwrap();
         assert_eq!(settings[1].current_name(), "Mock Small");
 
         commands.unbounded_send(Command::Prompt("hello".into())).unwrap();

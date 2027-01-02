@@ -66,6 +66,7 @@ export const ACTIVITY: [Settings["activity"], string][] = [
 /** The copy for each row, in the order the pages list them. */
 export const COPY = {
   ui: ["Appearance", "Fonts", "Interface font", "The transcript, menus, tabs and panels.", "Interface font size"],
+  uiWeight: ["Appearance", "Fonts", "Interface font weight", "Headings and labels stay a step heavier.", ""],
   mono: ["Appearance", "Fonts", "Code font", "Code blocks in replies, and paths.", "Code font size"],
   weight: ["Appearance", "Fonts", "Code font weight", "Families without it use their nearest one.", ""],
   terminal: ["Appearance", "Terminal", "Terminal font", "Follows the code font until you pick one.", "Terminal font size"],

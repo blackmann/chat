@@ -76,6 +76,8 @@ pub struct ThreadSummary {
     pub unread: bool,
     pub agent: usize,
     pub agent_name: String,
+    /// What its last turn ran on, as people say it, once one has told.
+    pub model: Option<String>,
     /// Nothing said in it yet.
     pub blank: bool,
     pub parent: Option<i64>,
@@ -280,6 +282,7 @@ impl Core {
             unread: t.unread,
             agent: t.agent,
             agent_name: self.agent_name_of(t.agent),
+            model: t.last_model.as_deref().map(chat_core::stats::model_name),
             blank: t.is_blank(),
             parent: t.parent,
             root: t.root,

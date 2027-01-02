@@ -70,7 +70,7 @@
   margin-bottom: 4px;
 }
 .usage-pct {
-  font-weight: 600;
+  font-weight: var(--ui-semibold);
 }
 .usage-bar {
   position: relative;
@@ -145,5 +145,5 @@
   display: block;
 }
 .usage-legend-value {
-  font-weight: 600;
+  font-weight: var(--ui-semibold);
 }

@@ -18,7 +18,7 @@ export const monoStack = (family: string | null | undefined) => `${quote(family 
 
 type Fonts = Pick<
   Settings,
-  "ui_font" | "ui_font_size" | "mono_font" | "mono_font_size" | "mono_font_weight" | "editor_font" | "editor_font_size" | "terminal_font" | "terminal_font_size"
+  "ui_font" | "ui_font_size" | "ui_font_weight" | "mono_font" | "mono_font_size" | "mono_font_weight" | "editor_font" | "editor_font_size" | "terminal_font" | "terminal_font_size"
 >;
 
 /** Set the theme's font variables on `root` from the settings; unset ones
@@ -30,6 +30,7 @@ export function applyFonts(settings: Partial<Fonts> | null | undefined, root: HT
   const s = settings ?? {};
   set("--ui-font", s.ui_font ? uiStack(s.ui_font) : null);
   set("--ui-size", px(s.ui_font_size));
+  set("--ui-weight", s.ui_font_weight == null ? null : String(s.ui_font_weight));
   set("--mono-font", s.mono_font ? monoStack(s.mono_font) : null);
   set("--mono-size", px(s.mono_font_size));
   set("--mono-weight", s.mono_font_weight == null ? null : String(s.mono_font_weight));
@@ -71,8 +72,8 @@ export const SUGGESTED_MONO = [
 /** Interface families worth offering first, where installed. */
 export const SUGGESTED_UI = ["SF Pro", "Inter", "Helvetica Neue", "IBM Plex Sans", "Avenir Next", "Geist"];
 
-/** Weights offered for the code font; a family without one draws its nearest. */
-export const MONO_WEIGHTS: [number, string][] = [
+/** Weights offered for the interface and code fonts; a family without one draws its nearest. */
+export const WEIGHTS: [number, string][] = [
   [100, "Thin"],
   [200, "Extra Light"],
   [300, "Light"],

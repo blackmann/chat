@@ -101,7 +101,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 500;
+  font-weight: var(--ui-medium);
 }
 .git-worktree .git-picker-name:not([data-main]) {
   color: var(--blue);
@@ -148,7 +148,7 @@
 }
 .git-section-title {
   font-size: var(--ui-12);
-  font-weight: 500;
+  font-weight: var(--ui-medium);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -575,6 +575,7 @@
   flex-shrink: 0;
   padding-right: 12px;
   font-family: var(--ui-font);
+  font-weight: var(--ui-weight);
   font-size: calc(var(--ui-size) * 11.5 / 13);
 }
 .conflict-row[data-region="current"] .conflict-note {
@@ -586,6 +587,7 @@
 .conflict-actions {
   gap: 6px;
   font-family: var(--ui-font);
+  font-weight: var(--ui-weight);
   font-size: calc(var(--ui-size) * 11.5 / 13);
 }
 .conflict-action {
@@ -757,7 +759,7 @@
   padding: 0 5px;
   border-radius: var(--radius-chip);
   font-size: var(--ui-11);
-  font-weight: 500;
+  font-weight: var(--ui-medium);
 }
 .ref-chip-name,
 .commit-subject,
@@ -793,7 +795,7 @@
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  font-weight: 600;
+  font-weight: var(--ui-semibold);
   object-fit: cover;
 }
 
@@ -831,7 +833,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 600;
+  font-weight: var(--ui-semibold);
 }
 .commit-detail-who {
   display: flex;

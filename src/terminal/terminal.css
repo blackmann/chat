@@ -80,6 +80,7 @@
   background: var(--popover);
   box-shadow: var(--shadow-md);
   font-family: var(--ui-font);
+  font-weight: var(--ui-weight);
 }
 
 .terminal-find-field {

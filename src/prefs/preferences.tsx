@@ -10,7 +10,7 @@ import { ipc, onWindow, useSettings, type Settings } from "../ipc";
 import { highlightHtml, loadLanguage } from "../markdown/highlight";
 import { throwConfetti } from "../git/confetti";
 import { Icon, isMac, MenuPopover, Overlays, SearchInput, Switch, Tooltip, type IconName, type MenuEntry } from "../ui";
-import { applyFonts, DEFAULT_MONO, installedFonts, MONO_SIZE, MONO_WEIGHTS, monoStack, SUGGESTED_MONO, SUGGESTED_UI, SYSTEM_UI, UI_SIZE, uiStack } from "./fonts";
+import { applyFonts, DEFAULT_MONO, installedFonts, MONO_SIZE, monoStack, SUGGESTED_MONO, SUGGESTED_UI, SYSTEM_UI, UI_SIZE, uiStack, WEIGHTS } from "./fonts";
 import * as R from "./rows";
 import { useFades } from "../dashboard/fade";
 import "./prefs.css";
@@ -154,7 +154,7 @@ export function Preferences() {
   const page = Math.min(sheet - MARGIN * 2, PAGE);
   const margin = (sheet - page) / 2;
 
-  const customised = !!settings && (settings.ui_font != null || settings.mono_font != null || settings.ui_font_size != null || settings.mono_font_size != null || settings.mono_font_weight != null);
+  const customised = !!settings && (settings.ui_font != null || settings.mono_font != null || settings.ui_font_size != null || settings.mono_font_size != null || settings.ui_font_weight != null || settings.mono_font_weight != null);
 
   let body: ReactNode;
   if (searching) {
@@ -219,7 +219,7 @@ export function Preferences() {
             <button
               type="button"
               className="prefs-reset"
-              onClick={() => update({ ui_font: null, mono_font: null, ui_font_size: null, mono_font_size: null, mono_font_weight: null })}
+              onClick={() => update({ ui_font: null, mono_font: null, ui_font_size: null, mono_font_size: null, ui_font_weight: null, mono_font_weight: null })}
             >
               Restore defaults
             </button>
@@ -504,16 +504,17 @@ function FontControls({ s, role }: { s: Settings; role: FontRole }) {
   );
 }
 
-function WeightPicker({ s }: { s: Settings }) {
-  const current = s.mono_font_weight ?? 400;
-  const label = MONO_WEIGHTS.find(([w]) => w === current)?.[1] ?? "Regular";
+function WeightPicker({ s, role }: { s: Settings; role: "ui" | "mono" }) {
+  const key = role === "ui" ? "ui_font_weight" : "mono_font_weight";
+  const current = s[key] ?? 400;
+  const label = WEIGHTS.find(([w]) => w === current)?.[1] ?? "Regular";
   return (
     <Picker
-      name="Code font weight"
+      name={role === "ui" ? "Interface font weight" : "Code font weight"}
       label={label}
       family={uiStack(s.ui_font)}
       menuWidth={R.PICKER}
-      entries={() => MONO_WEIGHTS.map(([weight, name]) => ({ label: name, checked: current === weight, onSelect: () => update({ mono_font_weight: weight === 400 ? null : weight }) }))}
+      entries={() => WEIGHTS.map(([weight, name]) => ({ label: name, checked: current === weight, onSelect: () => update({ [key]: weight === 400 ? null : weight }) }))}
     />
   );
 }
@@ -527,8 +528,9 @@ function prefRows(s: Settings): R.Row[] {
   const C = R.COPY;
   const rows: R.Row[] = [
     R.row(C.ui, R.FONT, <FontControls s={s} role="ui" />),
+    R.row(C.uiWeight, R.PICKER, <WeightPicker s={s} role="ui" />),
     R.row(C.mono, R.FONT, <FontControls s={s} role="mono" />),
-    R.row(C.weight, R.PICKER, <WeightPicker s={s} />),
+    R.row(C.weight, R.PICKER, <WeightPicker s={s} role="mono" />),
     R.row(C.terminal, R.FONT, <FontControls s={s} role="terminal" />),
     R.row(C.editor, R.FONT, <FontControls s={s} role="editor" />),
     R.row(

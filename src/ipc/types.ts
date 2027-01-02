@@ -202,6 +202,8 @@ export interface ThreadSummary {
   unread: boolean;
   agent: number;
   agent_name: string;
+  /** What its last turn ran on, as people say it, once one has told. */
+  model: string | null;
   blank: boolean;
   parent: Row | null;
   root: Row | null;
@@ -386,6 +388,7 @@ export interface Settings {
   mono_font: string | null;
   ui_font_size: number | null;
   mono_font_size: number | null;
+  ui_font_weight: number | null;
   mono_font_weight: number | null;
   editor_font: string | null;
   editor_font_size: number | null;

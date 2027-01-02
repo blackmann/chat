@@ -30,7 +30,30 @@ pub fn ui_label(window: &str) -> String {
 
 /// Leave other apps in front: for dev runs while someone's at the machine.
 pub fn quiet() -> bool {
-    std::env::var_os("CHAT_NO_FOCUS").is_some()
+    std::env::var_os("CHAT_NO_FOCUS").is_some() || headless()
+}
+
+/// Run with nothing on screen (debug builds on the Mac, for `e2e/`): windows
+/// are there and draw, but can't be seen or clicked, and there's no Dock icon.
+pub fn headless() -> bool {
+    cfg!(all(debug_assertions, target_os = "macos")) && std::env::var_os("CHAT_HEADLESS").is_some()
+}
+
+/// Order in a window built hidden for a headless run, unseen. WebKit stops
+/// drawing for a window that's closed or ordered out, so it has to be in.
+pub fn order_in_unseen(window: &Window) -> tauri::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        let of = window.clone();
+        window.run_on_main_thread(move || {
+            if let Ok(ns) = of.ns_window() {
+                unsafe { crate::layers::mac::order_in_unseen(ns.cast()) }
+            }
+        })?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = window;
+    Ok(())
 }
 
 /// Percent-encodes a query value (RFC 3986's unreserved characters, and `/`, kept).
@@ -61,6 +84,7 @@ pub fn open(app: &AppHandle, label: &str, kind: Kind, params: &[(&str, &str)]) -
         "minHeight": if kind == Kind::Main { 600. } else { 300. },
         "center": true,
         "focus": !quiet(),
+        "visible": !headless(),
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
     }))
@@ -83,6 +107,10 @@ pub fn open(app: &AppHandle, label: &str, kind: Kind, params: &[(&str, &str)]) -
         LogicalSize::new(size.width, size.height),
     )?;
     crate::layers::install(&ui)?;
+    if headless() {
+        crate::layers::draw_unseen(&ui);
+        order_in_unseen(&window)?;
+    }
     // A window of its own going lets go of what it held (popouts.rs).
     if kind == Kind::Detached {
         let (handle, label) = (app.clone(), label.to_string());
@@ -125,8 +153,11 @@ pub fn open_detached_window(handle: AppHandle, params: std::collections::HashMap
     open_detached(&handle, &pairs).map(|w| w.label().to_string()).map_err(|e| e.to_string())
 }
 
-/// Bring the app and `label`'s window forward.
+/// Bring the app and `label`'s window forward, unless it's to stay behind.
 pub fn raise(app: &AppHandle, label: &str) {
+    if quiet() {
+        return;
+    }
     let window = app.get_window(label).or_else(|| app.get_window(crate::state::MAIN));
     if let Some(window) = window {
         let _ = window.unminimize();

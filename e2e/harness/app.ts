@@ -1,7 +1,8 @@
 // The real app, started for a test and driven through its debug socket
 // (src-tauri/src/debug.rs): a debug build of the Tauri binary with the built
 // interface inside it, a settings folder of its own, and the stand-in agent.
-// Nothing here touches the OS's mouse, keyboard or focus.
+// Nothing here touches the OS's mouse, keyboard or focus, and on the Mac its
+// windows aren't seen: CHAT_E2E_SHOW=1 puts them on screen, to watch a test.
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
@@ -219,7 +220,7 @@ export class App {
     const proc = spawn(BINARY, [], {
       cwd: os.tmpdir(),
       // A Trash of the test's own (honoured by debug builds), beside its settings: the real one is left alone.
-      env: { ...process.env, CHAT_CONFIG_DIR: this.options.config, CHAT_DEBUG_SOCKET: this.socket, CHAT_NO_FOCUS: "1", CHAT_TEST_TRASH_DIR: path.join(path.dirname(this.options.config), "trash"), ...this.options.env },
+      env: { ...process.env, CHAT_CONFIG_DIR: this.options.config, CHAT_DEBUG_SOCKET: this.socket, CHAT_NO_FOCUS: "1", ...(process.env.CHAT_E2E_SHOW ? {} : { CHAT_HEADLESS: "1" }), CHAT_TEST_TRASH_DIR: path.join(path.dirname(this.options.config), "trash"), ...this.options.env },
       stdio: ["ignore", "pipe", "pipe"],
     });
     this.proc = proc;

@@ -70,13 +70,6 @@ impl Popouts {
     }
 }
 
-fn raise(handle: &AppHandle, label: &str) {
-    if crate::window::quiet() {
-        return;
-    }
-    crate::window::raise(handle, label);
-}
-
 /// Show `tab` in a window: the one already holding it, or else `into` (a
 /// window's label), or else a new window, its title bar under the screen
 /// point `at` when given (a tab torn off there). Says which window.
@@ -94,7 +87,7 @@ pub fn popout_show(handle: AppHandle, popouts: State<'_, Popouts>, tab: PopTab, 
     {
         if !label.starts_with(DETACHED) {
             let _ = handle.emit_to(label.as_str(), ATTACH, &tab);
-            raise(&handle, &label);
+            crate::window::raise(&handle, &label);
             return Ok(label);
         }
         into = Some(label);
@@ -102,7 +95,7 @@ pub fn popout_show(handle: AppHandle, popouts: State<'_, Popouts>, tab: PopTab, 
     if let Some(holder) = popouts.holder(&tab) {
         if into.as_ref().is_none_or(|into| *into == holder) {
             let _ = handle.emit_to(holder.as_str(), ADD, &tab);
-            raise(&handle, &holder);
+            crate::window::raise(&handle, &holder);
             return Ok(holder);
         }
         popouts.take(&handle, &holder, &tab);
@@ -111,7 +104,7 @@ pub fn popout_show(handle: AppHandle, popouts: State<'_, Popouts>, tab: PopTab, 
         popouts.lock().entry(into.clone()).or_default().push(tab.clone());
         popouts.tell(&handle);
         let _ = handle.emit_to(into.as_str(), ADD, &tab);
-        raise(&handle, &into);
+        crate::window::raise(&handle, &into);
         return Ok(into);
     }
     let (key, value) = match &tab {
@@ -181,7 +174,7 @@ pub fn popouts_held(popouts: State<'_, Popouts>) -> Vec<PopTab> {
 #[tauri::command]
 pub fn popout_open(handle: AppHandle, what: serde_json::Value) {
     let _ = handle.emit_to(MAIN, OPEN, what);
-    raise(&handle, MAIN);
+    crate::window::raise(&handle, MAIN);
 }
 
 /// Back into the main window, out of the window asking (which drops it itself).
@@ -193,7 +186,7 @@ pub fn popout_attach(handle: AppHandle, window: Window, popouts: State<'_, Popou
     // Before it's asked to open there: the main window opens what nothing holds.
     popouts.tell(&handle);
     let _ = handle.emit_to(MAIN, ATTACH, &tab);
-    raise(&handle, MAIN);
+    crate::window::raise(&handle, MAIN);
 }
 
 /// `tab` is taken up by the main window (a file dropped on its strip): the
