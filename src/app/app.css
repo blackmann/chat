@@ -186,7 +186,11 @@ html[data-dragging] * {
 .title-overview {
   font-weight: 500;
 }
+/* Over the crumb's joint, which reaches under the switcher when the side
+   panel is narrow and would paint out the pill's corner. */
 .title-end {
+  position: relative;
+  z-index: 1;
   width: var(--controls-right);
   flex-shrink: 0;
   display: flex;

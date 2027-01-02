@@ -165,19 +165,6 @@
   font-weight: 400;
   color: var(--muted);
 }
-.rail-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 14px;
-  height: 14px;
-  padding: 0 3px;
-  border-radius: 999px;
-  background: var(--orange);
-  color: var(--primary-text);
-  font-size: 9px;
-  font-weight: 600;
-}
 .menu-pair {
   display: flex;
   align-items: flex-start;
