@@ -20,6 +20,7 @@
   border-radius: 17px;
   border: 1px solid var(--row-border);
   background: var(--panel);
+  transition: border-color 80ms, box-shadow 80ms;
 }
 /* Files dragged over the chat land here; it lights up to say so. */
 .composer[data-drop],
@@ -56,6 +57,7 @@
   cursor: text;
   transition: border-color 80ms, box-shadow 80ms;
 }
+.composer[data-focused],
 .composer-child[data-focused] {
   border-color: var(--blue);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 22%, transparent);

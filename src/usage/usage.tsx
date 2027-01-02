@@ -1,6 +1,6 @@
 // The rail's limit item and the usage widget it opens (chrome.rs's
-// limit_item, usage.rs). The battery fills with how much of the agent's
-// shortest live window is used, or of whichever has run out. The widget shows the
+// limit_item, usage.rs). The battery drains as the agent's shortest
+// live window is used, or whichever has run out. The widget shows the
 // weekly limit as a bar across the week, split into pills, and the
 // five-hour one as a wedge on a clock face, so how much is used reads
 // against how much time has gone.
@@ -36,7 +36,7 @@ export function batteryLimit(live: LimitView[]): LimitView | null {
 
 const time = (at: Date) => at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
-/** The rail item: a battery filled by the share used, with the figure in it; the tooltip says the rest. */
+/** The rail item: a battery that drains as the limit is used; the tooltip says how much is left. */
 export function LimitBattery({ agent }: { agent: number | null | undefined }) {
   const limits = useLimits();
   const [open, setOpen] = useState(false);
@@ -53,14 +53,14 @@ export function LimitBattery({ agent }: { agent: number | null | undefined }) {
   if (!limit) return null;
   const rejected = limit.status === "rejected";
   const tint = rejected ? "var(--red)" : limit.status === "warning" ? "var(--amber)" : "var(--muted)";
-  const used = limit.used != null ? `${Math.round(limit.used)}%` : null;
-  let tip = limit.long_name + (rejected ? " reached" : used ? ` · ${used} used` : "");
+  let tip = limit.long_name + (rejected ? " reached" : limit.used != null ? ` · ${Math.max(0, 100 - Math.round(limit.used))}% left` : "");
   if (limit.resets_at) {
     const at = new Date(limit.resets_at * 1000);
     const today = at.toDateString() === new Date().toDateString();
     tip += ` · resets ${today ? time(at) : `${at.toLocaleDateString("en-US", { weekday: "short" })} ${time(at)}`}`;
   }
-  const share = rejected ? 1 : Math.min(1, Math.max(0, (limit.used ?? 0) / 100));
+  // Like a phone's: full with nothing used, empty at the limit (or when the figure isn't known).
+  const left = rejected || limit.used == null ? 0 : Math.min(1, Math.max(0, 1 - limit.used / 100));
   const five = live.find((l) => l.window === "five_hour") ?? null;
   const week = live.find((l) => l.window === "seven_day") ?? null;
   const battery = (
@@ -74,12 +74,11 @@ export function LimitBattery({ agent }: { agent: number | null | undefined }) {
       style={{ color: tint }}
       onClick={() => setOpen(!open)}
     >
-      <span className="usage-battery-body">
-        {share > 0.005 && <span className="usage-battery-fill" style={{ width: `${share * 100}%` }} />}
-        {/* The figure goes without its % sign, which wouldn't fit; the label has it. */}
-        {rejected ? <Icon name="triangle-alert" size={8} /> : limit.used != null ? <span className="usage-battery-figure">{Math.round(limit.used)}</span> : <Icon name="gauge" size={8} />}
-      </span>
       <span className="usage-battery-tip" />
+      <span className="usage-battery-body">
+        {left > 0.005 && <span className="usage-battery-fill" style={{ height: `${left * 100}%` }} />}
+        {!rejected && limit.used == null && <Icon name="gauge" size={7} />}
+      </span>
     </button>
   );
   return (

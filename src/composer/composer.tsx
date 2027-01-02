@@ -423,7 +423,7 @@ export function Composer({ threadId, projectId, variant = "main", placeholder, o
     );
   }
   return (
-    <div className="composer" data-drop={dragOver || undefined}>
+    <div className="composer" data-drop={dragOver || undefined} data-focused={snap.focused || undefined}>
       {menus}
       <div className="composer-top" onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), view.current?.focus())}>
         {input}

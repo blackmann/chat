@@ -6,6 +6,29 @@
 # optimisations without LTO, built incrementally; the in-app update builds it.
 set -eu
 cd "$(dirname "$0")/.."
+
+# The in-app update shows the end of this script's output, so what's missing is
+# said in a line or two. An app's PATH can lack where these are usually put.
+PATH="$PATH:$HOME/Library/pnpm:$HOME/.volta/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin"
+export PATH
+if ! command -v node >/dev/null 2>&1; then
+  printf 'Building Chat needs Node.js. Install it from https://nodejs.org, then try again.\n' >&2
+  exit 1
+fi
+if ! command -v cargo >/dev/null 2>&1; then
+  printf 'Building Chat needs Rust. Install it from https://rustup.rs, then try again.\n' >&2
+  exit 1
+fi
+if ! command -v pnpm >/dev/null 2>&1; then
+  if ! command -v npx >/dev/null 2>&1; then
+    printf 'Building Chat needs pnpm. Install it from https://pnpm.io/installation, then try again.\n' >&2
+    exit 1
+  fi
+  # Node.js comes with npx, which fetches pnpm for this build alone and puts it
+  # on the PATH of what it runs, so Tauri's own `pnpm build` finds it too.
+  pnpm() { npx --yes pnpm@10 "$@"; }
+fi
+
 pnpm install --frozen-lockfile
 mode="${CHAT_BUILD_MODE:-release}"
 # Tauri's own signing is off; the app is signed below. Cargo's arguments come after `--`.
