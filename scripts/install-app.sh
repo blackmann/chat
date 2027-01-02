@@ -101,11 +101,20 @@ if [ ! -d "$install_dir" ]; then
   fi
 fi
 
+# Copied beside the old app, then swapped in: ditto onto the old bundle would
+# keep files the new one no longer has, which breaks its signature.
+staged="$destination.new"
 if [ -w "$install_dir" ] && { [ ! -e "$destination" ] || [ -w "$destination" ]; }; then
-  ditto "$source_app" "$destination"
+  rm -rf "$staged"
+  ditto "$source_app" "$staged"
+  rm -rf "$destination"
+  mv "$staged" "$destination"
 else
   printf 'Installing to %s requires administrator access.\n' "$install_dir"
-  sudo ditto "$source_app" "$destination"
+  sudo rm -rf "$staged"
+  sudo ditto "$source_app" "$staged"
+  sudo rm -rf "$destination"
+  sudo mv "$staged" "$destination"
 fi
 
 codesign --verify --deep --strict "$destination"
