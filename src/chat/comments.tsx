@@ -235,7 +235,11 @@ export function CommentBox({ at, onSubmit, onClose }: { at: At; onSubmit: (text:
   const [text, setText] = useState("");
   useCover(el);
   const size = useSize(el);
-  useEffect(() => field.current?.focus(), []);
+  // Once it shows: WebKit won't focus what's still hidden for measuring.
+  const shown = size.width > 0;
+  useLayoutEffect(() => {
+    if (shown) field.current?.focus();
+  }, [shown]);
   // Clicking elsewhere lets an empty box go.
   useEffect(() => {
     const away = (e: MouseEvent) => {

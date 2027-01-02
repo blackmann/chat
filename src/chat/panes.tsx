@@ -109,6 +109,8 @@ export function ThreadPane({ row, actions = {} }: { row: SavedRow; actions?: Cha
       <div className="chat chat-thread-pane" data-testid="child-pane">
         <div className="chat-main">
           <Transcript
+            // Made anew per thread, so each opens where it was left.
+            key={scope}
             scope={scope}
             rows={rows}
             renderRow={(r, i) => (

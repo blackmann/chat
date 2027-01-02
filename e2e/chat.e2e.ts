@@ -153,7 +153,7 @@ describe("a turn", () => {
   });
 
   // Old: panels_give_focus_back
-  test("the find bar and the launcher take the keys, and the find bar gives them back", async () => {
+  test("the find bar and the launcher take the keys, and give them back to the composer", async () => {
     const { page } = s;
     await focusComposer(page);
     expect(await composerFocused(page)).toBe(true);
@@ -170,24 +170,7 @@ describe("a turn", () => {
     expect(await page.eval(() => document.activeElement?.className), "⌘ K takes the keys").toBe("launcher-input");
     await page.key("escape");
     await page.gone(".launcher-input");
-    // What's typed next still goes to the composer.
-    await page.key("z");
-    expect(await draft(page)).toBe("z");
-    expect(await composerFocused(page)).toBe(true);
-    await clearDraft(page);
-  });
-
-  // Old: panels_give_focus_back. Known bug: closing the launcher with Escape leaves the
-  // keys on nothing (document.body) instead of the composer that had them.
-  test.fails("closing the launcher gives the keys back to the composer (known bug)", async () => {
-    const { page } = s;
-    await focusComposer(page);
-    await page.key("cmd+k");
-    await page.see(".launcher-input");
-    await page.key("escape");
-    await page.gone(".launcher-input");
-    await sleep(300);
-    expect(await composerFocused(page)).toBe(true);
+    await page.wait("the composer to get the keys back again", () => !!document.activeElement?.closest(".composer-input"));
   });
 
   // Old: drops_files_into_chat
@@ -365,7 +348,6 @@ describe("the transcript", () => {
     const top = (await place(page)).top;
     await page.key("enter", ".chat-find-input");
     await seeCount(page, "2 of 2");
-    // Further down, though not always as far as the match's row (the next test's bug).
     await until("the second turn's, further down", async () => (await place(page)).top > top + 1000);
     await page.key("enter", ".chat-find-input");
     await seeCount(page, "1 of 2");
@@ -377,11 +359,8 @@ describe("the transcript", () => {
     await page.gone(FIND);
   });
 
-  // Old: a_long_thread_lays_out_only_what_is_in_view. Known bug (src/chat/find.tsx:91-95): a
-  // match in a row far out of view is scrolled to, but the tries (FRAMES = 6 draws) run out
-  // before its row is drawn, so it's left marked like the others rather than lit as current
-  // (and a step to a match further off can stop short of its row).
-  test.fails("a match in a row that was never drawn is lit once the view reaches it (known bug)", async () => {
+  // Old: a_long_thread_lays_out_only_what_is_in_view
+  test("a match in a row that was never drawn is lit once the view reaches it", async () => {
     const { page } = s;
     await scrollTo(page, "end");
     await atEnd(page);
@@ -391,16 +370,18 @@ describe("the transcript", () => {
     await seeCount(page, "1 of 2");
     try {
       await until("the current match to be lit in view", async () => ((await currentMatch(page))?.shown ? true : null), 4000);
+      // A step to the other, a turn away, ends on it too.
+      const first = (await place(page)).top;
+      await page.key("enter", ".chat-find-input");
+      await seeCount(page, "2 of 2");
+      await until("the far match to be lit in view", async () => ((await currentMatch(page))?.shown && (await place(page)).top > first + 1000 ? true : null), 4000);
     } finally {
       await page.key("escape", ".chat-find-input");
     }
   });
 
-  // Old: threads_keep_their_scroll_place. Known bug (src/chat/transcript.tsx:166-180): the place
-  // is noted as the transcript unmounts, when its scroller is already gone (so it's dropped), and
-  // the transcript isn't made anew per thread, so a noted place isn't read either: a thread
-  // left scrolled back comes back at its end.
-  test.fails("threads keep their scroll place", async () => {
+  // Old: threads_keep_their_scroll_place
+  test("threads keep their scroll place", async () => {
     const { page } = s;
     // The first, scrolled back a way.
     await scrollTo(page, 20_000);
@@ -536,9 +517,8 @@ describe("the transcript", () => {
     await settled(page, project);
   });
 
-  // Old: comments_on_the_transcript. Known bug: the box opens hidden until it's measured,
-  // and its field is focused while hidden, which WebKit ignores: the keys stay where they were.
-  test.fails("the comment box takes the keys as it opens (known bug)", async () => {
+  // Old: comments_on_the_transcript. The box opens hidden until it's measured, and takes the keys once it shows.
+  test("the comment box takes the keys as it opens", async () => {
     const { page } = s;
     await showThread(page, "explain");
     await pick(page);

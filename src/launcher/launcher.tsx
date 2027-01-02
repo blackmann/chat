@@ -128,11 +128,20 @@ function Panel({ onClose, prefix = "", openKey = 0, tabs, threads, commands, pro
   const m = mode(value);
   const symbolMode = m.kind !== "everything";
 
+  // What had the keys as it opened, given them back when it's dismissed.
+  const before = useRef<Element | null>(null);
   useLayoutEffect(() => {
     setValue(prefix);
     setSelected(0);
+    const had = document.activeElement;
+    if (had !== input.current) before.current = had;
     input.current?.focus();
   }, [openKey, prefix]);
+  const dismiss = () => {
+    onClose();
+    const back = before.current as HTMLElement | null;
+    if (back && back !== document.body && document.contains(back)) back.focus();
+  };
 
   const listed = useMemo(() => {
     if (symbolMode) return [];
@@ -232,7 +241,7 @@ function Panel({ onClose, prefix = "", openKey = 0, tabs, threads, commands, pro
     } else if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
-      onClose();
+      dismiss();
     }
   };
 
@@ -265,7 +274,14 @@ function Panel({ onClose, prefix = "", openKey = 0, tabs, threads, commands, pro
   }
 
   return (
-    <div className="launcher-backdrop" onPointerDown={onClose}>
+    <div
+      className="launcher-backdrop"
+      onPointerDown={(e) => {
+        // Kept from moving the keys to the page under it.
+        e.preventDefault();
+        dismiss();
+      }}
+    >
       <div className="launcher" role="dialog" aria-label="Launcher" onPointerDown={(e) => e.stopPropagation()} onKeyDown={onKeyDown}>
         <div className="launcher-box">
           <Icon name="search" size={16} className="launcher-glass" />

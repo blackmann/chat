@@ -91,6 +91,11 @@ export function Transcript({ scope, rows, renderRow, footer, handle, onLayout }:
     end = Math.max(end, pin + 1);
   }
 
+  // Read by the handle, which stays the same one: made anew as rows came and
+  // went, it was let go just as `onLayout` ran, and that draw's marks were missed.
+  const drawnRows = useRef({ start, end });
+  drawnRows.current = { start, end };
+
   const pinEnd = useCallback(() => {
     const el = scroller.current;
     if (el && follow.current) {
@@ -159,23 +164,23 @@ export function Transcript({ scope, rows, renderRow, footer, handle, onLayout }:
         el.scrollTop = offsets[at] + restore.current.offset;
         lastTop.current = el.scrollTop;
         setTop(el.scrollTop);
-      }
+      } else follow.current = true;
       restore.current = null;
     } else pinEnd();
     onLayout?.();
   });
 
-  // Where this thread is left, for coming back to it.
+  // Where this thread is left, for coming back to it. From the last scroll
+  // seen, not the scroller: by now its ref is gone, and a hidden pane's reads 0.
   useEffect(
     () => () => {
-      const el = scroller.current;
-      if (!el || follow.current) {
+      if (follow.current) {
         places.delete(scope);
         return;
       }
       const { keys, offsets } = latest.current;
-      const at = Math.min(keys.length - 1, Math.max(0, upper(offsets, el.scrollTop)));
-      places.set(scope, { key: keys[at], offset: el.scrollTop - offsets[at] });
+      const at = Math.min(keys.length - 1, Math.max(0, upper(offsets, lastTop.current)));
+      places.set(scope, { key: keys[at], offset: lastTop.current - offsets[at] });
     },
     [scope],
   );
@@ -219,9 +224,9 @@ export function Transcript({ scope, rows, renderRow, footer, handle, onLayout }:
         pinEnd();
         setVersion((v) => v + 1);
       },
-      drawn: (index) => index >= start && index < end,
+      drawn: (index) => index >= drawnRows.current.start && index < drawnRows.current.end,
     }),
-    [start, end, pinEnd],
+    [pinEnd],
   );
 
   const el = scroller.current;

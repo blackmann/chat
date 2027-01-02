@@ -284,6 +284,8 @@ function ThreadChat({ thread, view, active, actions, escInterrupts }: { thread: 
             </div>
           ) : (
             <Transcript
+              // Made anew per thread, so each opens where it was left.
+              key={scope}
               scope={scope}
               rows={rows}
               renderRow={renderRow}
