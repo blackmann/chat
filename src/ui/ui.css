@@ -313,14 +313,6 @@
 .tooltip-text {
   min-width: 0;
 }
-/* One holding a card rather than a line. */
-.tooltip-card {
-  display: block;
-  padding: 0;
-  border-color: var(--popover-border);
-  border-radius: 10px;
-  box-shadow: var(--shadow-lg);
-}
 .tooltip-keys {
   flex-shrink: 0;
   font-size: var(--ui-11);

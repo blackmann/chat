@@ -40,16 +40,6 @@
   padding: 24px;
   overflow: hidden;
 }
-.chat-retro-mac {
-  display: block;
-  max-width: 100%;
-  flex-shrink: 1;
-  /* Read by the drawing for its colours and type. */
-  color: var(--muted);
-  background-color: var(--background);
-  border-top: 0 solid var(--green);
-  font-family: var(--mono-font);
-}
 
 /* ── The list ─────────────────────────────────────────────────────────── */
 
@@ -100,6 +90,84 @@
  * between two, a sliver of text showed below the fade. */
 .chat-fade[data-edge="bottom"] {
   bottom: -1px;
+}
+
+/* ── The scrubber: the person's messages, down the middle left ─────────── */
+
+.chat-scrubber {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 20px;
+  max-height: calc(100% - 112px);
+  display: flex;
+  flex-direction: column;
+  z-index: 1;
+}
+.chat-scrubber-mark {
+  flex: 1 1 0;
+  min-height: 0;
+  padding-left: 3px;
+  display: flex;
+  align-items: center;
+}
+.chat-scrubber-mark span {
+  height: 2px;
+  border-radius: 1px;
+  background: var(--quiet);
+  opacity: 0.5;
+  transition:
+    width 140ms var(--ease-out-quint),
+    opacity 140ms;
+}
+.chat-scrubber:hover .chat-scrubber-mark span {
+  opacity: 0.8;
+}
+.chat-scrubber .chat-scrubber-mark[data-current] span,
+.chat-scrubber .chat-scrubber-mark[data-near] span {
+  background: var(--text);
+  opacity: 1;
+}
+.chat-scrubber-preview {
+  position: absolute;
+  left: 26px;
+  width: max-content;
+  max-width: min(300px, calc(100% - 52px));
+  padding: 8px 10px;
+  z-index: 1;
+  background: var(--popover);
+  border: 1px solid var(--popover-border);
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+  pointer-events: none;
+  animation: chat-scrubber-in 150ms var(--ease-out-quint);
+  transition: top 140ms var(--ease-out-quint);
+}
+@keyframes chat-scrubber-in {
+  from {
+    opacity: 0;
+    transform: translateX(-4px);
+  }
+}
+.chat-scrubber-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: var(--chat-12);
+}
+.chat-scrubber-time {
+  margin-top: 3px;
+  font-size: var(--chat-11);
+  color: var(--muted);
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-scrubber-mark span,
+  .chat-scrubber-preview {
+    transition: none;
+  }
 }
 
 .chat-flags {

@@ -1,0 +1,139 @@
+/* The empty thread's games: the shelf of cartridges, and a game on its stage. */
+
+.games {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  container-type: size;
+  outline: none;
+}
+.games-shelf {
+  position: relative;
+}
+.games-shelf canvas,
+.games-stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* Over its drawing, for the keyboard and for what reads the screen. */
+.games-cartridge {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 0;
+  border: 0;
+  background: none;
+  outline: none;
+}
+
+.games-play {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  animation: games-start 0.3s ease-out;
+}
+@keyframes games-start {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+.games-line {
+  width: 100%;
+  max-width: 920px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 16px;
+  color: var(--muted);
+}
+.games-title,
+.games-status {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.games-title {
+  gap: 6px;
+  margin-left: -6px;
+  color: var(--text);
+  font-weight: var(--ui-medium);
+}
+.games-status {
+  justify-content: flex-end;
+  gap: 16px;
+}
+.games-figure b {
+  margin-left: 3px;
+  color: var(--text);
+  font-weight: var(--ui-medium);
+  font-variant-numeric: tabular-nums;
+}
+.games-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: 920px;
+  max-height: 600px;
+  margin: 8px 0 auto;
+}
+.games-stage canvas {
+  touch-action: none;
+  transition: opacity 0.2s;
+}
+/* Writing, or anywhere else: the game waits, out of the way. */
+.games-play[data-paused] canvas {
+  opacity: 0.35;
+}
+.games-play[data-paused][data-game="chess"] canvas {
+  opacity: 0.6;
+}
+.games-note,
+.games-end {
+  position: absolute;
+  left: 50%;
+  top: 42%;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+}
+.games-note {
+  pointer-events: none;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: var(--background);
+  color: var(--muted);
+}
+.games-end {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 16px 24px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--background);
+  color: var(--muted);
+}
+.games-end strong {
+  color: var(--text);
+  font-size: calc(var(--ui-size) + 3px);
+  font-weight: var(--ui-semibold);
+}
+.games-end .button {
+  margin-top: 10px;
+}
+@container (max-width: 620px) {
+  .games-figure {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .games-play {
+    animation: none;
+  }
+}

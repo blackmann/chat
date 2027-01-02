@@ -34,6 +34,8 @@ import {
   Trash2,
   TriangleAlert,
   Undo,
+  Volume2,
+  VolumeX,
   X,
   createLucideIcon,
   type LucideIcon,
@@ -89,6 +91,8 @@ const LUCIDE = {
   trash: Trash2,
   "triangle-alert": TriangleAlert,
   undo: Undo,
+  "volume-2": Volume2,
+  "volume-x": VolumeX,
   x: X,
 } satisfies Record<string, LucideIcon>;
 

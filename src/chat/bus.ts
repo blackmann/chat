@@ -1,8 +1,8 @@
 // How the chat view and a thread's composer talk without holding each other:
 // the composer registers itself per thread and publishes its draft; the chat
-// puts chips in it (comments), focuses it, and reads what's typed (the empty
-// thread's Mac presses those keys; quotes stay marked while their chip is in
-// the draft). Calls made before the composer is up wait for it.
+// puts chips in it (comments), focuses it, and reads what's typed (quotes stay
+// marked while their chip is in the draft). Calls made before the composer is
+// up wait for it.
 import { useSyncExternalStore } from "react";
 import type { Chip, Draft, ThreadId } from "../ipc";
 

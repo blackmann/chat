@@ -1,20 +1,20 @@
 // The chat tab (chat.rs): the thread's transcript above its composer in one
-// readable column, with the empty thread's Mac, the thread's find bar,
+// readable column, with the empty thread's games, the thread's find bar,
 // comments on its text, and the requests its hand-offs wait on.
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type MouseEvent } from "react";
+import { Games } from "../games";
 import { openExternal, type LinkTarget } from "../markdown";
-import { ipc, OBJ, useProjects, useSettings, useThread, type ProjectId, type ThreadId, type ThreadView } from "../ipc";
+import { ipc, useProjects, useSettings, useThread, type ProjectId, type ThreadId, type ThreadView } from "../ipc";
 import { EmptyState, isMac, keys } from "../ui";
 import { primeAsks, unprimeAsks } from "./ask";
+import { sentRows } from "./scrubber";
 import { TranscriptRow } from "./blocks";
-import { useDraft } from "./bus";
 import { useComments } from "./comments";
 import { Ctx, type ChatActions, type ChatContext } from "./context";
 import { aim, closedFind, currentIndex, FindBar, firstInView, hasReveal, hits, onReveal, resolveFind, resolveReveal, step, type FindState } from "./find";
 import { ChildRequests, Footer } from "./footer";
 import { linkAction, needsFile, resolveLink } from "./links";
 import { rowPlan, type Row } from "./model";
-import { RetroMac } from "./retro-mac";
 import { Transcript, type TranscriptHandle } from "./transcript";
 import { isOpen, useUiVersion } from "./ui-state";
 import "./chat.css";
@@ -138,10 +138,12 @@ function ThreadChat({ thread, view, active, actions, escInterrupts }: { thread: 
     [view.blocks, live, settings?.activity, uiVersion, scope],
   );
 
+  const scrubs = settings?.scrubber !== false;
+  const sent = useMemo(() => (scrubs ? sentRows(rows, view.blocks) : undefined), [scrubs, rows, view.blocks]);
+
   const handle = useRef<TranscriptHandle>(null);
   const root = useRef<HTMLElement | null>(null);
   const flags = useRef<HTMLDivElement>(null);
-  const draft = useDraft(thread);
   const comments = useComments({ thread, root, layer: flags, blocks: view.blocks, queued: meta.queued });
 
   // ── Find ──
@@ -280,7 +282,7 @@ function ThreadChat({ thread, view, active, actions, escInterrupts }: { thread: 
         <div className="chat-main">
           {empty ? (
             <div className="chat-empty">
-              <RetroMac typed={draft.text.replaceAll(OBJ, "")} />
+              <Games thread={thread} />
             </div>
           ) : (
             <Transcript
@@ -292,6 +294,7 @@ function ThreadChat({ thread, view, active, actions, escInterrupts }: { thread: 
               footer={<Footer view={view} />}
               handle={attach}
               onLayout={onLayout}
+              sent={sent}
             />
           )}
           <div ref={flags} className="chat-flags" />

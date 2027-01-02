@@ -960,7 +960,39 @@ html[data-dragging] * {
   color: var(--quiet);
 }
 
-/* A project at a glance, resting on it in the rail. */
+/* A project at a glance, resting on it in the rail: one card, gliding
+   between projects and growing or shrinking to what each has to show. */
+.project-tip {
+  position: fixed;
+  top: 0;
+  z-index: 1;
+  overflow: hidden;
+  background: var(--popover);
+  color: var(--text);
+  border: 1px solid var(--popover-border);
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+  animation: project-tip-in 150ms var(--ease-out-quint);
+}
+#overlays > .project-tip {
+  pointer-events: none;
+}
+.project-tip[data-placed] {
+  transition:
+    transform 260ms var(--ease-out-quint),
+    height 260ms var(--ease-out-quint);
+}
+@keyframes project-tip-in {
+  from {
+    opacity: 0;
+    translate: -4px 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .project-tip[data-placed] {
+    transition: none;
+  }
+}
 .project-card {
   width: 288px;
   padding: 12px;
@@ -1053,6 +1085,34 @@ html[data-dragging] * {
 }
 .project-card-commit {
   font-size: var(--ui-12);
+}
+/* A conventional commit's tag: `fix(rail)`. */
+.project-card-tag {
+  display: inline-block;
+  max-width: 130px;
+  margin-right: 5px;
+  padding: 0 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  border-radius: 4px;
+  background: var(--hover);
+  color: var(--muted);
+  font-family: var(--mono-font);
+  font-weight: var(--mono-weight);
+  font-size: var(--mono-11);
+}
+.project-card-tag[data-tone="feat"] {
+  background: var(--green-tint);
+  color: var(--green);
+}
+.project-card-tag[data-tone="fix"] {
+  background: var(--amber-tint);
+  color: var(--amber);
+}
+.project-card-tag[data-tone="breaking"] {
+  background: var(--red-tint);
+  color: var(--red);
 }
 
 /* Adding a project, beside the rail's plus. */

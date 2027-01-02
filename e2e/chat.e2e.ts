@@ -281,6 +281,85 @@ describe("questions", () => {
   });
 });
 
+describe("the scrubber", () => {
+  let s: Started;
+  beforeAll(async () => {
+    s = await start({ name: "scrubber" });
+  });
+  afterAll(() => s?.stop());
+
+  test("previews each message sent and goes to it, unless it's turned off", async () => {
+    const { page } = s;
+    const MARK = `${CHAT} .chat-scrubber-mark`;
+    await send(page, "long one");
+    await page.seeText("Paragraph 299", `${CHAT} .chat-text`, 30_000);
+    await settled(page, s.project);
+    for (const [i, message] of ["**long** two", "long three"].entries()) {
+      await send(page, message);
+      await until("its mark", async () => (await page.count(MARK)) === i + 2);
+      await settled(page, s.project);
+    }
+    await until("the end to be followed", async () => (await place(page)).atEnd);
+    expect(await page.count(MARK)).toBe(3);
+    const current = () => page.eval((_, m) => [...document.querySelectorAll(m)].findIndex((el) => el.hasAttribute("data-current")), MARK);
+    expect(await current(), "at the end, the last is the one read under").toBe(2);
+    const middle = await page.eval((_, c) => {
+      const box = (q: string) => document.querySelector(`${c} ${q}`)!.getBoundingClientRect();
+      const [strip, view] = [box(".chat-scrubber"), box(".chat-transcript")];
+      return { left: strip.left - view.left, off: Math.abs((strip.top + strip.bottom) / 2 - (view.top + view.bottom) / 2) };
+    }, CHAT);
+    expect(middle.left).toBe(0);
+    expect(middle.off).toBeLessThan(1);
+
+    const point = (type: string, i: number) =>
+      page.eval(
+        (_, m, type, i) => {
+          const el = document.querySelectorAll(m)[i];
+          const box = el.getBoundingClientRect();
+          el.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, clientX: box.left + 8, clientY: box.top + box.height / 2 }));
+        },
+        MARK,
+        type,
+        i,
+      );
+    await point("pointermove", 1);
+    await page.see(`${CHAT} .chat-scrubber-text`, "long two");
+
+    /** How far below the transcript's top the message showing `text` is. */
+    const below = (text: string) =>
+      page.eval(
+        (_, c, text) => {
+          const row = [...document.querySelectorAll(`${c} .chat-user`)].find((el) => el.textContent!.includes(text));
+          return row ? row.getBoundingClientRect().top - document.querySelector(`${c} .chat-scroller`)!.getBoundingClientRect().top : null;
+        },
+        CHAT,
+        text,
+      );
+    // Gone to from afar, past rows never measured, it lands and stays there.
+    for (const [i, text] of [[1, "long two"], [0, "long one"], [2, "long three"]] as const) {
+      await point("pointerdown", i);
+      await point("pointerup", i);
+      await sleep(600);
+      const at = await below(text);
+      expect(at, text).not.toBe(null);
+      expect(at!, text).toBeGreaterThanOrEqual(0);
+      expect(at!, text).toBeLessThan(80);
+      expect(await current()).toBe(i);
+    }
+    // Dragged, it goes through them.
+    await point("pointerdown", 2);
+    await point("pointermove", 0);
+    await sleep(600);
+    expect(await below("long one")).toBeLessThan(80);
+    await point("pointerup", 0);
+
+    await page.invoke("update_settings", { patch: { scrubber: false } });
+    await page.gone(`${CHAT} .chat-scrubber`);
+    await page.invoke("update_settings", { patch: { scrubber: null } });
+    await page.see(`${CHAT} .chat-scrubber`);
+  });
+});
+
 describe("the transcript", () => {
   let s: Started;
   beforeAll(async () => {

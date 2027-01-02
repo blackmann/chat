@@ -205,7 +205,7 @@ test("resting on a project shows its folders, two weeks of turns and its latest 
   s = await start({
     name: "files",
     before: (_, [project]) => {
-      for (let i = 1; i <= 6; i++) git(project, "commit", "-q", "--allow-empty", "-m", `change ${i}`);
+      for (let i = 1; i <= 6; i++) git(project, "commit", "-q", "--allow-empty", "-m", i === 5 ? "fix(rail): change 5" : `change ${i}`);
     },
   });
   const { page, project } = s;
@@ -214,21 +214,49 @@ test("resting on a project shows its folders, two weeks of turns and its latest 
   await until("the turn to be counted", async () => (await page.invoke<{ days: number[] }>("project_glance", { project: id })).days.at(-1) === 1);
 
   await page.hover(TILE);
-  await sleep(600);
-  expect(await page.count(".project-card"), "it waits a second").toBe(0);
+  await sleep(200);
+  expect(await page.count(".project-card"), "it waits half a second").toBe(0);
   await page.see(".project-card-commit", "change 6");
   expect(await page.text(".project-card-name")).toBe("demo");
   // Its top is level with the icon's, once it has faded in.
   await sleep(300);
-  const [card, icon] = await page.eval((_, tile) => [".tooltip-card", `${tile} .face-tab`].map((q) => document.querySelector(q)!.getBoundingClientRect().top), TILE);
+  const [card, icon] = await page.eval((_, tile) => [".project-tip", `${tile} .face-tab`].map((q) => document.querySelector(q)!.getBoundingClientRect().top), TILE);
   expect(card).toBeCloseTo(icon, 0);
   expect(await page.texts(".project-card-leaf")).toEqual(["demo"]);
   expect(await page.text(".project-card-label")).toContain("1 turn");
   expect(await page.count(".project-card-days span")).toBe(14);
   expect(await page.count(".project-card-days span:not([data-none])")).toBe(1);
-  expect(await page.texts(".project-card-subject")).toEqual(["change 6", "change 5", "change 4", "change 3", "change 2"]);
+  expect(await page.texts(".project-card-subject")).toEqual(["change 6", "fix(rail)change 5", "change 4", "change 3", "change 2"]);
+  expect(await page.texts(".project-card-tag")).toEqual(["fix(rail)"]);
   await page.eval((e2e, tile) => e2e.unhover(tile), TILE);
   await page.gone(".project-card");
+});
+
+test("a project's card glides to the next project rested on", async () => {
+  s = await start({ name: "files", projects: (base) => [demo(base), demo(base, "other")] });
+  const { page } = s;
+  await page.hover(TILE);
+  await page.see(".project-card-name", "demo");
+  await sleep(300);
+  const seen = await page.evalAsync(async (e2e, tile) => {
+    const card = document.querySelector<HTMLElement>(".project-tip")!;
+    const top = () => card.getBoundingClientRect().top;
+    const next = '.rail-project[aria-label="other"]';
+    const from = top();
+    e2e.unhover(tile);
+    e2e.hover(next);
+    const tops: number[] = [];
+    for (let i = 0; i < 60; i++) {
+      await new Promise((r) => setTimeout(r, 16));
+      tops.push(top());
+    }
+    return { from, tops, to: document.querySelector(`${next} .face-tab`)!.getBoundingClientRect().top, same: card.isConnected, still: matchMedia("(prefers-reduced-motion: reduce)").matches };
+  }, TILE);
+  expect(seen.same, "one card, not a new one").toBe(true);
+  expect(await page.text(".project-card-name")).toBe("other");
+  expect(seen.tops.at(-1)).toBeCloseTo(seen.to, 0);
+  const [low, high] = [Math.min(seen.from, seen.to) + 1, Math.max(seen.from, seen.to) - 1];
+  if (!seen.still) expect(seen.tops.some((t) => t > low && t < high), JSON.stringify(seen)).toBe(true);
 });
 
 test("the rail's bar glides to the project picked", async () => {

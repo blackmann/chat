@@ -7,6 +7,7 @@
 // left is remembered for as long as the app runs.
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { rowKey, type Row } from "./model";
+import { Scrubber, type Sent } from "./scrubber";
 
 /** Where the transcript is left, by scope, and each row's height. */
 const places = new Map<string, { key: string; offset: number }>();
@@ -21,6 +22,10 @@ const FADE = 48;
 /** A message sent moves the thread up to make room: how long that takes, and how long after sending it's looked for. */
 const GLIDE = 280;
 const GLIDE_WAIT = 800;
+/** How far below the top a message gone to shows, clear of the fade; and how
+ *  long it's held there while the rows round it are measured. */
+const AIM_GAP = 32;
+const AIM_HOLD = 400;
 export const FOOTER = "footer";
 
 export interface TranscriptHandle {
@@ -46,11 +51,13 @@ interface Props {
   handle?: Ref<TranscriptHandle>;
   /** After every draw and measure: marks over the text are put back. */
   onLayout?: () => void;
+  /** The person's messages, to go to from the scrubber; none for no scrubber. */
+  sent?: Sent[];
   /** The view follows the end of a new thread unless it was left elsewhere. */
   className?: string;
 }
 
-export function Transcript({ scope, rows, renderRow, footer, handle, onLayout }: Props) {
+export function Transcript({ scope, rows, renderRow, footer, handle, onLayout, sent }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const heights = useMemo(() => {
@@ -67,6 +74,22 @@ export function Transcript({ scope, rows, renderRow, footer, handle, onLayout }:
   const [pin, setPin] = useState<number | null>(null);
   const lastTop = useRef(0);
   const restore = useRef(saved ?? null);
+  // A message gone to, held in place until the rows round it have their sizes.
+  const aim = useRef<{ key: string; until: number } | null>(null);
+  const takeAim = useCallback(() => {
+    const el = scroller.current;
+    if (!el || !aim.current) return;
+    const { keys, offsets } = latest.current;
+    const at = keys.indexOf(aim.current.key);
+    if (at < 0 || performance.now() > aim.current.until) {
+      aim.current = null;
+      return;
+    }
+    const to = Math.max(0, Math.min(offsets[at] - AIM_GAP, el.scrollHeight - el.clientHeight));
+    if (Math.abs(el.scrollTop - to) > 1) el.scrollTop = to;
+    lastTop.current = el.scrollTop;
+    setTop(el.scrollTop);
+  }, []);
 
   // Each row's top, from what's measured and guesses for the rest.
   const offsets = useMemo(() => {
@@ -192,7 +215,8 @@ export function Transcript({ scope, rows, renderRow, footer, handle, onLayout }:
         setTop(el.scrollTop);
       } else follow.current = true;
       restore.current = null;
-    } else pinEnd();
+    } else if (aim.current) takeAim();
+    else pinEnd();
     onLayout?.();
   });
 
@@ -228,6 +252,7 @@ export function Transcript({ scope, rows, renderRow, footer, handle, onLayout }:
       scrollToRow(index) {
         const el = scroller.current;
         if (!el) return;
+        aim.current = null;
         follow.current = false;
         el.scrollTop = latest.current.offsets[Math.max(0, Math.min(index, latest.current.keys.length - 1))];
         lastTop.current = el.scrollTop;
@@ -246,6 +271,7 @@ export function Transcript({ scope, rows, renderRow, footer, handle, onLayout }:
       },
       following: () => follow.current,
       follow() {
+        aim.current = null;
         follow.current = true;
         glideUntil.current = 0;
         pinEnd();
@@ -259,6 +285,12 @@ export function Transcript({ scope, rows, renderRow, footer, handle, onLayout }:
 
   const el = scroller.current;
   const above = el ? el.scrollTop : 0;
+  // The message being read under: the last whose top is at or above where one gone to is put.
+  let current = -1;
+  if (sent) {
+    if (follow.current) current = sent.length - 1;
+    else for (let i = 0; i < sent.length && offsets[sent[i].row] <= viewTop + AIM_GAP + 1; i++) current = i;
+  }
   const below = el && !follow.current ? Math.max(0, el.scrollHeight - el.clientHeight - el.scrollTop) : 0;
 
   return (
@@ -267,13 +299,16 @@ export function Transcript({ scope, rows, renderRow, footer, handle, onLayout }:
         ref={scroller}
         className="chat-scroller"
         onWheel={(e) => {
+          aim.current = null;
           if (e.deltaY < 0) follow.current = false;
         }}
         onScroll={(e) => {
           const el = e.currentTarget;
           const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
           // Any scroll up lets go of the end; reaching it again takes hold.
-          if (atEnd) follow.current = true;
+          // Near the end only for what's guessed of the rows below: not the end yet.
+          if (aim.current && performance.now() > aim.current.until) aim.current = null;
+          if (atEnd && !aim.current) follow.current = true;
           else if (el.scrollTop < lastTop.current - 1) follow.current = false;
           lastTop.current = el.scrollTop;
           glide(el);
@@ -310,6 +345,17 @@ export function Transcript({ scope, rows, renderRow, footer, handle, onLayout }:
       </div>
       <div className="scroll-fade chat-fade" data-edge="top" style={{ opacity: Math.min(1, above / FADE) }} />
       <div className="scroll-fade chat-fade" data-edge="bottom" style={{ opacity: Math.min(1, below / FADE) }} />
+      {sent && sent.length > 1 && total > height && (
+        <Scrubber
+          sent={sent}
+          current={current}
+          onPick={(row) => {
+            follow.current = false;
+            aim.current = { key: keys[row], until: performance.now() + AIM_HOLD };
+            takeAim();
+          }}
+        />
+      )}
     </div>
   );
 }

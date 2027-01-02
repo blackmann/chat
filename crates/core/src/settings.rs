@@ -150,6 +150,8 @@ pub struct Settings {
     pub follow_up_mode: FollowUpMode,
     /// How thinking and tool calls show in the transcript.
     pub activity: ActivityMode,
+    /// Whether the transcript has a mark to go to for each message sent; unset means it does.
+    pub scrubber: Option<bool>,
     /// What orders the thread list.
     pub thread_sort: ThreadSort,
     /// Whether threads that finish or need an answer out of sight post a

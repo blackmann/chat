@@ -16,7 +16,7 @@ import { setChrome, useChrome } from "./chrome-state";
 import { startDrag } from "./drag";
 import { home } from "./env";
 import { NewProject } from "./new-project";
-import { ProjectCard } from "./project-card";
+import { useProjectCard } from "./project-card";
 import { RailStatus } from "./rail-status";
 import { tilde } from "./tabs";
 import { selectProject, useWorkspace } from "./workspace";
@@ -91,6 +91,8 @@ export function Rail() {
     barAt.current = { project: current, top };
   });
 
+  const card = useProjectCard(projects);
+
   // Dragged along the rail, a project shows the gap it would land in.
   const drag = (index: number) => (event: React.PointerEvent<HTMLDivElement>) =>
     startDrag(event, {
@@ -121,7 +123,7 @@ export function Rail() {
   const tiles = projects.map((p, i) => {
     const still = drop && (drop.slot === drop.from || drop.slot === drop.from + 1);
     const dash = !drop || still || p.path == null ? null : drop.slot === i ? "above" : drop.slot === i + 1 && i + 1 === projects.length ? "below" : null;
-    return <ProjectTile key={p.id} project={p} index={i} active={p.id === current} dash={dash} dragging={!!drop} onDrag={p.path ? drag(i) : undefined} />;
+    return <ProjectTile key={p.id} project={p} index={i} active={p.id === current} dash={dash} dragging={!!drop} card={card} onDrag={p.path ? drag(i) : undefined} />;
   });
 
   const shown = tiles.filter((_, i) => !(folding && folds[i]));
@@ -170,6 +172,7 @@ export function Rail() {
         <div className="rail-fade" data-edge="top" style={{ opacity: Math.min(1, fades.above / 24) }} />
         <div className="rail-fade" data-edge="bottom" style={{ opacity: Math.min(1, fades.below / 24) }} />
       </div>
+      {card.card}
       <div className="rail-foot">
         <RailStatus />
         <div className="rail-pill">
@@ -194,16 +197,18 @@ interface TileProps {
   dash: "above" | "below" | null;
   /** A project is being dragged along the rail. */
   dragging: boolean;
+  card: ReturnType<typeof useProjectCard>;
   onDrag?: (event: React.PointerEvent<HTMLDivElement>) => void;
 }
 
-function ProjectTile({ project: p, index, active, dash, dragging, onDrag }: TileProps) {
+function ProjectTile({ project: p, index, active, dash, dragging, card, onDrag }: TileProps) {
   const [renaming, setRenaming] = useState<{ x: number; y: number } | null>(null);
   const [icons, setIcons] = useState<IconSuggestion[] | null>(null);
   const tile = useRef<HTMLDivElement>(null);
   const color = hueColor(p.hue, p.stale);
   const unread = p.unread_count;
-  const tip = p.path ? { content: <ProjectCard project={p} />, delay: 1000, align: "start" as const, alignTo: ".tile-picture, .face-tab", className: "tooltip-card" } : { content: `Chats · not tied to a project${unread ? ` · ${unread} unread` : ""}` };
+  // Chats has only a line to say; a project has its card.
+  const tip = p.path ? null : `Chats · not tied to a project${unread ? ` · ${unread} unread` : ""}`;
 
   const menu = useContextMenu(
     (event) => {
@@ -282,7 +287,7 @@ function ProjectTile({ project: p, index, active, dash, dragging, onDrag }: Tile
 
   return (
     <>
-      <Tooltip {...tip} side="right" disabled={dragging || menu.open || !!renaming}>
+      <Tooltip content={tip} side="right">
         <div
           ref={tile}
           className="rail-slot rail-project"
@@ -290,7 +295,14 @@ function ProjectTile({ project: p, index, active, dash, dragging, onDrag }: Tile
           data-active={active || undefined}
           role="button"
           aria-label={p.path ? p.name : "Chats"}
-          onPointerDown={onDrag}
+          onPointerEnter={(e) => {
+            if (p.path && !dragging && !menu.open && !renaming) card.enter(p.id, e.currentTarget);
+          }}
+          onPointerLeave={card.leave}
+          onPointerDown={(e) => {
+            card.hide();
+            onDrag?.(e);
+          }}
           onClick={() => selectProject(p.id)}
           onContextMenu={menu.onContextMenu}
         >

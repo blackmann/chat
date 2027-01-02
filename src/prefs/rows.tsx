@@ -78,6 +78,7 @@ export const COPY = {
   confetti: ["Editor", "Git", "Confetti on push", "A little celebration when a push or sync lands.", ""],
   followUp: ["Chat", "Messages", "While the agent is working", "Queue waits for the current turn to finish. Steer sends to the running turn when the agent supports it.", ""],
   activity: ["Chat", "Messages", "Thinking and tool calls", "Summary shows them during a turn, then folds them into one line. Edits stay listed either way.", ""],
+  scrubber: ["Chat", "Messages", "Message scrubber", "Marks down the left of a thread, one for each message you sent. Rest on one to preview it; click or drag to go there.", ""],
   notify: [
     "Chat",
     "Notifications",

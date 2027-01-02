@@ -32,6 +32,7 @@ export const settings: Settings = {
   terminal_font_size: null,
   follow_up_mode: "steer",
   activity: "summary",
+  scrubber: null,
   thread_sort: "last_active",
   notifications: null,
   tab_width: null,

@@ -567,6 +567,7 @@ function prefRows(s: Settings): R.Row[] {
     ),
     R.row(C.followUp, wide(135, s), <Choices name="While the agent is working" all={R.FOLLOW_UP} now={s.follow_up_mode} onPick={(m) => update({ follow_up_mode: m })} />),
     R.row(C.activity, wide(230, s), <Choices name="Thinking and tool calls" all={R.ACTIVITY} now={s.activity} onPick={(m) => update({ activity: m })} />),
+    R.row(C.scrubber, R.SWITCH, <Toggle name="Message scrubber" on={s.scrubber !== false} onChange={(on) => update({ scrubber: on ? null : false })} />),
     R.row(C.notify, R.SWITCH, <Toggle name="Notifications" on={s.notifications !== false} onChange={(on) => update({ notifications: on ? null : false })} />),
     R.row(
       C.missions,

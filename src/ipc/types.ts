@@ -396,6 +396,8 @@ export interface Settings {
   terminal_font_size: number | null;
   follow_up_mode: "queue" | "steer";
   activity: "hidden" | "summary" | "visible";
+  /** null means on. */
+  scrubber: boolean | null;
   thread_sort: "last_active" | "created";
   /** null means on. */
   notifications: boolean | null;
